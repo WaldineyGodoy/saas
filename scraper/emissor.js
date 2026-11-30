@@ -209,6 +209,53 @@ async function auditar(item) {
     return avisos;
 }
 
+// ------------------------------------------------------------ individualizada
+/**
+ * Ciclo atrasado, pela mesma regra da fila (20261106a): retroativo, ou ciclo
+ * anterior ao mês passado. Atrasado vence no 1º dia útil ≥ hoje + 2, igual
+ * para todas as UCs — a fila já calculou isso em `vencimento_sugerido`.
+ */
+function cicloAtrasado(item) {
+    if (item.retroativo) return true;
+    const hoje = new Date();
+    const mesPassado = new Date(Date.UTC(hoje.getFullYear(), hoje.getMonth() - 1, 1))
+        .toISOString().slice(0, 10);
+    return String(item.ciclo).slice(0, 10) < mesPassado;
+}
+
+/**
+ * Assinante individualizado: um boleto por fatura, cada um no dia de
+ * vencimento da própria UC. O `vencimento_sugerido` da fila sai do dia do
+ * CONSOLIDADO (consolidated_due_day) e só vale aqui quando o ciclo está
+ * atrasado, caso em que o dia cadastrado deixa de contar.
+ */
+async function planoIndividual(item) {
+    const { data: faturas, error } = await supabase
+        .from('invoices')
+        .select('id, valor_a_pagar, consumer_units(numero_uc, dia_vencimento)')
+        .in('id', item.invoice_ids);
+    if (error) throw new Error(`leitura das UCs falhou: ${error.message}`);
+
+    const atrasado = cicloAtrasado(item);
+    const plano = [];
+    for (const f of faturas || []) {
+        let vencimento = item.vencimento_sugerido;
+        const dia = Number(f.consumer_units?.dia_vencimento);
+        if (!atrasado && dia > 0) {
+            const { data, error: vErr } = await supabase.rpc('fn_vencimento_sugerido', { p_dia: dia, p_atrasado: false });
+            if (vErr) throw new Error(`vencimento da UC falhou: ${vErr.message}`);
+            vencimento = data;
+        }
+        plano.push({
+            invoice_id: f.id,
+            uc: f.consumer_units?.numero_uc || f.id,
+            valor: Number(f.valor_a_pagar || 0),
+            vencimento,
+        });
+    }
+    return plano;
+}
+
 // --------------------------------------------------------------------- fila
 /**
  * Um ciclo por assinante por execução, o mais antigo primeiro.
@@ -344,9 +391,28 @@ async function run(execucaoId) {
             const avisos = await auditar(item);
 
             if (!APLICAR) {
-                console.log(`  [simulado] ${cabecalho}`);
+                console.log(`  [simulado] ${cabecalho}${item.billing_mode === 'individualizada' ? ' · INDIVIDUALIZADA' : ''}`);
+                if (item.billing_mode === 'individualizada') {
+                    for (const b of await planoIndividual(item)) {
+                        console.log(`             boleto UC ${b.uc} · ${moeda(b.valor)} · venc ${dataBR(b.vencimento)}`);
+                    }
+                }
                 if (item.observacao) console.log(`             obs: ${item.observacao}`);
                 for (const a of avisos) console.log(`             aviso: ${a}`);
+                emitidos++;
+                continue;
+            }
+
+            if (item.billing_mode === 'individualizada') {
+                // Um boleto por UC. Pedir pelo assinante cria consolidado — foi
+                // assim que uma assinante marcada individualizada recebeu
+                // consolidados em 08, 09 e 10/2026.
+                const boletos = await planoIndividual(item);
+                for (const b of boletos) {
+                    const res = await emitirCobranca(token, { invoice_id: b.invoice_id, dueDate: b.vencimento });
+                    console.log(`  [emitido] ${rotulo} · UC ${b.uc} · ${moeda(b.valor)} · venc ${dataBR(b.vencimento)} — ${res.paymentId || res.payment_id || 'ok'}`);
+                }
+                for (const a of avisos) console.log(`            aviso: ${a}`);
                 emitidos++;
                 continue;
             }
@@ -388,7 +454,7 @@ async function run(execucaoId) {
     });
 }
 
-module.exports = { escolherUmCicloPorAssinante, moeda, mesBR, dataBR };
+module.exports = { escolherUmCicloPorAssinante, planoIndividual, cicloAtrasado, moeda, mesBR, dataBR };
 
 if (require.main === module) {
     // O registro abre ANTES de qualquer coisa que possa falhar — inclusive o
