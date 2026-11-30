@@ -8,7 +8,8 @@
 //
 // A posição sai de duas âncoras de texto da própria conta, e não de
 // coordenadas fixas:
-//   - a linha digitável (47 ou 48 dígitos): o código de barras fica logo abaixo;
+//   - a linha digitável (47 ou 48 dígitos): o código de barras fica logo abaixo,
+//     e a caixa cobre os dois;
 //   - "PAGUE COM PIX": o QR Code fica logo abaixo.
 // Medido no layout Neoenergia/Cosern (A4): barras de 13 a 56 pt abaixo da base
 // da linha digitável, centradas nela; QR de 82 pt a 5 pt abaixo do rótulo.
@@ -67,7 +68,11 @@ export function localizarAreas(items, pageWidth) {
         const cx = (linha.x0 + linha.x1) / 2;
         const w = Math.max(320, (linha.x1 - linha.x0) * 1.45);
         const x = Math.max(4, cx - w / 2);
-        barras = { x, y: linha.y - 62, w: Math.min(w, pageWidth - 4 - x), h: 54 };
+        // Cobre também a linha digitável: digitada no banco, ela paga a conta
+        // tanto quanto o código de barras. Topo = altura do texto + 3 pt.
+        const topo = linha.y + linha.h + 3;
+        const base = linha.y - 62;
+        barras = { x, y: base, w: Math.min(w, pageWidth - 4 - x), h: topo - base };
     }
 
     let qr = null;
@@ -93,10 +98,11 @@ export function desenharCarimbo(page, areas, font, rgb) {
 
     const caixa = areas.barras || { x: 30, y: 24, w: pw - 60, h: 46 };
 
-    // Fundo quase opaco: as barras não podem continuar legíveis por leitor.
+    // Fundo opaco: nem as barras nem os números da linha digitável podem
+    // continuar legíveis — a 94% os números ainda apareciam como marca-d'água.
     page.drawRectangle({
         x: caixa.x, y: caixa.y, width: caixa.w, height: caixa.h,
-        color: rgb(1, 0.93, 0.93), opacity: 0.94,
+        color: rgb(1, 0.93, 0.93), opacity: 1,
         borderColor: vermelho, borderWidth: 1.5,
     });
 
