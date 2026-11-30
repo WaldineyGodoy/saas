@@ -17,6 +17,8 @@
  * controla). Assim o agente nao consegue perguntar por outro numero.
  */
 
+import { chamarCentral, FERRAMENTAS_CENTRAL, NOMES_CENTRAL, type DependenciasCentral } from './central.ts'
+
 export interface Concessionaria {
     encontrada: boolean
     cidade: string | null
@@ -67,6 +69,8 @@ export interface StatusAdesao {
 }
 
 export interface Dependencias {
+    /** Ferramentas central_* (agente da central de atendimento). Ausente = indisponível. */
+    central?: DependenciasCentral
     concessionaria(cidadeNormalizada: string, uf: string | null): Promise<Concessionaria>
     identificar(telefone: string): Promise<Identificacao>
     simular(cidade: string, uf: string, consumoKwh: number | null, valorReais: number | null,
@@ -210,6 +214,7 @@ export const FERRAMENTAS = [
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
     },
+    ...FERRAMENTAS_CENTRAL,
 ] as const
 
 const PROTOCOLO_PADRAO = '2025-06-18'
@@ -226,6 +231,10 @@ const resultadoDeFerramenta = (dados: unknown, erro = false) => ({
 })
 
 async function chamarFerramenta(nome: string, args: any, ctx: Contexto, deps: Dependencias) {
+    if (NOMES_CENTRAL.has(nome)) {
+        const r = await chamarCentral(nome, args, normalizarTelefone(ctx.telefone), deps.central)
+        return resultadoDeFerramenta(r.dados, r.erro)
+    }
     if (nome === 'b2w_concessionaria') {
         const cidade = typeof args?.cidade === 'string' ? normalizarTexto(args.cidade) : ''
         const ufTexto = typeof args?.uf === 'string' ? args.uf.trim() : ''

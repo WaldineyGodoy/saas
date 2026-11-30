@@ -52,10 +52,14 @@ describe('protocolo MCP', () => {
     it('notificação não tem resposta', async () => {
         expect(await responder({ jsonrpc: '2.0', method: 'notifications/initialized' }, { telefone: null }, deps())).toBeNull()
     })
-    it('tools/list anuncia as quatro ferramentas como somente leitura', async () => {
+    it('tools/list anuncia as quatro ferramentas b2w_ (somente leitura) e as central_*', async () => {
         const r: any = await responder({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { telefone: null }, deps())
-        expect(r.result.tools.map((t: any) => t.name)).toEqual(['b2w_concessionaria', 'b2w_identificar_contato', 'b2w_simular_assinatura', 'b2w_status_adesao'])
-        for (const t of FERRAMENTAS) expect(t.annotations.readOnlyHint).toBe(true)
+        expect(r.result.tools.map((t: any) => t.name)).toEqual([
+            'b2w_concessionaria', 'b2w_identificar_contato', 'b2w_simular_assinatura', 'b2w_status_adesao',
+            'central_ler_tarefa', 'central_registrar_protocolo', 'central_enviar_documento', 'central_pedir_ajuda',
+            'central_concluir',
+        ])
+        for (const t of FERRAMENTAS.filter((f) => f.name.startsWith('b2w_'))) expect(t.annotations.readOnlyHint).toBe(true)
     })
     it('método desconhecido e pedido inválido', async () => {
         const r1: any = await responder({ jsonrpc: '2.0', id: 3, method: 'x' }, { telefone: null }, deps())

@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useBranding } from '../contexts/BrandingContext';
 import { ehPapelInterno } from '../lib/papeis';
 import { X, Hash, Calendar, Layers, Link as LinkIcon, Plus, Save, Clock, ChevronDown, CheckCircle, RefreshCw, FileText, User, Zap, ExternalLink, Loader2, AlertCircle, Info, MessageSquare, Trash2 } from 'lucide-react';
+import CentralDoProtocolo from './CentralDoProtocolo';
 import HistoryTimeline from './HistoryTimeline';
 import SubscriberModal from './SubscriberModal';
 import ConsumerUnitModal from './ConsumerUnitModal';
@@ -161,6 +162,8 @@ export default function ProtocolModal({ protocol, parentProtocolId, onClose, onU
     const [showReplicaJustification, setShowReplicaJustification] = useState(false);
     const [replicaJustification, setReplicaJustification] = useState('');
     const [historyRefresh, setHistoryRefresh] = useState(0);
+    // Atendimento com a distribuidora (agente da central): a UC e a conta do protocolo.
+    const [centralAlvo, setCentralAlvo] = useState({ ucId: null, invoiceId: null });
     const [deleting, setDeleting] = useState(false);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [showIncorporateModal, setShowIncorporateModal] = useState(false);
@@ -202,6 +205,23 @@ export default function ProtocolModal({ protocol, parentProtocolId, onClose, onU
             setLinkedEntityId('');
         }
     }, [currentProtocol]);
+
+    useEffect(() => {
+        let vivo = true;
+        const resolver = async () => {
+            if (!currentProtocol?.id || !linkedEntityId) { setCentralAlvo({ ucId: null, invoiceId: null }); return; }
+            if (linkedEntityType === 'unidade_consumidora') {
+                if (vivo) setCentralAlvo({ ucId: linkedEntityId, invoiceId: null });
+            } else if (linkedEntityType === 'conta_energia') {
+                const { data } = await supabase.from('invoices').select('id, uc_id').eq('id', linkedEntityId).maybeSingle();
+                if (vivo) setCentralAlvo({ ucId: data?.uc_id || null, invoiceId: data?.id || null });
+            } else if (vivo) {
+                setCentralAlvo({ ucId: null, invoiceId: null });
+            }
+        };
+        resolver();
+        return () => { vivo = false; };
+    }, [currentProtocol?.id, linkedEntityType, linkedEntityId]);
 
     const handleOpenEntityModal = async () => {
         if (!linkedEntityType || !linkedEntityId || linkedEntityId === 'undefined' || linkedEntityId === 'null') return;
@@ -832,6 +852,17 @@ export default function ProtocolModal({ protocol, parentProtocolId, onClose, onU
                             );
                         })}
                     </div>
+                    {podeContestarConta && centralAlvo.ucId && currentProtocol?.id && (
+                        <div style={{ marginTop: '0.75rem' }}>
+                            <CentralDoProtocolo
+                                protocol={currentProtocol}
+                                childIds={(treeSubProtocols || []).filter((sp) => sp.parent_protocol_id === currentProtocol.id).map((sp) => sp.id)}
+                                consumerUnitId={centralAlvo.ucId}
+                                invoiceId={centralAlvo.invoiceId}
+                                onMudou={() => setHistoryRefresh((n) => n + 1)}
+                            />
+                        </div>
+                    )}
                     {/* A automacao "Em Tratativa -> conta contestada" grava em
                         `invoices`, e so papel interno grava. Dizer isto aqui,
                         antes de salvar, evita que o fornecedor conte com uma
