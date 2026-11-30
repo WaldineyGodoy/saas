@@ -21,6 +21,7 @@ import ConsumerUnitModal from './ConsumerUnitModal';
 import ContratoAdesao from './ContratoAdesao';
 import DocumentosAssinante from './subscriber/DocumentosAssinante';
 import LerDocumentoIdentidade from './subscriber/LerDocumentoIdentidade';
+import BuscaOriginador from './subscriber/BuscaOriginador';
 import ConsultaCredito from './subscriber/ConsultaCredito';
 import AssinanteConnect from './subscriber/AssinanteConnect';
 import { montarTextoContrato, gerarPdfContratoBase64, paginasTermoAdesao } from '../lib/contrato';
@@ -200,7 +201,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const fetchOriginators = useCallback(async () => {
         const { data } = await supabase
             .from('originators_v2')
-            .select('id, name')
+            .select('id, name, email, phone, cpf_cnpj, cargo')
             .order('name');
         setOriginators(data || []);
     }, []);
@@ -2805,17 +2806,12 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
                                         <div style={{ gridColumn: formData.cpf_cnpj.replace(/\D/g, '').length <= 11 ? 'auto' : '1 / -1' }}>
                                             <label style={subLabelStyle}>Originador Comercial</label>
-                                            <select
-                                                className="sub-modal-input"
+                                            <BuscaOriginador
+                                                originadores={originators}
                                                 value={formData.originator_id}
-                                                onChange={e => setFormData({ ...formData, originator_id: e.target.value })}
-                                                style={subInputStyle}
-                                            >
-                                                <option value="">Sem originador vinculado...</option>
-                                                {originators.map(o => (
-                                                    <option key={o.id} value={o.id}>{o.name}</option>
-                                                ))}
-                                            </select>
+                                                onChange={(id) => setFormData(prev => ({ ...prev, originator_id: id }))}
+                                                inputStyle={subInputStyle}
+                                            />
                                         </div>
                                     </div>
                                 </div>
