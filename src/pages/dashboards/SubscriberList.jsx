@@ -4,6 +4,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import SubscriberModal from '../../components/SubscriberModal';
 import { CreditCard, X, Eye, Pencil, RefreshCw, CheckCircle, AlertCircle, Clock, Calendar, ArrowUpDown, ChevronUp, ChevronDown, TrendingUp, DollarSign, Search } from 'lucide-react';
 import { createAsaasCharge } from '../../lib/api';
+import { etapaAtivacao } from '../../lib/etapaAtivacao';
+import EtapaAtivacaoTag from '../../components/subscriber/EtapaAtivacaoTag';
 import {
     DndContext,
     PointerSensor,
@@ -35,6 +37,9 @@ export default function SubscriberList() {
     const [activeId, setActiveId] = useState(null);
     const [monthFilter, setMonthFilter] = useState(new Date().toISOString().substring(0, 7));
     const [subStats, setSubStats] = useState({});
+    // Assinantes com assinatura pendente na Autentique (etapa dentro da Ativacao).
+    const [pendentes, setPendentes] = useState(() => new Set());
+    const etapaDe = (sub) => etapaAtivacao(sub, { pendentes });
     const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'asc' });
 
     const sensors = useSensors(
@@ -128,10 +133,11 @@ export default function SubscriberList() {
                 sub.email?.toLowerCase().includes(lowerTerm) ||
                 sub.phone?.includes(lowerTerm) ||
                 sub.cpf_cnpj?.includes(lowerTerm) ||
-                sub.status?.toLowerCase().includes(lowerTerm)
+                sub.status?.toLowerCase().includes(lowerTerm) ||
+                etapaAtivacao(sub, { pendentes })?.rotulo.toLowerCase().includes(lowerTerm)
             );
         });
-    }, [subscribers, searchTerm]);
+    }, [subscribers, searchTerm, pendentes]);
 
     const sortedSubscribers = useMemo(() => {
         const sorted = [...filteredSubscribers];
@@ -190,6 +196,12 @@ export default function SubscriberList() {
 
             if (error) throw error;
             setSubscribers(data || []);
+            const { data: pend } = await supabase
+                .from('signatures')
+                .select('signer_id')
+                .eq('signer_type', 'subscriber')
+                .eq('status', 'pending');
+            setPendentes(new Set((pend || []).map(p => p.signer_id)));
             // Buscar estatísticas após carregar assinantes
             if (data && data.length > 0) {
                 fetchStats(data, monthFilter);
@@ -373,6 +385,7 @@ export default function SubscriberList() {
                 <div style={{ fontSize: '0.8rem', color: 'var(--color-text-medium)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {subscriber.email}
                 </div>
+                <EtapaAtivacaoTag etapa={etapaDe(subscriber)} alinhar="left" />
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.8rem', fontSize: '0.75rem', color: 'var(--color-text-light)' }}>
                     <span>{subscriber.cidade}</span>
                     <span>{new Date(subscriber.created_at).toLocaleDateString()}</span>
@@ -674,6 +687,7 @@ export default function SubscriberList() {
                                                         }}>
                                                             {sub.status?.replace('_', ' ')}
                                                         </span>
+                                                        <EtapaAtivacaoTag etapa={etapaDe(sub)} />
                                                     </td>
                                                     <td style={{ padding: '1rem', textAlign: 'center' }}>
                                                         <div style={{ 
