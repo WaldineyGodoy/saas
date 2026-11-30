@@ -1,6 +1,41 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { PDFDocument } from 'npm:pdf-lib@1.17.1'
+import { PDFDocument, StandardFonts, rgb } from 'npm:pdf-lib@1.17.1'
 import { createClient } from "npm:@supabase/supabase-js@2.45.0"
+import { localizarAreas, desenharCarimbo } from './carimbo.js'
+
+// pdf.js só para achar as âncoras do carimbo (linha digitável e "PAGUE COM
+// PIX"). Mesmo carregamento da parse-invoice: unpdf via esm.sh com o bundle
+// do pdf.js injetado. Carregado uma vez por execução, e só se houver conta.
+let pdfjsPromise: Promise<any> | null = null
+function carregarPdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = (async () => {
+      const unpdf: any = await import("https://esm.sh/unpdf@1.6.2")
+      const pdfjsModule = await import("https://esm.sh/unpdf@1.6.2/dist/pdfjs.mjs")
+      const configureUnPDF = unpdf.configureUnPDF || unpdf.default?.configureUnPDF
+      if (configureUnPDF) await configureUnPDF({ pdfjs: async () => pdfjsModule })
+      return unpdf.getDocumentProxy || unpdf.default?.getDocumentProxy
+    })()
+  }
+  return pdfjsPromise
+}
+
+// Áreas do carimbo na 1ª página da conta. Falha aqui nunca derruba o merge:
+// sem âncora, o carimbo vai numa faixa no rodapé.
+async function areasDoCarimbo(bytes: Uint8Array) {
+  try {
+    const getDocumentProxy = await carregarPdfjs()
+    const doc = await getDocumentProxy(bytes.slice())
+    const page = await doc.getPage(1)
+    const { items } = await page.getTextContent()
+    const largura = page.getViewport({ scale: 1 }).width
+    await doc.destroy?.()
+    return localizarAreas(items, largura)
+  } catch (e: any) {
+    console.warn(`Carimbo: âncoras não lidas (${e.message}); usando faixa no rodapé.`)
+    return { barras: null, qr: null }
+  }
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -127,7 +162,8 @@ serve(async (req) => {
     // 3. Fatura(s) Concessionária
     const urlsToProcess = Array.isArray(energyBillUrls) ? [...new Set(energyBillUrls)] : (energyBillUrl ? [energyBillUrl] : []);
     const totalUrls = urlsToProcess.length;
-    
+    let carimboFont: any = null;
+
     for (let i = 0; i < totalUrls; i++) {
       const url = urlsToProcess[i];
       if (!url) continue;
@@ -150,20 +186,22 @@ serve(async (req) => {
         }
 
         if (energyRes.ok) {
-          const energyBytes = await energyRes.arrayBuffer();
+          const energyBytes = new Uint8Array(await energyRes.arrayBuffer());
           const energyBillDoc = await PDFDocument.load(energyBytes);
-          
+
           // OTIMIZAÇÃO CRÍTICA DE MEMÓRIA: Copiar apenas a PRIMEIRA página de cada conta de luz.
           // Isso reduz o consumo de RAM em mais de 75%, evitando o estouro de memória no Deno da Supabase.
           const pageCount = energyBillDoc.getPageCount();
           if (pageCount > 0) {
+            const areas = await areasDoCarimbo(energyBytes);
             const energyPages = await mergedPdf.copyPages(energyBillDoc, [0]);
-            energyPages.forEach(p => mergedPdf.addPage(p));
+            if (!carimboFont) carimboFont = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
+            energyPages.forEach(p => {
+              mergedPdf.addPage(p);
+              // A conta vai ao cliente só para conferência: a B2W paga a concessionária.
+              desenharCarimbo(p, areas, carimboFont, rgb);
+            });
           }
-          
-          // Forçar liberação de memória agressiva
-          (energyBillDoc as any) = null;
-          (energyBytes as any) = null;
         } else {
           console.warn(`Falha ao buscar conta de energia em ${url}: Status ${energyRes.status}`);
         }
