@@ -12,7 +12,7 @@ import { FolhaContrato } from './FolhaContrato';
  * tem 22 cláusulas e um anexo, e uma lista fixa de IDs significava
  * cláusula ficando de fora do PDF sem ninguém perceber.
  */
-export default function ContratoAdesao({ subscriber, consumerUnits = [], branding, texto, opts = {} }) {
+export default function ContratoAdesao({ subscriber, consumerUnits = [], branding, texto, opts = {}, comProcuracao = true }) {
     // A distribuidora citada nas cláusulas 1, 9 e 17 vem da primeira UC,
     // assim como o desconto e o dia de vencimento que a Cláusula 6 e a 7.2
     // precisam nomear.
@@ -24,8 +24,10 @@ export default function ContratoAdesao({ subscriber, consumerUnits = [], brandin
     const TITULO = TITULO_ADESAO;
     const paginas = folhasTermoAdesao(conteudo);
     const identificador = identificadorDocumento(conteudo);
-    // A procuração é a última folha, depois do corpo do termo.
-    const totalFolhas = paginas.length + 1;
+    // A procuração é a última folha, depois do corpo do termo — só na adesão
+    // pública. O CRM manda a procuração como documento próprio
+    // (ProcuracaoAssinante) e passa `comProcuracao={false}`.
+    const totalFolhas = paginas.length + (comProcuracao ? 1 : 0);
 
     return (
         <div style={{ position: 'absolute', left: '-9999px', top: 0, width: '210mm', zIndex: -1 }}>
@@ -46,7 +48,7 @@ export default function ContratoAdesao({ subscriber, consumerUnits = [], brandin
                 </FolhaContrato>
             ))}
 
-            <FolhaContrato
+            {comProcuracao && <FolhaContrato
                 contrato="adesao"
                 branding={branding}
                 titulo={TITULO}
@@ -106,7 +108,7 @@ export default function ContratoAdesao({ subscriber, consumerUnits = [], brandin
                 <div style={{ marginTop: '25mm', textAlign: 'center', fontStyle: 'italic', color: '#94a3b8', fontSize: '10px' }}>
                     <p>Documento gerado eletronicamente para fins de assinatura digital na plataforma Autentique.</p>
                 </div>
-            </FolhaContrato>
+            </FolhaContrato>}
         </div>
     );
 }

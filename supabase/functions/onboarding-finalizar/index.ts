@@ -194,6 +194,9 @@ serve(async (req) => {
             .eq('signer_id', subscriber_id)
             .eq('signer_type', 'subscriber')
             .eq('status', 'pending')
+            // A procuração enviada pelo CRM também é do assinante e fica
+            // pendente: não pode ser reenviada como se fosse o contrato.
+            .or('document_type.is.null,document_type.eq.adesao')
             .not('short_url', 'is', null)
             .order('created_at', { ascending: false })
             .limit(1)

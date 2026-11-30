@@ -47,3 +47,22 @@ export const textoLinkContratoCrm = (nome, link) =>
     + `A partir de agora vc começa a economizar na sua conta de energia 💰\n\n`
     + `Por favor, assine digitalmente para darmos prosseguimento à ativação da sua conta ✍️\n\n`
     + `Entenda os termos do contrato e assine por aqui: 📄\n\n${link}`;
+
+/**
+ * Mensagem do envio pelo CRM com os DOIS documentos, cada um com o seu link:
+ * o contrato (pela pagina de termos, como acima) e a procuracao (direto na
+ * Autentique, porque nao ha resumo a mostrar). Desde 30/11/2026 a procuracao
+ * e documento proprio; antes era a ultima folha do contrato.
+ */
+export const textoLinksContratoEProcuracaoCrm = (nome, linkContrato, linkProcuracao) =>
+    `Olá ${nome}, bem vindo a B2W Energia. ⚡\n\n`
+    + `A partir de agora vc começa a economizar na sua conta de energia 💰\n\n`
+    + `Para darmos prosseguimento à ativação da sua conta, são 2 documentos para assinar digitalmente ✍️\n\n`
+    + `1️⃣ Contrato de Adesão — entenda os termos e assine por aqui: 📄\n${linkContrato}\n\n`
+    + `2️⃣ Procuração — autoriza a Associação a representar você junto à concessionária para cadastrar sua unidade consumidora: 📝\n${linkProcuracao}`;
+
+/** Reenvio so da procuracao (botao da linha dela no historico). */
+export const textoLinkProcuracaoCrm = (nome, link) =>
+    `Olá ${nome}, tudo bem? ⚡\n\n`
+    + `Falta assinar a Procuração que autoriza a Associação B2W Energia a representar você junto à concessionária para cadastrar sua unidade consumidora ✍️\n\n`
+    + `Assine por aqui: 📝\n\n${link}`;
