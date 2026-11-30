@@ -21,6 +21,7 @@ import ConsumerUnitModal from './ConsumerUnitModal';
 import ContratoAdesao from './ContratoAdesao';
 import DocumentosAssinante from './subscriber/DocumentosAssinante';
 import LerDocumentoIdentidade from './subscriber/LerDocumentoIdentidade';
+import { statusParaGravar } from '../lib/statusAssinanteGravacao';
 import BuscaOriginador from './subscriber/BuscaOriginador';
 import ConsultaCredito from './subscriber/ConsultaCredito';
 import AssinanteConnect from './subscriber/AssinanteConnect';
@@ -191,6 +192,9 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [arquivoIdentidade, setArquivoIdentidade] = useState(null);
     // A leitura demora alguns segundos; o formulario pode mudar nesse intervalo.
     const formDataRef = useRef(null);
+    // Só grava o status se a pessoa mexeu no campo: o do formulário é o lido
+    // ao abrir e pode estar velho (webhook promove enquanto o modal está aberto).
+    const statusEditado = useRef(false);
     formDataRef.current = formData;
     // Representante a partir do quadro de socios da Receita: o nome preenche o
     // campo; o CPF vem mascarado (so 6 digitos), entao fica como dica e conferencia.
@@ -747,6 +751,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
     useEffect(() => {
         if (subscriber) {
+            statusEditado.current = false;
             setFormData({
                 name: subscriber.name || '',
                 cpf_cnpj: subscriber.cpf_cnpj || '',
@@ -2037,7 +2042,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
             // 3. Save to Supabase
             const dataToSave = {
-                ...formData,
+                ...statusParaGravar(formData, { criacao: !subscriber?.id, statusEditado: statusEditado.current }),
                 phone: formData.phone ? formData.phone.replace(/\D/g, '') : '',
                 billing_mode: billingMode,
                 consolidated_due_day: parseInt(consolidatedDueDay),
@@ -2697,7 +2702,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                             <select
                                                 className="sub-modal-input"
                                                 value={formData.status}
-                                                onChange={e => setFormData({ ...formData, status: e.target.value })}
+                                                onChange={e => { statusEditado.current = true; setFormData({ ...formData, status: e.target.value }); }}
                                                 style={subInputStyle}
                                             >
                                                 {statusOptions.map(opt => (
