@@ -227,6 +227,27 @@ serve(async (req) => {
 
                 if (sig.signer_type !== 'subscriber') continue;
 
+                // Procuração do assinante (documento próprio desde 30/11/2026):
+                // assinada, só registra. Quem promove é o contrato de adesão.
+                if (sig.document_type === 'procuracao') {
+                    await supabaseAdmin.from('crm_history').insert({
+                        entity_type: 'subscriber',
+                        entity_id: sig.signer_id,
+                        content: 'Procuração assinada digitalmente.',
+                        metadata: {
+                            autentique_doc_id: docId,
+                            signature_id: sig.id,
+                            document_type: 'procuracao',
+                            origem: 'autentique-webhook'
+                        }
+                    });
+                    continue;
+                }
+
+                // Só o contrato de adesão promove (sem tipo = contrato antigo,
+                // que é o termo de adesão).
+                if (sig.document_type && sig.document_type !== 'adesao') continue;
+
                 const { error: subErr } = await supabaseAdmin
                     .from('subscribers')
                     // O link de adesao (onboarding_token) morre junto: depois
