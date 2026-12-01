@@ -5,6 +5,7 @@ import { Button, Card, Empty, ErrorState, Hero, ListItem, Loading, Metric, Row, 
 import { useAuth } from '../../contexts/AuthContext';
 import { useMinhasUcs, useMinhasUsinas, usePerfil } from '../../lib/api';
 import { lerIndicacaoPendente } from '../../lib/indicacao';
+import { lerLiderPendente } from '../../lib/recrutamento';
 import { lerObjetivo } from '../../lib/objetivo';
 import { fmtBRL, primeiroNome } from '../../lib/format';
 import { colors, radius, type } from '../../theme/tokens';
@@ -32,12 +33,20 @@ export default function Inicio() {
   // fazer (11/10/2026). Veio por link de indicação: direto para a indicação.
   const novo = Boolean(perfil.data?.sem_produto && !perfil.data?.lead && !perfil.data?.interesse_investimento);
   const [destino, setDestino] = useState<Href | null | undefined>(undefined);
+  // Link de recrutamento de um Líder (30/11/2026): quem ainda não é parceiro
+  // vai direto para o cadastro de parceiro, conta nova ou não.
+  const jaParceiro = Boolean(perfil.data?.originator);
+  const perfilPronto = !perfil.isLoading;
   useEffect(() => {
-    if (!novo) { setDestino(null); return; }
-    Promise.all([lerIndicacaoPendente(), lerObjetivo(uid)])
-      .then(([pendente, objetivo]) => setDestino(pendente ? '/indicacao' : objetivo ? null : '/comecar'))
-      .catch(() => setDestino('/comecar'));
-  }, [novo, uid]);
+    if (!perfilPronto) return;
+    lerLiderPendente().then((lider) => {
+      if (lider && !jaParceiro) { setDestino('/parceiro'); return; }
+      if (!novo) { setDestino(null); return; }
+      Promise.all([lerIndicacaoPendente(), lerObjetivo(uid)])
+        .then(([pendente, objetivo]) => setDestino(pendente ? '/indicacao' : objetivo ? null : '/comecar'))
+        .catch(() => setDestino('/comecar'));
+    });
+  }, [novo, uid, jaParceiro, perfilPronto]);
 
   const economia = useMemo(() => (ucs.data ?? []).reduce((a, u) => a + (Number(u.economia_reais) || 0), 0), [ucs.data]);
   const receita = useMemo(() => (usinas.data ?? []).reduce((a, u) => a + (Number(u.receita_mes) || 0), 0), [usinas.data]);

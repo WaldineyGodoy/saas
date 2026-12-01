@@ -78,6 +78,8 @@ function RootStack() {
       </Stack.Protected>
       {/* Link de indicação: vale logado ou não. */}
       <Stack.Screen name="i/[codigo]" options={{ headerShown: false }} />
+      {/* Link de recrutamento do Líder (30/11/2026): vale logado ou não. */}
+      <Stack.Screen name="p/[codigo]" options={{ headerShown: false }} />
       {/* Exclusão de conta: pública (exigência da Google Play), logado ou não. */}
       <Stack.Screen name="excluir-conta" options={comVoltar('Excluir conta', '/')} />
       <Stack.Protected guard={Boolean(session)}>
@@ -89,6 +91,7 @@ function RootStack() {
         <Stack.Screen name="indicacao" options={comVoltar('Indicação', '/')} />
         <Stack.Screen name="adesao" options={comVoltar('Adesão', '/energia')} />
         <Stack.Screen name="adesao-cliente" options={comVoltar('Novo assinante', '/connect/home')} />
+        <Stack.Screen name="convidar-parceiro" options={comVoltar('Convidar parceiro', '/connect/home')} />
         <Stack.Screen name="comecar" options={comVoltar('Começar', '/')} />
         <Stack.Screen name="parceiro" options={comVoltar('Parceiro Power', '/')} />
         <Stack.Screen name="investir" options={comVoltar('B2W Invest', '/invest')} />

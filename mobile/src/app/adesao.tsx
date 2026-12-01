@@ -4,10 +4,11 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text, View } from 'react-native';
 import { Campo } from '../components/Campo';
-import { Button, Card, Chip, Hero, Icon, Loading, Row, Screen, type IconName } from '../components/ui';
+import { RedeParceiro } from '../components/RedeParceiro';
+import { Button, Card, Chip, ErrorState, Hero, Icon, Loading, Row, Screen, SectionLabel, type IconName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, useMinhaAdesao, usePerfil, usePlanosAdesao,
+  criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, useMinhaAdesao, usePerfil, usePlanosAdesao, useRedeParceiro,
   type AdesaoCliente, type FaltaDocumento, type IdentidadeLida, type MinhaAdesao, type PlanoUc,
 } from '../lib/api';
 import { DIAS_VENCIMENTO, lerVisitaAdesao, URL_TERMOS_USO, VERSAO_TERMOS } from '../lib/adesao';
@@ -256,7 +257,19 @@ export function Nova({ onCriada, cliente = false }: { onCriada: (subscriberId: s
         </Text>
         <EscolherArquivo onArquivo={ler} onErro={setErro} />
       </Card>
+      {cliente ? <MinhaRedeClientes /> : null}
     </Screen>
+  );
+}
+
+/** Lista de assinantes do parceiro, abaixo do envio da conta (dono, 30/11/2026). */
+function MinhaRedeClientes() {
+  const clientes = useRedeParceiro();
+  return (
+    <>
+      <SectionLabel title="Minha rede de clientes" aside={`${clientes.data?.length ?? 0} clientes`} />
+      {clientes.isLoading ? <Loading /> : clientes.error ? <ErrorState error={clientes.error} onRetry={() => clientes.refetch()} /> : <RedeParceiro clientes={clientes.data ?? []} />}
+    </>
   );
 }
 

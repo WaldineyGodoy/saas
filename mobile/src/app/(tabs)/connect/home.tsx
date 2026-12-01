@@ -4,11 +4,11 @@ import { Text, View } from 'react-native';
 import { BotaoConvite, ConviteRodape, useDestinoAssinarEnergia } from '../../../components/Convites';
 import { LinkIndicacao } from '../../../components/LinkIndicacao';
 import { RedeIndicados } from '../../../components/RedeIndicados';
-import { RedeParceiro } from '../../../components/RedeParceiro';
 import { Card, Empty, ErrorState, Hero, Icon, Loading, Metric, Row, Screen, SectionLabel } from '../../../components/ui';
 import { useMeuOriginador, useMinhaRede, usePerfil, useRedeParceiro } from '../../../lib/api';
 import { fmtBRL, fmtKwh } from '../../../lib/format';
 import { linkIndicacao, linkParceiro, STATUS_PODE_INDICAR, textoConviteParceiro, textoIndicacao } from '../../../lib/links';
+import { linkRecrutamento, textoRecrutamento } from '../../../lib/recrutamento';
 import { grupoParceiro, grupoRede } from '../../../lib/status';
 import { colors, type } from '../../../theme/tokens';
 
@@ -24,6 +24,8 @@ export default function HomeConnect() {
   const parceiro = useMeuOriginador(Boolean(perfil.data?.originator));
   const linkPar = linkParceiro(parceiro.data);
   const ehParceiro = Boolean(parceiro.data?.id && parceiro.data.ativo);
+  // Líder recruta Parceiros Power pelo link dele (30/11/2026).
+  const linkRecruta = ehParceiro && parceiro.data?.cargo === 'lider' ? linkRecrutamento(parceiro.data) : '';
   // A rede do parceiro fica no app (antes a tela mandava para o CRM).
   const clientes = useRedeParceiro(ehParceiro);
 
@@ -48,10 +50,23 @@ export default function HomeConnect() {
   return (
     <Screen refreshing={rede.isRefetching || clientes.isRefetching} onRefresh={() => { perfil.refetch(); rede.refetch(); if (ehParceiro) clientes.refetch(); }}>
       <Hero title="Home Connect" subtitle={sub || !linkPar ? 'Ganhe cashback todo mês indicando assinantes para a sua rede.' : 'Indique clientes para a B2W e ganhe comissão por cada adesão.'} />
-      {sub && pode ? <LinkIndicacao link={link} texto={textoIndicacao(sub.name, link)} bonus={linkPar ? 'Cashback na sua fatura' : undefined} /> : null}
+      {/* Ordem do dono (30/11/2026): números do parceiro no topo, depois os
+          botões de cadastro, depois o link com QR e compartilhamento. A lista
+          de assinantes mora na tela de Cadastrar Novo Assinante. */}
+      {ehParceiro ? (
+        <Row>
+          <Metric label="Clientes ativos" value={String(totPar.ativos)} icon="groups" iconColor={colors.accentEnergy} />
+          <Metric label="Comissões" value={fmtBRL(totPar.comissao)} icon="payments" iconColor={colors.statusVerified} foot="Acumulado" footColor={colors.statusVerified} footIcon="verified" />
+        </Row>
+      ) : null}
       {ehParceiro ? <CadastrarAssinante /> : null}
+      {linkRecruta ? <ConvidarParceiro /> : null}
+      {sub && pode ? <LinkIndicacao link={link} texto={textoIndicacao(sub.name, link)} bonus={linkPar ? 'Cashback na sua fatura' : undefined} /> : null}
       {linkPar ? (
         <LinkIndicacao titulo="Seu link de Parceiro Power" bonus="Comissão por cliente" link={linkPar} texto={textoConviteParceiro(parceiro.data?.name, linkPar)} />
+      ) : null}
+      {linkRecruta ? (
+        <LinkIndicacao titulo="Recrute Parceiros Power" bonus="Entram na sua equipe" link={linkRecruta} texto={textoRecrutamento(parceiro.data?.name, linkRecruta)} />
       ) : null}
       {sub && !pode ? (
         <Empty icon="hourglass-top" title="Seu link sai após a assinatura" text="Assim que seu contrato for assinado, o link de indicação aparece aqui." />
@@ -61,16 +76,6 @@ export default function HomeConnect() {
           <Empty icon="diversity-3" title="Disponível para assinantes e parceiros" text="O Home Connect é liberado para quem tem contrato de energia por assinatura ou é Parceiro Power."
             action={<BotaoConvite label={perfil.data?.lead ? 'Continuar minha adesão' : 'Assinar energia'} icon="bolt" destino={assinar} />} />
         )
-      ) : null}
-      {ehParceiro ? (
-        <>
-          <Row>
-            <Metric label="Clientes ativos" value={String(totPar.ativos)} icon="groups" iconColor={colors.accentEnergy} />
-            <Metric label="Comissões" value={fmtBRL(totPar.comissao)} icon="payments" iconColor={colors.statusVerified} foot="Acumulado" footColor={colors.statusVerified} footIcon="verified" />
-          </Row>
-          <SectionLabel title="Minha rede de clientes" aside={`${clientes.data?.length ?? 0} clientes`} />
-          {clientes.isLoading ? <Loading /> : clientes.error ? <ErrorState error={clientes.error} onRetry={() => clientes.refetch()} /> : <RedeParceiro clientes={clientes.data ?? []} />}
-        </>
       ) : null}
       {sub ? (
         <>
@@ -90,6 +95,22 @@ export default function HomeConnect() {
 }
 
 /** Adesão assistida: o parceiro cadastra o cliente pelo próprio app. */
+/** Líder: cadastrar (convidar) Parceiro Power por e-mail e WhatsApp (30/11/2026). */
+function ConvidarParceiro() {
+  return (
+    <Card onPress={() => router.push('/convidar-parceiro')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.secondary, borderWidth: 1 }}>
+      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.secondary, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="group-add" size={24} color={colors.onPrimary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[type.headlineSm, { color: colors.onSurface }]}>Cadastrar Parceiro Power</Text>
+        <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Novo parceiro para minha equipe</Text>
+      </View>
+      <Icon name="chevron-right" color={colors.secondary} />
+    </Card>
+  );
+}
+
 function CadastrarAssinante() {
   return (
     <Card onPress={() => router.push('/adesao-cliente')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.primary, borderWidth: 1 }}>
