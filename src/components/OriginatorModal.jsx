@@ -20,8 +20,9 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
     const [searchingCep, setSearchingCep] = useState(false);
     const [searchingDoc, setSearchingDoc] = useState(false);
     const [avisoDoc, setAvisoDoc] = useState('');
-    // CNPJ ja consultado (ou o que veio do cadastro): sair do campo sem
-    // mudar o numero nao consulta de novo nem mexe no que a equipe editou.
+    // CNPJ ja consultado NESTA abertura do modal: sair do campo de novo sem
+    // mudar o numero nao repete a consulta. O CNPJ ja salvo consulta sim
+    // (dono, 01/12/2026): abrir o parceiro e sair do campo atualiza os dados.
     const ultimoCnpj = useRef('');
     const [showHistory, setShowHistory] = useState(false);
     const [activeTab, setActiveTab] = useState('geral');
@@ -58,7 +59,6 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
             // vinha com chaves em inglês) aparecia em branco aqui e era
             // sobrescrito com vazio no primeiro save.
             const endereco = normalizarEndereco(originator.address);
-            ultimoCnpj.current = cleanDigits(originator.cpf_cnpj || '');
             setFormData({
                 name: originator.name || '',
                 cpf_cnpj: originator.cpf_cnpj || '',
