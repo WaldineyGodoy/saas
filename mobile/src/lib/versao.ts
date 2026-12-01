@@ -10,4 +10,4 @@
  * Vale o maior nível que a versão tiver (layout + correção = X). Subir um
  * nível zera os da direita: 1.6.1 -> 2.0.0 (X), 1.7.0 (Y) ou 1.6.2 (Z).
  */
-export const NOVIDADES_DA_VERSAO = 'Correção: o link de confirmação de cadastro e de troca de senha que chega por e-mail volta a abrir sem aviso de segurança no navegador.';
+export const NOVIDADES_DA_VERSAO = 'Novo: tela Cadastrar Parceiro Power para o Líder convidar parceiros e acompanhar os indicados, link de recrutamento do Líder e início do Connect reorganizado (clientes ativos e comissões no topo).';
