@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { fetchAddressByCep } from '../lib/api';
+import { fetchAddressByCep, fetchCpfCnpjData } from '../lib/api';
 import { maskCpfCnpj, maskPhone, validateDocument, validatePhone, cleanDigits } from '../lib/validators';
 import { normalizarEndereco, normalizarPixKeyType, PIX_KEY_TYPES } from '../lib/originador';
 import { listarPlanosOriginador, planoOriginadorAusente, planoPadraoDe, resumoPlanoOriginador, ROTULO_CARGO } from '../lib/planoOriginador';
@@ -18,6 +18,11 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
     const { profile } = useAuth();
     const [loading, setLoading] = useState(false);
     const [searchingCep, setSearchingCep] = useState(false);
+    const [searchingDoc, setSearchingDoc] = useState(false);
+    const [avisoDoc, setAvisoDoc] = useState('');
+    // CNPJ ja consultado (ou o que veio do cadastro): sair do campo sem
+    // mudar o numero nao consulta de novo nem mexe no que a equipe editou.
+    const ultimoCnpj = useRef('');
     const [showHistory, setShowHistory] = useState(false);
     const [activeTab, setActiveTab] = useState('geral');
 
@@ -53,6 +58,7 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
             // vinha com chaves em inglês) aparecia em branco aqui e era
             // sobrescrito com vazio no primeiro save.
             const endereco = normalizarEndereco(originator.address);
+            ultimoCnpj.current = cleanDigits(originator.cpf_cnpj || '');
             setFormData({
                 name: originator.name || '',
                 cpf_cnpj: originator.cpf_cnpj || '',
@@ -113,6 +119,45 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
             } finally {
                 setSearchingCep(false);
             }
+        }
+    };
+
+    // CNPJ: busca a empresa na Receita, como no cadastro do assinante. Razao
+    // social e endereco vem da Receita; e-mail e telefone so entram se
+    // estiverem vazios, porque o e-mail do parceiro e o login dele no app.
+    const handleDocBlur = async () => {
+        const doc = cleanDigits(formData.cpf_cnpj);
+        setAvisoDoc('');
+        if (doc.length !== 14 || doc === ultimoCnpj.current) return;
+        if (!validateDocument(formData.cpf_cnpj)) { setAvisoDoc('CNPJ inválido. Confira os números.'); return; }
+        setSearchingDoc(true);
+        try {
+            const data = await fetchCpfCnpjData(doc);
+            ultimoCnpj.current = doc;
+            if (!data?.nome) {
+                setAvisoDoc('CNPJ não encontrado na Receita. Preencha os dados manualmente.');
+                return;
+            }
+            setFormData(prev => ({
+                ...prev,
+                name: data.nome || prev.name,
+                email: prev.email?.trim() ? prev.email : (data.email || prev.email),
+                phone: prev.phone?.trim() ? prev.phone : (data.telefone ? maskPhone(data.telefone) : prev.phone),
+                pix_key_type: prev.pix_key_type === 'cpf' ? 'cnpj' : prev.pix_key_type,
+                cep: data.address?.cep || prev.cep,
+                rua: data.address?.logradouro || prev.rua,
+                numero: data.address?.numero || prev.numero,
+                complemento: data.address?.complemento || prev.complemento,
+                bairro: data.address?.bairro || prev.bairro,
+                cidade: data.address?.municipio || prev.cidade,
+                uf: data.address?.uf || prev.uf
+            }));
+            setAvisoDoc('Dados da empresa preenchidos pela Receita. O endereço está na aba Endereço.');
+        } catch (error) {
+            console.error('Erro ao buscar CNPJ', error);
+            setAvisoDoc('Não foi possível consultar este CNPJ agora (a consulta tem limite por minuto). Confira o número, tente de novo em instantes ou preencha manualmente.');
+        } finally {
+            setSearchingDoc(false);
         }
     };
 
@@ -371,13 +416,20 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
                                     </div>
 
                                     <div>
-                                        <label style={labelStyle}>CPF/CNPJ</label>
+                                        <label style={labelStyle}>CPF/CNPJ (CNPJ com busca automática)</label>
                                         <input
                                             value={formData.cpf_cnpj}
                                             onChange={e => setFormData({ ...formData, cpf_cnpj: maskCpfCnpj(e.target.value) })}
-                                            placeholder="000.000.000-00"
-                                            style={inputStyle}
+                                            onBlur={handleDocBlur}
+                                            placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                                            style={{ ...inputStyle, fontVariantNumeric: 'tabular-nums', background: searchingDoc ? '#eff6ff' : inputStyle.background }}
                                         />
+                                        {searchingDoc && (
+                                            <div style={{ marginTop: '0.3rem', fontSize: '0.74rem', fontWeight: 700, color: '#2563eb' }}>Consultando CNPJ na Receita...</div>
+                                        )}
+                                        {!searchingDoc && avisoDoc && (
+                                            <div role="status" style={{ marginTop: '0.3rem', fontSize: '0.74rem', fontWeight: 600, color: avisoDoc.startsWith('Dados') ? '#15803d' : '#b45309' }}>{avisoDoc}</div>
+                                        )}
                                     </div>
 
                                     <div>
