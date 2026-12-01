@@ -57,10 +57,21 @@ export function urlTermos(base: string, p: { link: string; nome: string; concess
   return `${base}?${q.toString()}`;
 }
 
-export const textoWhatsappContrato = (nome: string, url: string) =>
-  `Ol\u00e1, ${nome}! \u26a1\n\nSua ades\u00e3o \u00e0 B2W Energia foi registrada. Falta s\u00f3 assinar o contrato \u2014 ` +
-  `leva menos de 2 minutos e \u00e9 100% digital. \u270d\ufe0f\n\nEntenda os termos e assine aqui:\n${url}\n\n` +
-  `Enviamos o mesmo link para o seu e-mail. Qualquer d\u00favida, \u00e9 s\u00f3 responder esta mensagem.`;
+// Com `procuracaoUrl` (desde 30/11/2026), a mensagem leva os DOIS links: o
+// contrato (pagina de termos) e a procuracao, documento proprio na Autentique.
+export const textoWhatsappContrato = (nome: string, url: string, procuracaoUrl?: string | null) =>
+  procuracaoUrl
+    ? `Ol\u00e1, ${nome}! \u26a1\n\nSua ades\u00e3o \u00e0 B2W Energia foi registrada. Falta s\u00f3 assinar dois documentos \u2014 ` +
+      `leva poucos minutos e \u00e9 100% digital. \u270d\ufe0f\n\n` +
+      `1\ufe0f\u20e3 Contrato de Ades\u00e3o \u2014 entenda os termos e assine aqui:\n${url}\n\n` +
+      `2\ufe0f\u20e3 Procura\u00e7\u00e3o \u2014 autoriza a B2W a representar voc\u00ea na distribuidora:\n${procuracaoUrl}\n\n` +
+      `Enviamos os mesmos links para o seu e-mail. Qualquer d\u00favida, \u00e9 s\u00f3 responder esta mensagem.`
+    : `Ol\u00e1, ${nome}! \u26a1\n\nSua ades\u00e3o \u00e0 B2W Energia foi registrada. Falta s\u00f3 assinar o contrato \u2014 ` +
+      `leva menos de 2 minutos e \u00e9 100% digital. \u270d\ufe0f\n\nEntenda os termos e assine aqui:\n${url}\n\n` +
+      `Enviamos o mesmo link para o seu e-mail. Qualquer d\u00favida, \u00e9 s\u00f3 responder esta mensagem.`;
+
+// Link curto da procuracao (documento proprio desde 30/11/2026).
+export const keywordProcuracao = (sub: string, _agora: Date) => keywordCom('procuracao', sub);
 
 export const textoOriginador = (cliente: string) =>
   `\ud83d\ude80 Novo cliente pelo seu link!\n\n${cliente} concluiu a ades\u00e3o e recebeu o contrato para assinar.\nAcompanhe pelo CRM.`;

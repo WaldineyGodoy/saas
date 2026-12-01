@@ -39,7 +39,8 @@ import './InvoicesModal.css';
  * Contrato de adesão anterior à separação (30/11/2026) leva a procuração na
  * última folha — com ou sem `document_type`, que só parte deles tem (o
  * 'adesao' antigo veio de um preenchimento em lote). A adesão pública
- * (onboarding-finalizar) segue gerando o documento conjunto, sem tipo.
+ * (onboarding-finalizar) também separa desde 30/11/2026 e grava 'adesao';
+ * só a página pública ainda em cache manda o conjunto, sem tipo.
  */
 const SEPARACAO_PROCURACAO = Date.parse('2026-11-30T15:00:00Z');
 const rotuloTipoDocumento = (sig) => {
@@ -322,7 +323,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
      * Envio pelo CRM: DOIS documentos na Autentique, cada um com o seu link —
      * o Contrato de Adesão e a Procuração. Até 30/11/2026 a procuração era a
      * última folha do contrato. A adesão pública (onboarding-finalizar)
-     * continua mandando um documento só.
+     * faz o mesmo desde 30/11/2026.
      */
     const handleSendContract = async () => {
         if (!subscriber?.id) return;

@@ -161,7 +161,8 @@ serve(async (req) => {
                 body: { token, gerar_no_servidor: true, sem_whatsapp: true },
             })
             if (fErr || !fin?.signature_link) throw new Error(`contrato: ${fErr?.message ?? JSON.stringify(fin)}`)
-            await salvar({ signature_link: fin.signature_link, status: 'contrato_pronto', erros_criacao: [] })
+            // Procuracao: documento proprio desde 30/11/2026; a Bia entrega os dois links.
+            await salvar({ signature_link: fin.signature_link, procuracao_link: fin.procuracao_link ?? null, status: 'contrato_pronto', erros_criacao: [] })
             return json(200, { ok: true, status: 'contrato_pronto' })
         }
 
