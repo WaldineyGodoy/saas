@@ -1,14 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { fetchAddressByCep } from '../lib/api';
 import { useUI } from '../contexts/UIContext';
 import { maskCpfCnpj, validateDocument, validatePhone } from '../lib/validators';
-import { buildConviteUrl, buildReferralUrl, normalizarNome, PIX_KEY_TYPES } from '../lib/originador';
+import { buildConviteUrl, buildReferralUrl, liderDaUrl, normalizarNome, PIX_KEY_TYPES } from '../lib/originador';
 
 export default function OriginatorSignupForm() {
     const { showAlert } = useUI();
     const [loading, setLoading] = useState(false);
     const [step, setStep] = useState(1); // 1: SignUp, 2: Profile, 3: Success
+    // Link de recrutamento do Líder (30/11/2026): ?lider=<id>. Só vale Líder
+    // ativo (o banco confere de novo no INSERT e descarta qualquer outro id).
+    const [lider, setLider] = useState(null); // { id, nome }
+    useEffect(() => {
+        const id = liderDaUrl(window.location.search);
+        if (!id) return;
+        supabase.rpc('fn_lider_publico', { p_id: id }).then(({ data }) => {
+            if (data?.valido) setLider({ id, nome: data.primeiro_nome || null });
+        });
+    }, []);
     const [userId, setUserId] = useState(null);
 
     // Link de indicação mostrado no passo 3 — o parceiro sai daqui já com o
@@ -138,6 +148,7 @@ export default function OriginatorSignupForm() {
         try {
             const payload = {
                 id: userId,
+                ...(lider ? { lider_id: lider.id } : {}),
                 name: normalizarNome(form.name),
                 email: form.email,
                 phone: form.phone.replace(/\D/g, ''),
@@ -245,6 +256,11 @@ export default function OriginatorSignupForm() {
         return (
             <div style={styles.wrapper}>
                 <h2 style={styles.header}>Seja um Parceiro B2W</h2>
+                {lider && (
+                    <p style={{ margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '0.75rem', background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', fontSize: '0.9rem', textAlign: 'center' }}>
+                        Você foi convidado{lider.nome ? <> por <strong>{lider.nome}</strong></> : ''} para a equipe de Parceiros Power.
+                    </p>
+                )}
                 <form onSubmit={handleSignUp} style={styles.formSpace}>
                     <div>
                         <label style={styles.label}>Nome Completo</label>

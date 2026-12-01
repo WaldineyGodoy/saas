@@ -167,6 +167,10 @@ export type IndicadorPublico = { valido: boolean; id?: string; tipo?: 'assinante
 export const confirmarIndicador = (id: string) =>
   rpc<IndicadorPublico>('fn_indicador_publico', { p_id: id });
 
+/** Líder do link de recrutamento: só o primeiro nome, e só se for Líder ativo. */
+export const confirmarLider = (id: string) =>
+  rpc<{ valido: boolean; primeiro_nome?: string | null }>('fn_lider_publico', { p_id: id });
+
 /** Link curto do QR (encurtador): o destino só aparece seguindo o redirecionamento. */
 export async function resolverLinkCurto(url: string): Promise<string> {
   if (DEMO) return '3f2b9c1e-8a4d-4e2f-9b1a-0c5d6e7f8a9b';
@@ -196,6 +200,8 @@ export type DadosParceiro = {
   pix_key_type: 'cpf' | 'cnpj' | 'email' | 'telefone' | 'aleatoria'; pix_key: string;
   profession?: string;
   address: { cep: string; rua: string; numero: string; complemento?: string; bairro: string; cidade: string; uf: string };
+  /** Líder do link de recrutamento (30/11/2026); o banco só aceita Líder ativo. */
+  lider_id?: string | null;
 };
 
 /** Cadastro de parceiro (originador) feito pela própria conta: o id e o
@@ -305,9 +311,28 @@ export async function gerarContratoAdesao(token: string): Promise<string> {
 }
 
 /** Cadastro de Parceiro Power da conta (id e link de indicação), ou null. */
-export type MeuOriginador = { id: string; name: string; short_url: string | null; ativo: boolean } | null;
+export type MeuOriginador = { id: string; name: string; short_url: string | null; ativo: boolean; cargo?: string } | null;
 export const useMeuOriginador = (enabled = true) =>
   useQuery({ queryKey: ['meu-originador'], queryFn: () => rpc<MeuOriginador>('app_meu_originador'), enabled });
+
+// ---------------------------------------------------------------------------
+// Convite de Parceiro Power pelo Líder (30/11/2026): o Líder cadastra nome,
+// e-mail e WhatsApp; quem virar parceiro com esse e-mail ou WhatsApp, por
+// qualquer caminho (app iOS/Android, site, CRM), entra na equipe dele.
+
+export type ConviteParceiro = {
+  id: string; nome: string; email: string | null; telefone: string | null;
+  status: 'pendente' | 'aceito'; created_at: string; aceito_em: string | null;
+};
+
+export const useMeusConvitesParceiro = (enabled = true) =>
+  useQuery({ queryKey: ['convites-parceiro'], queryFn: () => rpc<ConviteParceiro[]>('app_meus_convites_parceiro'), enabled });
+
+export const convidarParceiro = (dados: { nome: string; email: string; telefone: string }) =>
+  rpc<{ id: string; nome: string; email: string; telefone: string }>('app_convidar_parceiro',
+    { p_nome: dados.nome, p_email: dados.email, p_telefone: dados.telefone });
+
+export const cancelarConviteParceiro = (id: string) => rpc<void>('app_cancelar_convite_parceiro', { p_id: id });
 
 // ---------------------------------------------------------------------------
 // Adesão assistida: o Parceiro Power cadastra um novo assinante para a rede
