@@ -322,7 +322,7 @@ export const useMeuOriginador = (enabled = true) =>
 
 export type ConviteParceiro = {
   id: string; nome: string; email: string | null; telefone: string | null;
-  status: 'pendente' | 'aceito'; created_at: string; aceito_em: string | null;
+  status: 'pendente' | 'aceito' | 'cancelado'; created_at: string; aceito_em: string | null;
 };
 
 export const useMeusConvitesParceiro = (enabled = true) =>

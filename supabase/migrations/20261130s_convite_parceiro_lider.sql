@@ -112,7 +112,7 @@ AS $function$
            'status', c.status, 'created_at', c.created_at, 'aceito_em', c.aceito_em)
            ORDER BY c.created_at DESC), '[]'::jsonb)
     FROM public.convites_parceiro c
-   WHERE c.lider_id = auth.uid() AND c.status <> 'cancelado';
+   WHERE c.lider_id = auth.uid();
 $function$;
 
 CREATE OR REPLACE FUNCTION public.app_cancelar_convite_parceiro(p_id uuid)

@@ -74,7 +74,7 @@ BEGIN
   IF (SELECT lider_id FROM public.originators_v2 WHERE id = v_n3) IS DISTINCT FROM v_l2 THEN
     RAISE EXCEPTION 'FALHA e';
   END IF;
-  IF (SELECT status FROM public.convites_parceiro WHERE id = v_c3) <> 'cancelado' OR jsonb_array_length(j) <> 3 THEN
+  IF (SELECT status FROM public.convites_parceiro WHERE id = v_c3) <> 'cancelado' OR jsonb_array_length(j) <> 4 THEN
     RAISE EXCEPTION 'FALHA f: % convites listados', jsonb_array_length(j);
   END IF;
   IF has_table_privilege('authenticated', 'public.convites_parceiro', 'INSERT') OR has_table_privilege('anon', 'public.convites_parceiro', 'SELECT') THEN

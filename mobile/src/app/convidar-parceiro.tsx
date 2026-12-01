@@ -2,18 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { Campo } from '../components/Campo';
-import { Badge, Button, Card, Empty, Hero, Icon, Loading, Screen, SectionLabel } from '../components/ui';
+import { Badge, Button, Card, Chip, Empty, Hero, Icon, Loading, Screen, SearchInput, SectionLabel } from '../components/ui';
 import { cancelarConviteParceiro, convidarParceiro, useMeuOriginador, useMeusConvitesParceiro, type ConviteParceiro } from '../lib/api';
 import { celularBR } from '../lib/indicacao';
+import { casaConvite, FILTROS_CONVITE as FILTROS, foneConvite as fone, SITUACAO_CONVITE as SITUACAO, type FiltroConvite as Filtro } from '../lib/convites';
 import { whatsappPara } from '../lib/links';
 import { linkRecrutamento, textoRecrutamento } from '../lib/recrutamento';
 import { colors, space, type } from '../theme/tokens';
-
-const fone = (d: string | null) => {
-  const n = String(d ?? '');
-  return n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`
-    : n.length === 10 ? `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}` : n;
-};
 
 /**
  * Convidar Parceiro Power (Líder, 30/11/2026). O convite guarda nome, e-mail
@@ -31,6 +26,8 @@ export default function ConvidarParceiro() {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [feito, setFeito] = useState<{ nome: string; telefone: string } | null>(null);
+  const [busca, setBusca] = useState('');
+  const [filtro, setFiltro] = useState<Filtro>('todos');
 
   const link = linkRecrutamento(eu.data);
   const mensagem = textoRecrutamento(eu.data?.name, link);
@@ -66,12 +63,12 @@ export default function ConvidarParceiro() {
   if (eu.isLoading) return <Loading />;
 
   const lista = convites.data ?? [];
-  const pendentes = lista.filter((c) => c.status === 'pendente');
-  const aceitos = lista.filter((c) => c.status === 'aceito');
+  const conta = (f: Filtro) => (f === 'todos' ? lista.length : lista.filter((c) => c.status === f).length);
+  const visiveis = lista.filter((c) => (filtro === 'todos' || c.status === filtro) && casaConvite(c, busca));
 
   return (
     <Screen refreshing={convites.isRefetching} onRefresh={() => convites.refetch()}>
-      <Hero title="Convidar Parceiro Power" subtitle="Cadastre o e-mail e o WhatsApp do convidado. Quando ele se cadastrar como parceiro, pelo app ou pelo site, entra na sua equipe." />
+      <Hero title="Cadastrar Parceiro Power" subtitle="Cadastre o e-mail e o WhatsApp do convidado. Quando ele se cadastrar como parceiro, pelo app ou pelo site, entra na sua equipe." />
 
       {feito ? (
         <Card style={{ gap: space.md, borderColor: colors.statusVerified, borderWidth: 1 }}>
@@ -97,34 +94,31 @@ export default function ConvidarParceiro() {
         </Card>
       )}
 
-      <SectionLabel title="Aguardando cadastro" aside={pendentes.length ? String(pendentes.length) : undefined} />
-      {convites.isLoading ? <Loading /> : pendentes.length === 0 ? (
-        <Empty icon="hourglass-empty" title="Nenhum convite pendente" text="Os convites que você registrar aparecem aqui até o convidado se cadastrar." />
-      ) : pendentes.map((c) => (
+      <SectionLabel title="Meus indicados" aside={lista.length ? `${lista.length} convites` : undefined} />
+      <SearchInput value={busca} onChangeText={setBusca} placeholder="Buscar por nome, telefone ou e-mail" />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {FILTROS.map((f) => (
+          <Chip key={f.valor} label={`${f.rotulo} (${conta(f.valor)})`} active={filtro === f.valor} onPress={() => setFiltro(f.valor)} />
+        ))}
+      </View>
+      {convites.isLoading ? <Loading /> : visiveis.length === 0 ? (
+        <Empty icon="person-search" title={lista.length ? 'Nenhum indicado encontrado' : 'Nenhum convite ainda'}
+          text={lista.length ? 'Mude a busca ou a situação escolhida.' : 'Os convites que você registrar aparecem aqui.'} />
+      ) : visiveis.map((c) => (
         <Card key={c.id} style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Text style={[type.headlineSm, { color: colors.onSurface, flex: 1 }]} numberOfLines={1}>{c.nome}</Text>
-            <Badge label="Pendente" tone="warn" />
+            <Badge label={SITUACAO[c.status].rotulo} tone={SITUACAO[c.status].tom} />
           </View>
           <Text style={[type.bodySm, { color: colors.inkSecondary }]}>{c.email} · {fone(c.telefone)}</Text>
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Button label="WhatsApp" icon="chat" variant="secondary" style={{ flex: 1 }} onPress={() => Linking.openURL(whatsappPara(c.telefone, mensagem))} disabled={!link} />
-            <Button label="Cancelar" variant="ghost" style={{ flex: 1 }} onPress={() => cancelar(c)} />
-          </View>
+          {c.status === 'pendente' ? (
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Button label="WhatsApp" icon="chat" variant="secondary" style={{ flex: 1 }} onPress={() => Linking.openURL(whatsappPara(c.telefone, mensagem))} disabled={!link} />
+              <Button label="Cancelar" variant="ghost" style={{ flex: 1 }} onPress={() => cancelar(c)} />
+            </View>
+          ) : null}
         </Card>
       ))}
-
-      {aceitos.length ? (
-        <>
-          <SectionLabel title="Entraram na sua equipe" aside={String(aceitos.length)} asideColor={colors.statusVerified} />
-          {aceitos.map((c) => (
-            <Card key={c.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={[type.body, { color: colors.onSurface, flex: 1 }]} numberOfLines={1}>{c.nome}</Text>
-              <Badge label="Parceiro" tone="ok" />
-            </Card>
-          ))}
-        </>
-      ) : null}
     </Screen>
   );
 }
