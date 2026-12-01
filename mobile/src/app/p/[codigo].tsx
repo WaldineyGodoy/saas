@@ -22,14 +22,15 @@ const computador = () =>
 export default function LinkRecrutamento() {
   const { codigo } = useLocalSearchParams<{ codigo: string }>();
   const { session } = useAuth();
-  const [pronto, setPronto] = useState(false);
+  const valido = liderValidoNoLink(String(codigo ?? ''));
+  const [conferido, setConferido] = useState(false);
   const [id, setId] = useState<string | null>(null);
   const [nome, setNome] = useState<string | null>(null);
   const [ficarNoApp, setFicarNoApp] = useState(false);
+  const pronto = !valido || conferido;
 
   useEffect(() => {
-    const valido = liderValidoNoLink(String(codigo ?? ''));
-    if (!valido) { setPronto(true); return; }
+    if (!valido) return;
     confirmarLider(valido)
       .then(async (r) => {
         if (!r?.valido) return;
@@ -38,8 +39,8 @@ export default function LinkRecrutamento() {
         await guardarLiderPendente(valido);
       })
       .catch(() => {})
-      .finally(() => setPronto(true));
-  }, [codigo]);
+      .finally(() => setConferido(true));
+  }, [valido]);
 
   if (!pronto) return <Loading />;
   if (session) return <Redirect href={id ? '/parceiro' : '/'} />;

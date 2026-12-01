@@ -12,7 +12,8 @@ const nomeArquivoQr = (prefixo, originator) => {
 };
 
 /** Um link com QR Code, copiar, baixar PNG e abrir. */
-function BlocoLinkQr({ icone: Icone, titulo, descricao, link, arquivo, campoId, rodape }) {
+function BlocoLinkQr({ icone, titulo, descricao, link, arquivo, campoId, rodape }) {
+    const Icone = icone;
     const [qr, setQr] = useState('');
     const [erro, setErro] = useState('');
     const [copiado, setCopiado] = useState(false);

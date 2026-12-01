@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { liderValidoNoLink, linkRecrutamento, linkRecrutamentoSite, textoRecrutamento } from './recrutamento';
 
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() } }));
-
-import { liderValidoNoLink, linkRecrutamento, linkRecrutamentoSite, textoRecrutamento } from './recrutamento';
 
 const ID = '6a48a802-35cf-4d1d-972d-36af9af9632c';
 
