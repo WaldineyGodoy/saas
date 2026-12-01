@@ -4,7 +4,7 @@ import { useUI } from '../contexts/UIContext';
 import { useBranding } from '../contexts/BrandingContext';
 import { createAutentiqueDocument, cancelAutentiqueDocument, shortenLink, sendWhatsapp } from '../lib/api';
 import {
-    AlertCircle, Ban, CheckCircle, Clock, ExternalLink, FileSignature,
+    AlertCircle, Ban, CheckCircle, Clock, Copy, ExternalLink, FileSignature,
     History, Loader2, RefreshCcw, Send
 } from 'lucide-react';
 import ContratoOriginador from './ContratoOriginador';
@@ -601,6 +601,32 @@ export default function ContratoOriginacao({ originadorId, registrarHistorico })
                                             </div>
                                         </div>
                                     </div>
+
+                                    {(sig.short_url || sig.autentique_url) && (
+                                        <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', color: '#64748b' }}>
+                                            <input
+                                                readOnly
+                                                value={sig.short_url || sig.autentique_url}
+                                                onFocus={e => e.target.select()}
+                                                aria-label="Link de assinatura"
+                                                style={{ flex: 1, minWidth: 0, padding: '0.4rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc', color: '#334155', fontSize: '0.8rem' }}
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    try {
+                                                        await navigator.clipboard.writeText(sig.short_url || sig.autentique_url);
+                                                        showAlert('Link copiado.', 'success');
+                                                    } catch {
+                                                        showAlert('Não foi possível copiar. Selecione o link e copie à mão.', 'warning');
+                                                    }
+                                                }}
+                                                style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.7rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: 'white', cursor: 'pointer', color: '#64748b', fontWeight: 600 }}
+                                            >
+                                                <Copy size={13} /> Copiar
+                                            </button>
+                                        </div>
+                                    )}
 
                                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                                         <a
