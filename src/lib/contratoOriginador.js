@@ -73,6 +73,12 @@ const CARGOS = {
     lider: 'Líder'
 };
 
+/** CPF gravado so com digitos; no contrato sai com a mascara. */
+const representanteCpfMascarado = (cpf) => {
+    const d = String(cpf ?? '').replace(/\D/g, '');
+    return d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : '';
+};
+
 const enderecoOriginador = (o) => {
     const a = o?.address || {};
     const rua = a.logradouro || a.rua || '';
@@ -248,7 +254,7 @@ export const montarContratoOriginador = (originador, lider = null, opts = {}, pl
 
 (I). ASSOCIAÇÃO: ${B2W_ASSOCIACAO} ("ASSOCIAÇÃO" ou "B2W");
 
-(II). ORIGINADOR: ${qualificaParte({ nome: originador?.name, doc: originador?.cpf_cnpj, endereco: enderecoOriginador(originador) })}${originador?.company_name ? `, atuando sob a denominação ${originador.company_name}` : ''} ("ORIGINADOR").
+(II). ORIGINADOR: ${qualificaParte({ nome: originador?.name, doc: originador?.cpf_cnpj, endereco: enderecoOriginador(originador), representante: originador?.representante_nome, representanteCpf: representanteCpfMascarado(originador?.representante_cpf) })}${originador?.company_name ? `, atuando sob a denominação ${originador.company_name}` : ''} ("ORIGINADOR").
 
 CAPÍTULO I — DO OBJETO E DA NATUREZA DO VÍNCULO
 
