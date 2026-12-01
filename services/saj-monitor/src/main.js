@@ -42,11 +42,14 @@ async function registrar(pacote) {
   return texto ? JSON.parse(texto) : null;
 }
 
+// guarda a curva do dia entre ciclos (coleta.js busca o histórico a cada 30 min)
+const cache = {};
+
 async function ciclo() {
   const t0 = Date.now();
   let pacote;
   try {
-    pacote = await coletar(saj);
+    pacote = await coletar(saj, new Date(), cache);
   } catch (err) {
     // falha antes de qualquer dado (token, IP fora da whitelist, app não publicado):
     // o banco registra mesmo assim, para fn_saude_robos mostrar que o robô rodou e falhou

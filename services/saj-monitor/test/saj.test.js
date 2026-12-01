@@ -172,3 +172,60 @@ test('potência da usina = soma da saída CA (W) dos inversores; sem tempo real,
   const sem = await coletar(base, new Date('2026-11-06T18:35:00Z'));
   assert.equal(sem.plantas.find((p) => p.plant_id === 'P1').potencia_atual, 0);
 });
+
+test('histórico do dia: tenta as variantes em ordem e devolve a primeira aceita', async () => {
+  const pedidos = [];
+  const fetchImpl = async (url) => {
+    if (url.includes('access_token')) return { json: async () => ({ code: 200, data: { access_token: 'T', expires: 28800 } }) };
+    pedidos.push(url);
+    if (url.includes('uploadData')) return { json: async () => ({ code: 200005, msg: 'param error' }) };
+    return { json: async () => ({ code: 200, data: { list: [{ dataTime: '2026-12-01 12:00:00', totalGridPowerWatt: '0' }] } }) };
+  };
+  const saj = criarClienteSaj({ appId: 'A', appSecret: 'S', fetchImpl, intervaloMs: 0 });
+  const h = await saj.historico('SN1', '2026-12-01 00:00:00', '2026-12-01 15:00:00');
+  assert.equal(h.via, 'historyDataCommon');
+  assert.equal(h.pontos.length, 1);
+  assert.equal(pedidos.length, 3);
+  assert.match(pedidos[0], /uploadData\?.*startTime=/);
+  assert.match(pedidos[1], /uploadData\?.*start=/);
+});
+
+test('histórico do dia vai resumido em dados.historico_dia e só é buscado de novo após 30 min', async () => {
+  let buscas = 0;
+  const saj = {
+    dispositivos: async () => [{ deviceSn: 'SN1', plantId: 'P1', isOnline: 1 }],
+    estatisticas: async () => ({ todayPvEnergy: '300' }),
+    alarmes: async () => [],
+    historico: async (sn, inicio, fim) => {
+      buscas++;
+      assert.equal(inicio, '2026-12-01 00:00:00');
+      return { via: 'uploadData', pontos: [{ dataTime: '2026-12-01 12:00:00', totalGridPowerWatt: '0', pv1Volt: '600', fases: { r: 1 } }] };
+    },
+  };
+  const cache = {};
+  const p1 = await coletar(saj, new Date('2026-12-01T15:00:00Z'), cache);
+  const h = p1.plantas[0].dados.historico_dia.SN1;
+  assert.equal(h.via, 'uploadData');
+  assert.deepEqual(h.pontos, [{ dataTime: '2026-12-01 12:00:00', totalGridPowerWatt: '0' }]);
+  assert.equal(h.amostra.pv1Volt, '600');
+
+  const p2 = await coletar(saj, new Date('2026-12-01T15:10:00Z'), cache);
+  assert.equal(buscas, 1);
+  assert.deepEqual(p2.plantas[0].dados.historico_dia.SN1.pontos, h.pontos);
+
+  await coletar(saj, new Date('2026-12-01T15:30:00Z'), cache);
+  assert.equal(buscas, 2);
+});
+
+test('falha no histórico vira erro do ciclo sem derrubar o resto', async () => {
+  const saj = {
+    dispositivos: async () => [{ deviceSn: 'SN1', plantId: 'P1', isOnline: 1 }],
+    estatisticas: async () => ({ todayPvEnergy: '300' }),
+    alarmes: async () => [],
+    historico: async () => { throw new Error('uploadData: 200005'); },
+  };
+  const p = await coletar(saj, new Date('2026-12-01T15:00:00Z'), {});
+  assert.equal(p.plantas[0].energia_hoje_kwh, 300);
+  assert.equal(p.plantas[0].dados.historico_dia, undefined);
+  assert.deepEqual(p.erros, ['histórico SN1: uploadData: 200005']);
+});

@@ -4,7 +4,8 @@ Robô que lê os inversores SAJ das usinas pela Elekeeper Open Platform e grava 
 
 - o estado online/alarme de cada inversor;
 - a potência de saída CA (em W, soma do `totalGridPowerWatt` de cada inversor, o mesmo número da curva do Elekeeper) e a energia do dia, do mês, do ano e o total de cada usina;
-- os alarmes das últimas 24 h, pedidos usina por usina (a SAJ exige plantId ou deviceSn).
+- os alarmes das últimas 24 h, pedidos usina por usina (a SAJ exige plantId ou deviceSn);
+- a curva do dia de cada inversor (desde 00:00), buscada no máximo a cada 30 min e gravada resumida (hora, potência, energia, estado) em `monitor_plantas.dados.historico_dia[SN]`. `via` diz qual endpoint de histórico a SAJ aceitou e `amostra` traz um ponto inteiro.
 
 Os dados servem para acompanhar as usinas e para a tela do investidor. Eles **não** substituem o fechamento em `generation_production`.
 
