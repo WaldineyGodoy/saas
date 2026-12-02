@@ -10,16 +10,45 @@ import { Campo } from '../../components/Campo';
 import { FundoLogin } from '../../components/FundoLogin';
 import { Icon, type IconName } from '../../components/ui';
 import { useAuth } from '../../contexts/AuthContext';
+import { Linking } from 'react-native';
 import { biometriaAtiva, emailDaBiometria, jaPerguntouBiometria, marcarPerguntouBiometria, nomeBiometria } from '../../lib/biometria';
 import { avisar, perguntar } from '../../lib/dialogo';
 import { envOk } from '../../lib/env';
-import { PRIVACIDADE_URL } from '../../lib/links';
+import { LOJA_APP_STORE, LOJA_GOOGLE_PLAY, PRIVACIDADE_URL } from '../../lib/links';
 import { space, type } from '../../theme/tokens';
 import { vidro } from '../../theme/vidro';
 
 // Logo oficial em PNG com fundo transparente (versão para fundo escuro).
 const LOGO = require('../../../assets/logo-vertical.png');
 const WEB = Platform.OS === 'web';
+
+const SELO_PLAY = require('../../../assets/lojas/google-play.png');
+const SELO_APPLE = require('../../../assets/lojas/app-store.png');
+
+/** Só no webapp: quem chega pelo navegador vê onde baixar o app (dono, 02/12/2026). */
+function BaixarApp() {
+  const selo = (fonte: number, largura: number, url: string, nome: string) => (
+    <Pressable
+      onPress={() => Linking.openURL(url)}
+      accessibilityRole="link"
+      accessibilityLabel={`Baixar o app B2W Energia ${nome}`}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({ opacity: pressed ? 0.7 : hovered ? 0.85 : 1 })}
+    >
+      <Image source={fonte} style={{ width: largura, height: 44 }} resizeMode="contain" />
+    </Pressable>
+  );
+  return (
+    <View style={{ alignItems: 'center', gap: 10 }}>
+      <Text style={[type.bodySm, { color: vidro.tinta2, textAlign: 'center', fontSize: 13 }, WEB ? ({ textShadow: vidro.sombraTexto } as object) : null]}>
+        Baixe o app no seu celular
+      </Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 }}>
+        {selo(SELO_APPLE, 135, LOJA_APP_STORE, 'na App Store')}
+        {selo(SELO_PLAY, 154, LOJA_GOOGLE_PLAY, 'no Google Play')}
+      </View>
+    </View>
+  );
+}
 
 /** Placa de vidro líquido: desfoque do vídeo por trás, borda com brilho no
  *  topo e um reflexo diagonal suave. Sem backdrop-filter (nativo), fica
@@ -236,6 +265,7 @@ export default function Login() {
               </Text>
               <Botao tipo="vidro" label="Ainda não sou cliente: criar conta" icon="person-add" onPress={() => router.push('/criar-conta')} />
             </View>
+            {WEB ? <BaixarApp /> : null}
             <View style={{ alignItems: 'center' }}>
               <Botao tipo="texto" label="Política de privacidade" onPress={() => WebBrowser.openBrowserAsync(PRIVACIDADE_URL)} />
             </View>
