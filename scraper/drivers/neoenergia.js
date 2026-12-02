@@ -635,6 +635,8 @@ module.exports = {
             }
             await page.waitForFunction(() => location.hash.includes('consultar-debitos'), { timeout: 15000 }).catch(() => {});
             await page.waitForTimeout(4000);
+            log(`   [DIAG] depois do atalho: ${page.url()}`);
+            if (ctx.screenshot) await ctx.screenshot(`atalho_faturas_${uc.numero_uc}_${t}`, { fullPage: true }).catch(() => {});
         }
         if (!page.url().includes('consultar-debitos')) {
             throw new Error(`Portal não abriu a lista de débitos (ficou em ${page.url().split('#')[1] || '/'}). Não é conta ausente.`);
