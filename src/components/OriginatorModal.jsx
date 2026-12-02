@@ -15,7 +15,10 @@ import ContratoOriginacao from './ContratoOriginacao';
 import LinkIndicacaoOriginador from './LinkIndicacaoOriginador';
 import LicencaOriginador from './LicencaOriginador';
 
-export default function OriginatorModal({ originator, onClose, onSave, onDelete }) {
+// `inicial` (so quando `originator` e nulo): nome, e-mail, telefone e Lider
+// de um convite do Lider, para a equipe cadastrar o parceiro pelo CRM. O
+// gatilho trg_originador_h_convite marca o convite como aceito ao salvar.
+export default function OriginatorModal({ originator, inicial = null, onClose, onSave, onDelete }) {
     const { profile } = useAuth();
     const [loading, setLoading] = useState(false);
     const [searchingCep, setSearchingCep] = useState(false);
@@ -79,8 +82,16 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
                 licenca_voucher_id: originator.licenca_voucher_id || null,
                 ...endereco
             });
+        } else if (inicial) {
+            setFormData(prev => ({
+                ...prev,
+                name: inicial.name || prev.name,
+                email: inicial.email || prev.email,
+                phone: inicial.phone ? maskPhone(inicial.phone) : prev.phone,
+                lider_id: inicial.lider_id || prev.lider_id
+            }));
         }
-    }, [originator]);
+    }, [originator, inicial]);
 
     // Planos do Originador. Enquanto a migração não estiver no banco, a
     // tabela não existe: o campo vira um aviso e o save não envia a coluna.
