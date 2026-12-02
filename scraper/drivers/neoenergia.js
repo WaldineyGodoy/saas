@@ -29,6 +29,7 @@ const ROTAS = {
     selecionarEstado: '#/home/selecionar-estado',
     meusImoveis:      '#/home/meus-imoveis',
     consultarDebitos: '#/home/servicos/consultar-debitos',
+    historicoConsumo: '#/home/servicos/historico-de-consumo',
 };
 
 // Status do CRM em que a UC ja saiu da concessionaria: e o card DESLIGADA do
@@ -638,8 +639,20 @@ module.exports = {
             log(`   [DIAG] depois do atalho: ${page.url()}`);
             if (ctx.screenshot) await ctx.screenshot(`atalho_faturas_${uc.numero_uc}_${t}`, { fullPage: true }).catch(() => {});
         }
+        // Caminho alternativo, visto com o titular em 02/12/2026 na mesma UC:
+        // "Histórico de Consumo" tem a sua própria LISTA DE FATURAS, com os
+        // mesmos checkboxes (checkItem-N) e o mesmo botão "Download". O fluxo
+        // de download abaixo serve para as duas telas.
         if (!page.url().includes('consultar-debitos')) {
-            throw new Error(`Portal não abriu a lista de débitos (ficou em ${page.url().split('#')[1] || '/'}). Não é conta ausente.`);
+            log('   [Faturista] Lista de débitos não abriu; usando a lista de faturas do Histórico de Consumo...');
+            await irPara(page, ROTAS.historicoConsumo);
+            await page.waitForFunction(() => location.hash.includes('historico-de-consumo'), { timeout: 15000 }).catch(() => {});
+            await page.waitForSelector('mat-checkbox[id^="checkItem-"]', { timeout: 20000 }).catch(() => {});
+            await page.waitForTimeout(2000);
+            log(`   [DIAG] histórico: ${page.url()}`);
+        }
+        if (!page.url().includes('consultar-debitos') && !page.url().includes('historico-de-consumo')) {
+            throw new Error(`Portal não abriu a lista de débitos nem o histórico (ficou em ${page.url().split('#')[1] || '/'}). Não é conta ausente.`);
         }
 
         const checkboxes = await page.locator('mat-checkbox[id^="checkItem-"]').all();
