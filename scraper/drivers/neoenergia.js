@@ -838,6 +838,17 @@ module.exports = {
         }
 
         log(`   [Faturista] Referência ${mesRefAlvo} não encontrada. Disponíveis na tela: ${refsVistas.length ? refsVistas.join(', ') : '(nenhuma)'}`);
+
+        // Tela de débitos sem NENHUMA conta: guardar a foto e o cabeçalho. A UC
+        // 215.756.303-289 (TT 19/10/2026, titular Bennaya) vem assim desde
+        // novembro com conta postada no portal; sem ver a tela, não dá para
+        // saber se é outra UC selecionada, outra aba ou carregamento lento.
+        if (refsVistas.length === 0) {
+            const topo = await page.evaluate(() => (document.body.innerText || '')
+                .replace(/\s+/g, ' ').trim().slice(0, 600)).catch(() => '');
+            log(`   [DIAG] URL: ${page.url()} | texto da tela: ${topo}`);
+            if (ctx.screenshot) await ctx.screenshot(`debitos_vazio_${uc.numero_uc}`).catch(() => {});
+        }
         return { resultado: 'nao_disponivel', refsVistas: [...new Set(refsVistas)] };
     },
 
