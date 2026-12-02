@@ -24,16 +24,17 @@ const WEB = Platform.OS === 'web';
 
 /**
  * Selos oficiais em português (Apple marketing tools e Google Play badges),
- * servidos de public/lojas/ só no webapp. Mesma altura, como pedem as
- * duas marcas quando aparecem lado a lado.
+ * servidos de public/lojas/ só no webapp. Lado a lado e com a mesma altura,
+ * como pedem as duas marcas; cada um ocupa a fração da linha proporcional à
+ * própria largura, então a linha encosta nas mesmas bordas do botão Entrar
+ * em qualquer largura de tela (dono, 03/12/2026).
  */
-const ALTURA_SELO = 52;
 const SELOS = [
-  { uri: '/lojas/app-store.svg', largura: Math.round(ALTURA_SELO * (119.66 / 40)), url: LOJA_APP_STORE, nome: 'Baixar na App Store' },
-  { uri: '/lojas/google-play.png', largura: Math.round(ALTURA_SELO * (646 / 190)), url: LOJA_GOOGLE_PLAY, nome: 'Disponível no Google Play' },
+  { uri: '/lojas/app-store.svg', proporcao: 119.66 / 40, url: LOJA_APP_STORE, nome: 'Baixar na App Store' },
+  { uri: '/lojas/google-play.png', proporcao: 646 / 190, url: LOJA_GOOGLE_PLAY, nome: 'Disponível no Google Play' },
 ];
 
-function Selo({ uri, largura, url, nome }: (typeof SELOS)[number]) {
+function Selo({ uri, proporcao, url, nome }: (typeof SELOS)[number]) {
   return (
     <Pressable
       onPress={() => Linking.openURL(url)}
@@ -41,10 +42,10 @@ function Selo({ uri, largura, url, nome }: (typeof SELOS)[number]) {
       accessibilityLabel={`${nome}: app B2W Energia`}
       style={(estado) => {
         const { pressed, hovered } = estado as typeof estado & { hovered?: boolean };
-        return [{ alignSelf: 'center', opacity: pressed ? 0.7 : hovered ? 0.88 : 1 }, WEB ? ({ cursor: 'pointer' } as object) : null];
+        return [{ flex: proporcao, opacity: pressed ? 0.7 : hovered ? 0.88 : 1 }, WEB ? ({ cursor: 'pointer' } as object) : null];
       }}
     >
-      <Image source={{ uri }} style={{ width: largura, height: ALTURA_SELO }} resizeMode="contain" accessibilityIgnoresInvertColors />
+      <Image source={{ uri }} style={{ width: '100%', aspectRatio: proporcao }} resizeMode="contain" accessibilityIgnoresInvertColors />
     </Pressable>
   );
 }
@@ -227,8 +228,10 @@ export default function Login() {
               </Text>
             </View>
             <View style={{ gap: 16 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {SELOS.map((s) => <Selo key={s.uri} {...s} />)}
+              </View>
               <Botao tipo="primario" label="Entrar" icon="login" onPress={() => router.push({ pathname: '/login', params: { entrar: '1' } })} />
-              {SELOS.map((s) => <Selo key={s.uri} {...s} />)}
             </View>
           </View>
         </ScrollView>

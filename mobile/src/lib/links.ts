@@ -9,7 +9,7 @@ export const PRIVACIDADE_URL = 'https://b2wenergia.com.br/politica-de-privacidad
 
 /** Páginas do app nas lojas (selos do webapp, 02/12/2026). */
 export const LOJA_GOOGLE_PLAY = 'https://play.google.com/store/apps/details?id=com.b2wenergia.app';
-export const LOJA_APP_STORE = 'https://apps.apple.com/br/app/id6839358267';
+export const LOJA_APP_STORE = 'https://apps.apple.com/br/app/b2w-energia/id6839358267';
 
 const primeiro = (nome?: string | null) => (nome || '').trim().replace(/\s+/g, ' ').split(' ')[0] || '';
 
