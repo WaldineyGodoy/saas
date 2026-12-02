@@ -620,6 +620,26 @@ module.exports = {
         await irPara(page, ROTAS.consultarDebitos);
         await page.waitForTimeout(5000);
 
+        // Às vezes o portal devolve para #/home (a página da UC) em vez de
+        // abrir a lista de débitos, e o robô lia a home como "nenhuma conta na
+        // tela". Visto em 02/12/2026 na 2.157.563.032-89: card certo (Ligada),
+        // conta 11/2026 postada, e a URL voltando para #/home. Nesse caso entra
+        // pelo caminho de quem usa o site: o atalho "Faturas e 2ª via".
+        for (let t = 1; t <= 2 && !page.url().includes('consultar-debitos'); t++) {
+            log(`   [Faturista] Portal voltou para ${page.url().split('#')[1] || '/'}; entrando por "Faturas e 2ª via" (${t}/2)...`);
+            const atalho = page.locator('text=/Faturas e 2. via/i').first();
+            if (await atalho.count() > 0) {
+                await atalho.click({ force: true }).catch(() => {});
+            } else {
+                await irPara(page, ROTAS.consultarDebitos);
+            }
+            await page.waitForFunction(() => location.hash.includes('consultar-debitos'), { timeout: 15000 }).catch(() => {});
+            await page.waitForTimeout(4000);
+        }
+        if (!page.url().includes('consultar-debitos')) {
+            throw new Error(`Portal não abriu a lista de débitos (ficou em ${page.url().split('#')[1] || '/'}). Não é conta ausente.`);
+        }
+
         const checkboxes = await page.locator('mat-checkbox[id^="checkItem-"]').all();
         let falhaDownload = null;
         // A concessionaria emite mais de uma conta com a MESMA referencia quando
