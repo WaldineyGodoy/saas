@@ -7,13 +7,14 @@ import { documentoEhCnpj, validarRepresentante, representanteParaGravar, cpfConf
 import { normalizarEndereco, normalizarPixKeyType, PIX_KEY_TYPES } from '../lib/originador';
 import { listarPlanosOriginador, planoOriginadorAusente, planoPadraoDe, resumoPlanoOriginador, ROTULO_CARGO } from '../lib/planoOriginador';
 import { 
-    History, User, MapPin, Wallet, Link as LinkIcon, FileSignature,
+    History, User, Users, MapPin, Wallet, Link as LinkIcon, FileSignature,
     X, Save, Trash2, CheckCircle, AlertCircle 
 } from 'lucide-react';
 import HistoryTimeline, { CollapsibleSection } from './HistoryTimeline';
 import ContratoOriginacao from './ContratoOriginacao';
 import LinkIndicacaoOriginador from './LinkIndicacaoOriginador';
 import LicencaOriginador from './LicencaOriginador';
+import RedeOriginador from './RedeOriginador';
 
 // `inicial` (so quando `originator` e nulo): nome, e-mail, telefone e Lider
 // de um convite do Lider, para a equipe cadastrar o parceiro pelo CRM. O
@@ -386,6 +387,7 @@ export default function OriginatorModal({ originator, inicial = null, onClose, o
                         { id: 'endereco', label: 'Endereço', icon: MapPin },
                         { id: 'financeiro', label: 'Financeiro', icon: Wallet },
                         { id: 'indicacao', label: 'Indicação', icon: LinkIcon },
+                        { id: 'rede', label: 'Rede', icon: Users },
                         { id: 'contrato', label: 'Contrato', icon: FileSignature },
                         { id: 'historico', label: 'Histórico', icon: History }
                     ].map(tab => (
@@ -636,6 +638,12 @@ export default function OriginatorModal({ originator, inicial = null, onClose, o
                         )}
 
                         {/* Tab Content: Indicação */}
+                        {activeTab === 'rede' && (
+                            <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
+                                <RedeOriginador originator={originator} />
+                            </div>
+                        )}
+
                         {activeTab === 'indicacao' && (
                             <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
                                 {/* Duas colunas no modal amplo: plano e licença à esquerda, link e QR à

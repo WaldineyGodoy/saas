@@ -1,9 +1,11 @@
 
-import { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Plus, Edit, Search, Copy, Columns3, List } from 'lucide-react';
+import { Plus, Edit, Search, Copy, Columns3, List, ChevronDown, ChevronRight } from 'lucide-react';
 import OriginatorModal from '../../components/OriginatorModal';
 import OriginadoresKanban from '../../components/OriginadoresKanban';
+import FiltroLiderBusca from '../../components/FiltroLiderBusca';
+import { agruparPorLider } from '../../lib/redeOriginador';
 import { casaBuscaFunil, casaLiderFunil, casaPeriodoFunil, montarCardsFunil } from '../../lib/funilOriginador';
 import { buildReferralUrl } from '../../lib/originador';
 import { listarPlanosOriginador, planoOriginadorAusente, planoPadraoDe, resumoPlanoOriginador } from '../../lib/planoOriginador';
@@ -23,6 +25,8 @@ export default function OriginatorList() {
     const [convites, setConvites] = useState([]);
     const [filtroLider, setFiltroLider] = useState('');
     const [filtroDias, setFiltroDias] = useState(0);
+    // Lista por Lider: grupos abertos (id do Lider ou 'sem-lider').
+    const [gruposAbertos, setGruposAbertos] = useState(() => new Set());
     // null = Planos do Originador ainda não existem no banco (migração não aplicada).
     const [planos, setPlanos] = useState([]);
 
@@ -138,10 +142,27 @@ export default function OriginatorList() {
         alert('Link copiado: ' + url);
     };
 
-    const filtered = originators.filter(o =>
-        o.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        o.email?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const casaBuscaLista = (o) => {
+        const t = searchTerm.trim().toLowerCase();
+        if (!t) return true;
+        const d = t.replace(/\D/g, '');
+        return o.name?.toLowerCase().includes(t) || o.email?.toLowerCase().includes(t)
+            || (d.length >= 3 && String(o.phone || '').replace(/\D/g, '').includes(d));
+    };
+
+    // Lista por Lider (dono, 02/12/2026): cada Lider com a equipe num dropdown.
+    const grupos = useMemo(() => agruparPorLider(originators, casaBuscaLista)
+        .filter(g => !filtroLider || (filtroLider === 'sem' ? g.id === 'sem-lider' : g.id === filtroLider)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [originators, searchTerm, filtroLider]);
+
+    // Buscando ou filtrando, os grupos abrem sozinhos para mostrar quem casou.
+    const grupoAberto = (id) => gruposAbertos.has(id) || !!searchTerm.trim() || !!filtroLider;
+    const alternarGrupo = (id) => setGruposAbertos(prev => {
+        const n = new Set(prev);
+        if (n.has(id)) n.delete(id); else n.add(id);
+        return n;
+    });
 
     const lideres = useMemo(() => originators
         .filter(o => (o.cargo || '').toLowerCase() === 'lider' || originators.some(x => x.lider_id === o.id) || convites.some(c => c.lider_id === o.id))
@@ -150,6 +171,38 @@ export default function OriginatorList() {
     const cardsFunil = useMemo(() => montarCardsFunil(originators, convites)
         .filter(c => casaBuscaFunil(c, searchTerm) && casaLiderFunil(c, filtroLider) && casaPeriodoFunil(c, filtroDias)),
     [originators, convites, searchTerm, filtroLider, filtroDias]);
+
+    // Linha da lista (mesmas colunas de antes). Funcao, nao componente: um
+    // componente declarado aqui dentro seria recriado a cada render.
+    const linhaOriginador = ({ item, prefixo = null, sufixo = null, destaque = false, recuo = false }) => (
+        <tr key={item.id} style={destaque ? { background: '#f8fafc' } : undefined}>
+            <td style={recuo ? { paddingLeft: '2.75rem' } : undefined}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    {prefixo}
+                    <div>
+                        <div style={{ fontWeight: 'bold', color: 'var(--color-blue)' }}>{item.name}{sufixo}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--color-text-medium)' }}>{item.cpf_cnpj}</div>
+                    </div>
+                </div>
+            </td>
+            <td>
+                <div style={{ fontSize: '0.9rem' }}>{item.email}</div>
+                <div style={{ fontSize: '0.9rem' }}>{item.phone}</div>
+            </td>
+            <td>{celulaPlano(item)}</td>
+            <td style={{ fontSize: '0.9rem' }}>{item.pix_key || '-'}</td>
+            <td>
+                <button onClick={() => copyLink(item)} title="Copiar Link de Indicação" className="btn btn-secondary" style={{ padding: '0.3rem', border: 'none' }}>
+                    <Copy size={16} color="var(--color-blue)" />
+                </button>
+            </td>
+            <td style={{ textAlign: 'right' }}>
+                <button onClick={() => handleEdit(item)} className="btn btn-secondary" style={{ padding: '0.3rem', border: 'none', color: 'var(--color-text-medium)' }}>
+                    <Edit size={18} />
+                </button>
+            </td>
+        </tr>
+    );
 
     return (
         <div>
@@ -177,7 +230,7 @@ export default function OriginatorList() {
             <div style={{ marginBottom: '1rem', position: 'relative' }}>
                 <input
                     type="text"
-                    placeholder={viewMode === 'kanban' ? 'Buscar por nome, e-mail ou telefone...' : 'Buscar originador...'}
+                    placeholder="Buscar por nome, e-mail ou telefone..."
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                     className="input"
@@ -186,21 +239,17 @@ export default function OriginatorList() {
                 <Search size={18} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-light)' }} />
             </div>
 
-            {viewMode === 'kanban' && (
-                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-                    <select className="input" value={filtroLider} onChange={e => setFiltroLider(e.target.value)} style={{ maxWidth: '260px' }} aria-label="Filtrar por Líder">
-                        <option value="">Todos os Líderes</option>
-                        <option value="sem">Sem Líder</option>
-                        {lideres.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                    </select>
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                <FiltroLiderBusca lideres={lideres} value={filtroLider} onChange={setFiltroLider} style={{ maxWidth: '320px', flex: '1 1 240px' }} />
+                {viewMode === 'kanban' && (
                     <select className="input" value={filtroDias} onChange={e => setFiltroDias(Number(e.target.value))} style={{ maxWidth: '220px' }} aria-label="Filtrar por período">
                         <option value={0}>Qualquer data</option>
                         <option value={7}>Últimos 7 dias</option>
                         <option value={30}>Últimos 30 dias</option>
                         <option value={90}>Últimos 90 dias</option>
                     </select>
-                </div>
-            )}
+                )}
+            </div>
 
             {loading ? <p>Carregando...</p> : viewMode === 'kanban' ? (
                 <OriginadoresKanban cards={cardsFunil} onAbrir={abrirOriginador} onCadastrar={cadastrarConvite} />
@@ -219,34 +268,41 @@ export default function OriginatorList() {
                                 </tr>
                             </thead>
                             <tbody>
-                                {filtered.length === 0 ? (
+                                {grupos.length === 0 ? (
                                     <tr><td colSpan="6" style={{ padding: '1rem', textAlign: 'center', color: 'var(--color-text-light)' }}>Nenhum originador encontrado.</td></tr>
-                                ) : (
-                                    filtered.map(item => (
-                                        <tr key={item.id}>
-                                            <td>
-                                                <div style={{ fontWeight: 'bold', color: 'var(--color-blue)' }}>{item.name}</div>
-                                                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-medium)' }}>{item.cpf_cnpj}</div>
-                                            </td>
-                                            <td>
-                                                <div style={{ fontSize: '0.9rem' }}>{item.email}</div>
-                                                <div style={{ fontSize: '0.9rem' }}>{item.phone}</div>
-                                            </td>
-                                            <td>{celulaPlano(item)}</td>
-                                            <td style={{ fontSize: '0.9rem' }}>{item.pix_key || '-'}</td>
-                                            <td>
-                                                <button onClick={() => copyLink(item)} title="Copiar Link de Indicação" className="btn btn-secondary" style={{ padding: '0.3rem', border: 'none' }}>
-                                                    <Copy size={16} color="var(--color-blue)" />
-                                                </button>
-                                            </td>
-                                            <td style={{ textAlign: 'right' }}>
-                                                <button onClick={() => handleEdit(item)} className="btn btn-secondary" style={{ padding: '0.3rem', border: 'none', color: 'var(--color-text-medium)' }}>
-                                                    <Edit size={18} />
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
+                                ) : grupos.map(g => {
+                                    const aberto = grupoAberto(g.id);
+                                    return (
+                                        <React.Fragment key={g.id}>
+                                            {g.lider ? (
+                                                linhaOriginador({ item: g.lider, destaque: true,
+                                                    prefixo: (
+                                                        <button type="button" onClick={() => alternarGrupo(g.id)} aria-expanded={aberto}
+                                                            title={aberto ? 'Recolher a rede' : 'Ver a rede'}
+                                                            style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', color: '#64748b' }}>
+                                                            {aberto ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                                                        </button>
+                                                    ),
+                                                    sufixo: <span className="badge" style={{ marginLeft: '0.4rem', background: '#eff6ff', color: '#2563eb' }}>Líder · {g.total} na rede</span> })
+                                            ) : (
+                                                <tr style={{ background: '#f8fafc' }}>
+                                                    <td colSpan="6">
+                                                        <button type="button" onClick={() => alternarGrupo(g.id)} aria-expanded={aberto}
+                                                            style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, color: '#334155' }}>
+                                                            {aberto ? <ChevronDown size={16} /> : <ChevronRight size={16} />} Sem Líder ({g.total})
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            )}
+                                            {aberto && g.membros.map(item => (
+                                                linhaOriginador({ item, recuo: true })
+                                            ))}
+                                            {aberto && g.lider && g.membros.length === 0 && (
+                                                <tr><td colSpan="6" style={{ paddingLeft: '2.75rem', fontSize: '0.85rem', color: 'var(--color-text-light)' }}>Nenhum parceiro na rede deste Líder.</td></tr>
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
