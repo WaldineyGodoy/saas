@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anterioresPendentes, concluirAnteriores } from './cronogramaObra.js';
+import { anterioresPendentes, concluirAnteriores, concluiuInicioGeracao } from './cronogramaObra.js';
 
 const crono = {
     inicio: '2026-10-01',
@@ -26,4 +26,14 @@ test('concluir anteriores grava a data da alteração e preserva o que já estav
     assert.equal(r.itens.terraplanagem.previsto_para, '2026-10-31');
     assert.equal(r.itens.estrutura_solo.status, 'previsto');
     assert.equal(crono.itens.terraplanagem.status, 'andamento'); // não muta a entrada
+});
+
+test('concluiuInicioGeracao só dispara na transição para concluído', () => {
+    const pend = { itens: { inicio_geracao: { status: 'andamento' } } };
+    const conc = { itens: { inicio_geracao: { status: 'concluido', concluido_em: '2026-12-03' } } };
+    assert.equal(concluiuInicioGeracao(pend, conc), true);
+    assert.equal(concluiuInicioGeracao({}, conc), true);
+    assert.equal(concluiuInicioGeracao(conc, conc), false);
+    assert.equal(concluiuInicioGeracao(pend, pend), false);
+    assert.equal(concluiuInicioGeracao(conc, pend), false);
 });
