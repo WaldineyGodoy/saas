@@ -1430,7 +1430,11 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                     // Mais largo para os blocos irem lado a lado: os dois status,
                     // as quatro datas numa linha e os dois valores. Abaixo de
                     // ~900px a grade volta a empilhar (auto-fit).
-                    backgroundColor: 'white', borderRadius: '20px', width: 'min(1240px, 96vw)',
+                    //
+                    // maxWidth precisa vir aqui: a regra global `.modal-content`
+                    // (src/index.css) limita todo modal a 600px, e sem este
+                    // override o resumo encolhia para uma coluna estreita.
+                    backgroundColor: 'white', borderRadius: '20px', width: '96vw', maxWidth: '1240px',
                     maxHeight: '94vh', overflowY: 'auto', position: 'relative', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)'
                 }}>
                     <div style={{ position: 'absolute', top: '1.5rem', right: '1.5rem', display: 'flex', gap: '0.75rem', zIndex: 10, alignItems: 'center' }}>
