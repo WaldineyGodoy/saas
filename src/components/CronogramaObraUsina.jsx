@@ -4,7 +4,8 @@ import {
     textoItem, resumoCronograma, diasAte, formatarData, hojeISO,
     iniciarCronograma, alterarInicio, suspenderCronograma, retomarCronograma,
     previsaoParaGravar, diasSuspensoAtual, diasSuspensosTotal,
-    anterioresPendentes, concluirAnteriores, ETAPAS_OBRA
+    anterioresPendentes, concluirAnteriores, ETAPAS_OBRA,
+    concluiuInicioGeracao, STATUS_ANTES_DE_GERAR
 } from '../lib/cronogramaObra';
 
 // Cronograma da obra na aba Planta do modal da usina. Edita
@@ -41,7 +42,7 @@ const botao = (cor, fundo) => ({
     fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap'
 });
 
-export default function CronogramaObraUsina({ value, onChange }) {
+export default function CronogramaObraUsina({ value, onChange, statusUsina, onStatusChange }) {
     const cronograma = value || {};
     const resumo = resumoCronograma(cronograma);
     const [dataInicio, setDataInicio] = useState(hojeISO());
@@ -74,6 +75,16 @@ export default function CronogramaObraUsina({ value, onChange }) {
             }
         }
         onChange(proximo);
+        // Concluir "Início de Geração" (direto ou pelas anteriores) oferece passar
+        // a usina para Gerando. O status só grava ao salvar a usina.
+        if (onStatusChange && STATUS_ANTES_DE_GERAR.includes(statusUsina || 'pre_operacao')
+            && concluiuInicioGeracao(cronograma, proximo)) {
+            const ok = window.confirm(
+                'Início de Geração concluído.\n\nMudar o status da usina para Gerando?\n'
+                + '(Ao salvar, as UCs vinculadas passam para Ativo.)'
+            );
+            if (ok) onStatusChange('gerando');
+        }
     };
 
     const inicio = resumo.inicioGeracao;

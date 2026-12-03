@@ -4263,6 +4263,8 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                 <CronogramaObraUsina
                                     value={formData.cronograma_obra}
                                     onChange={cronograma => setFormData(prev => ({ ...prev, cronograma_obra: cronograma }))}
+                                    statusUsina={formData.status}
+                                    onStatusChange={status => setFormData(prev => ({ ...prev, status }))}
                                 />
 
                                 {/* O link da página pública sai do cronograma desta aba (etapas da obra) */}

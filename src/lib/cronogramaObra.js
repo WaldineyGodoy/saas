@@ -273,3 +273,13 @@ export const resumoCronograma = (cronograma) => {
 
     return { etapas, atual, geral, cabecalho, inicioGeracao, suspensa: obraSuspensa(cronograma) };
 };
+
+// Status de usina que, ao concluir "Início de Geração", devem passar a Gerando
+// (com a confirmação do usuário no modal).
+export const STATUS_ANTES_DE_GERAR = ['prospectado', 'pre_operacao'];
+
+// true quando a alteração antes → depois acabou de concluir "Início de Geração",
+// direto ou pela conclusão das anteriores.
+export const concluiuInicioGeracao = (antes, depois) =>
+    antes?.itens?.inicio_geracao?.status !== 'concluido'
+    && depois?.itens?.inicio_geracao?.status === 'concluido';
