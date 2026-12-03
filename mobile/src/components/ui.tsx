@@ -258,10 +258,12 @@ export function Badge({ label, tone }: { label: string; tone: Tone }) {
 }
 
 export function Button({
-  label, icon, onPress, variant = 'primary', loading, disabled, style,
+  label, icon, iconeCustom, onPress, variant = 'primary', loading, disabled, style,
 }: {
   label: string;
   icon?: IconName;
+  /** Ícone fora do Material Icons (ex.: logo oficial do WhatsApp), na cor do botão. */
+  iconeCustom?: (cor: string) => ReactNode;
   onPress?: () => void;
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   loading?: boolean;
@@ -295,7 +297,7 @@ export function Button({
         style,
       ]}
     >
-      {loading ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={19} color={fg} /> : null}
+      {loading ? <ActivityIndicator color={fg} /> : iconeCustom ? iconeCustom(fg) : icon ? <Icon name={icon} size={19} color={fg} /> : null}
       <Text style={[type.headlineSm, { color: fg, fontSize: 15 }]}>{label}</Text>
     </Pressable>
   );

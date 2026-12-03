@@ -8,7 +8,7 @@ import { Card, Empty, ErrorState, Hero, Icon, Loading, Metric, Row, Screen, Sect
 import { useMeuOriginador, useMinhaRede, usePerfil, useRedeParceiro } from '../../../lib/api';
 import { fmtBRL, fmtKwh } from '../../../lib/format';
 import { linkIndicacao, linkParceiro, STATUS_PODE_INDICAR, textoConviteParceiro, textoIndicacao } from '../../../lib/links';
-import { linkRecrutamento, textoRecrutamento } from '../../../lib/recrutamento';
+import { linkRecrutamento } from '../../../lib/recrutamento';
 import { grupoParceiro, grupoRede } from '../../../lib/status';
 import { colors, type } from '../../../theme/tokens';
 
@@ -64,9 +64,6 @@ export default function HomeConnect() {
       {sub && pode ? <LinkIndicacao link={link} texto={textoIndicacao(sub.name, link)} bonus={linkPar ? 'Cashback na sua fatura' : undefined} /> : null}
       {linkPar ? (
         <LinkIndicacao titulo="Seu link de Parceiro Power" bonus="Comissão por cliente" link={linkPar} texto={textoConviteParceiro(parceiro.data?.name, linkPar)} />
-      ) : null}
-      {linkRecruta ? (
-        <LinkIndicacao titulo="Recrute Parceiros Power" bonus="Entram na sua equipe" link={linkRecruta} texto={textoRecrutamento(parceiro.data?.name, linkRecruta)} />
       ) : null}
       {sub && !pode ? (
         <Empty icon="hourglass-top" title="Seu link sai após a assinatura" text="Assim que seu contrato for assinado, o link de indicação aparece aqui." />

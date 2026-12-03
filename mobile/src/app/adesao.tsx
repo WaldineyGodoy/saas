@@ -6,6 +6,7 @@ import { Linking, Pressable, Share, Text, View } from 'react-native';
 import { Campo } from '../components/Campo';
 import { RedeParceiro } from '../components/RedeParceiro';
 import { Button, Card, Chip, ErrorState, Hero, Icon, Loading, Row, Screen, SectionLabel, type IconName } from '../components/ui';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { useAuth } from '../contexts/AuthContext';
 import {
   criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, useMinhaAdesao, usePerfil, usePlanosAdesao, useRedeParceiro,
@@ -751,7 +752,7 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
           </Text>
           {link ? (
             <>
-              <Button label="Enviar pelo WhatsApp" icon="chat" onPress={() => Linking.openURL(whatsappPara(c.phone, texto))} style={{ marginTop: 8, alignSelf: 'stretch' }} />
+              <Button label="Enviar pelo WhatsApp" iconeCustom={(cor) => <WhatsAppIcon color={cor} />} onPress={() => Linking.openURL(whatsappPara(c.phone, texto))} style={{ marginTop: 8, alignSelf: 'stretch' }} />
               <Button label="Compartilhar link" icon="share" variant="secondary" onPress={() => Share.share({ message: texto })} style={{ alignSelf: 'stretch' }} />
             </>
           ) : (

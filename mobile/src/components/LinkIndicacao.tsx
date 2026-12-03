@@ -5,6 +5,7 @@ import { Linking, Share, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { colors, fonts, type } from '../theme/tokens';
 import { Button, Card, Row } from './ui';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 export function LinkIndicacao({ link, texto, bonus, titulo = 'Seu link de indicação' }: { link: string; texto: string; bonus?: string; titulo?: string }) {
   const [copiado, setCopiado] = useState(false);
@@ -34,7 +35,7 @@ export function LinkIndicacao({ link, texto, bonus, titulo = 'Seu link de indica
         </View>
       )}
       <Row>
-        <Button label="WhatsApp" icon="chat" onPress={() => Linking.openURL(`https://wa.me/?text=${encodeURIComponent(texto)}`)} style={{ flex: 1 }} />
+        <Button label="WhatsApp" iconeCustom={(cor) => <WhatsAppIcon color={cor} />} onPress={() => Linking.openURL(`https://wa.me/?text=${encodeURIComponent(texto)}`)} style={{ flex: 1 }} />
         <Button label="Compartilhar" icon="share" variant="ghost" onPress={() => Share.share({ message: texto })} style={{ flex: 1 }} />
       </Row>
     </Card>
