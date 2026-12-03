@@ -56,7 +56,7 @@ function CardFunil({ card, onAbrir, onCadastrar }) {
                 <span title="Líder">{card.lider ? `Líder: ${card.lider.split(' ')[0]}` : 'Sem Líder'}</span>
                 {ehConvite ? (
                     <span style={{ display: 'flex', gap: '0.25rem', alignItems: 'center', color: card.parado ? '#b45309' : '#64748b', fontWeight: card.parado ? 700 : 400 }}>
-                        <Clock size={12} aria-hidden /> {card.dias === 0 ? 'hoje' : `há ${card.dias} dia${card.dias === 1 ? '' : 's'}`}
+                        <Clock size={12} aria-hidden /> {card.criadoEm ? new Date(card.criadoEm).toLocaleDateString('pt-BR') : ''} · {card.dias === 0 ? 'hoje' : `há ${card.dias} dia${card.dias === 1 ? '' : 's'}`}
                     </span>
                 ) : (
                     <span>{card.criadoEm ? new Date(card.criadoEm).toLocaleDateString('pt-BR') : ''}</span>

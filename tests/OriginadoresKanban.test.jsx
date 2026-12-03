@@ -25,6 +25,7 @@ describe('Kanban de originadores', () => {
         expect(html).toContain('Reenviar');
         expect(html).toContain('Cadastrar');
         expect(html).toContain('Líder: Lider');
+        expect(html).toContain('02/12/2026 · hoje');
     });
     it('parceiro que veio de convite ganha o selo e mostra o que falta', () => {
         expect(html).toContain('Convite do Líder');
