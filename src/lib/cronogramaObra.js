@@ -130,6 +130,23 @@ export const previsaoParaGravar = (cronograma, isoEfetivo) => {
 
 const todosItens = () => ETAPAS_OBRA.flatMap(e => e.itens);
 
+/** Ids dos itens ANTERIORES a itemId (ordem do catálogo) que ainda não estão concluídos. */
+export const anterioresPendentes = (cronograma, itemId) => {
+    const ordem = todosItens().map(d => d.id);
+    const pos = ordem.indexOf(itemId);
+    if (pos <= 0) return [];
+    return ordem.slice(0, pos).filter(id => itemDoCronograma(cronograma, id).status !== 'concluido');
+};
+
+/** Marca como concluídos, na data informada, os itens anteriores a itemId ainda pendentes. */
+export const concluirAnteriores = (cronograma, itemId, data = hojeISO()) => {
+    const pendentes = anterioresPendentes(cronograma, itemId);
+    if (!pendentes.length) return cronograma;
+    const itens = { ...(cronograma?.itens || {}) };
+    pendentes.forEach(id => { itens[id] = { ...(itens[id] || {}), status: 'concluido', concluido_em: data }; });
+    return { ...cronograma, itens };
+};
+
 /**
  * Inicia a obra: previsão de cada item não concluído = início + prazo do item.
  * Situação e % dos itens são mantidos.
@@ -256,3 +273,13 @@ export const resumoCronograma = (cronograma) => {
 
     return { etapas, atual, geral, cabecalho, inicioGeracao, suspensa: obraSuspensa(cronograma) };
 };
+
+// Status de usina que, ao concluir "Início de Geração", devem passar a Gerando
+// (com a confirmação do usuário no modal).
+export const STATUS_ANTES_DE_GERAR = ['prospectado', 'pre_operacao'];
+
+// true quando a alteração antes → depois acabou de concluir "Início de Geração",
+// direto ou pela conclusão das anteriores.
+export const concluiuInicioGeracao = (antes, depois) =>
+    antes?.itens?.inicio_geracao?.status !== 'concluido'
+    && depois?.itens?.inicio_geracao?.status === 'concluido';

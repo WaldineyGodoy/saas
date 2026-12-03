@@ -1,29 +1,43 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { fetchAddressByCep } from '../lib/api';
+import { fetchAddressByCep, fetchCpfCnpjData } from '../lib/api';
 import { maskCpfCnpj, maskPhone, validateDocument, validatePhone, cleanDigits } from '../lib/validators';
+import { documentoEhCnpj, validarRepresentante, representanteParaGravar, cpfConfereComReceita } from '../lib/representanteLegal';
 import { normalizarEndereco, normalizarPixKeyType, PIX_KEY_TYPES } from '../lib/originador';
 import { listarPlanosOriginador, planoOriginadorAusente, planoPadraoDe, resumoPlanoOriginador, ROTULO_CARGO } from '../lib/planoOriginador';
 import { 
-    History, User, MapPin, Wallet, Link as LinkIcon, FileSignature,
+    History, User, Users, MapPin, Wallet, Link as LinkIcon, FileSignature,
     X, Save, Trash2, CheckCircle, AlertCircle 
 } from 'lucide-react';
 import HistoryTimeline, { CollapsibleSection } from './HistoryTimeline';
 import ContratoOriginacao from './ContratoOriginacao';
 import LinkIndicacaoOriginador from './LinkIndicacaoOriginador';
 import LicencaOriginador from './LicencaOriginador';
+import RedeOriginador from './RedeOriginador';
 
-export default function OriginatorModal({ originator, onClose, onSave, onDelete }) {
+// `inicial` (so quando `originator` e nulo): nome, e-mail, telefone e Lider
+// de um convite do Lider, para a equipe cadastrar o parceiro pelo CRM. O
+// gatilho trg_originador_h_convite marca o convite como aceito ao salvar.
+export default function OriginatorModal({ originator, inicial = null, onClose, onSave, onDelete }) {
     const { profile } = useAuth();
     const [loading, setLoading] = useState(false);
     const [searchingCep, setSearchingCep] = useState(false);
+    const [searchingDoc, setSearchingDoc] = useState(false);
+    const [avisoDoc, setAvisoDoc] = useState('');
+    const [representanteReceita, setRepresentanteReceita] = useState(null);
+    // CNPJ ja consultado NESTA abertura do modal: sair do campo de novo sem
+    // mudar o numero nao repete a consulta. O CNPJ ja salvo consulta sim
+    // (dono, 01/12/2026): abrir o parceiro e sair do campo atualiza os dados.
+    const ultimoCnpj = useRef('');
     const [showHistory, setShowHistory] = useState(false);
     const [activeTab, setActiveTab] = useState('geral');
 
     const [formData, setFormData] = useState({
         name: '',
         cpf_cnpj: '',
+        representante_nome: '',
+        representante_cpf: '',
         email: '',
         phone: '',
         pix_key: '',
@@ -56,6 +70,8 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
             setFormData({
                 name: originator.name || '',
                 cpf_cnpj: originator.cpf_cnpj || '',
+                representante_nome: originator.representante_nome || '',
+                representante_cpf: originator.representante_cpf ? maskCpfCnpj(originator.representante_cpf) : '',
                 email: originator.email || '',
                 phone: originator.phone || '',
                 pix_key: originator.pix_key || '',
@@ -67,8 +83,16 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
                 licenca_voucher_id: originator.licenca_voucher_id || null,
                 ...endereco
             });
+        } else if (inicial) {
+            setFormData(prev => ({
+                ...prev,
+                name: inicial.name || prev.name,
+                email: inicial.email || prev.email,
+                phone: inicial.phone ? maskPhone(inicial.phone) : prev.phone,
+                lider_id: inicial.lider_id || prev.lider_id
+            }));
         }
-    }, [originator]);
+    }, [originator, inicial]);
 
     // Planos do Originador. Enquanto a migração não estiver no banco, a
     // tabela não existe: o campo vira um aviso e o save não envia a coluna.
@@ -116,6 +140,47 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
         }
     };
 
+    // CNPJ: busca a empresa na Receita, como no cadastro do assinante. Razao
+    // social e endereco vem da Receita; e-mail e telefone so entram se
+    // estiverem vazios, porque o e-mail do parceiro e o login dele no app.
+    const handleDocBlur = async () => {
+        const doc = cleanDigits(formData.cpf_cnpj);
+        setAvisoDoc('');
+        if (doc.length !== 14 || doc === ultimoCnpj.current) return;
+        if (!validateDocument(formData.cpf_cnpj)) { setAvisoDoc('CNPJ inválido. Confira os números.'); return; }
+        setSearchingDoc(true);
+        try {
+            const data = await fetchCpfCnpjData(doc);
+            ultimoCnpj.current = doc;
+            setRepresentanteReceita(data?.representante || null);
+            if (!data?.nome) {
+                setAvisoDoc('CNPJ não encontrado na Receita. Preencha os dados manualmente.');
+                return;
+            }
+            setFormData(prev => ({
+                ...prev,
+                name: data.nome || prev.name,
+                representante_nome: prev.representante_nome?.trim() ? prev.representante_nome : (data.representante?.nome || prev.representante_nome),
+                email: prev.email?.trim() ? prev.email : (data.email || prev.email),
+                phone: prev.phone?.trim() ? prev.phone : (data.telefone ? maskPhone(data.telefone) : prev.phone),
+                pix_key_type: prev.pix_key_type === 'cpf' ? 'cnpj' : prev.pix_key_type,
+                cep: data.address?.cep || prev.cep,
+                rua: data.address?.logradouro || prev.rua,
+                numero: data.address?.numero || prev.numero,
+                complemento: data.address?.complemento || prev.complemento,
+                bairro: data.address?.bairro || prev.bairro,
+                cidade: data.address?.municipio || prev.cidade,
+                uf: data.address?.uf || prev.uf
+            }));
+            setAvisoDoc('Dados da empresa preenchidos pela Receita. O endereço está na aba Endereço.');
+        } catch (error) {
+            console.error('Erro ao buscar CNPJ', error);
+            setAvisoDoc('Não foi possível consultar este CNPJ agora (a consulta tem limite por minuto). Confira o número, tente de novo em instantes ou preencha manualmente.');
+        } finally {
+            setSearchingDoc(false);
+        }
+    };
+
     // Auto-sync Pix Key
     useEffect(() => {
         if (formData.pix_key_type === 'aleatoria') return; // Don't overwrite if random
@@ -160,11 +225,15 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
             return;
         }
 
+        const erroRepresentante = validarRepresentante(formData);
+        if (erroRepresentante) { alert(erroRepresentante); return; }
+
         setLoading(true);
 
         const payload = {
             name: formData.name,
             cpf_cnpj: formData.cpf_cnpj,
+            ...representanteParaGravar(formData),
             email: formData.email,
             phone: formData.phone.replace(/\D/g, ''),
             pix_key: formData.pix_key,
@@ -318,6 +387,7 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
                         { id: 'endereco', label: 'Endereço', icon: MapPin },
                         { id: 'financeiro', label: 'Financeiro', icon: Wallet },
                         { id: 'indicacao', label: 'Indicação', icon: LinkIcon },
+                        { id: 'rede', label: 'Rede', icon: Users },
                         { id: 'contrato', label: 'Contrato', icon: FileSignature },
                         { id: 'historico', label: 'Histórico', icon: History }
                     ].map(tab => (
@@ -371,14 +441,50 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
                                     </div>
 
                                     <div>
-                                        <label style={labelStyle}>CPF/CNPJ</label>
+                                        <label style={labelStyle}>CPF/CNPJ (CNPJ com busca automática)</label>
                                         <input
                                             value={formData.cpf_cnpj}
                                             onChange={e => setFormData({ ...formData, cpf_cnpj: maskCpfCnpj(e.target.value) })}
-                                            placeholder="000.000.000-00"
-                                            style={inputStyle}
+                                            onBlur={handleDocBlur}
+                                            placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                                            style={{ ...inputStyle, fontVariantNumeric: 'tabular-nums', background: searchingDoc ? '#eff6ff' : inputStyle.background }}
                                         />
+                                        {searchingDoc && (
+                                            <div style={{ marginTop: '0.3rem', fontSize: '0.74rem', fontWeight: 700, color: '#2563eb' }}>Consultando CNPJ na Receita...</div>
+                                        )}
+                                        {!searchingDoc && avisoDoc && (
+                                            <div role="status" style={{ marginTop: '0.3rem', fontSize: '0.74rem', fontWeight: 600, color: avisoDoc.startsWith('Dados') ? '#15803d' : '#b45309' }}>{avisoDoc}</div>
+                                        )}
                                     </div>
+
+                                    {documentoEhCnpj(formData.cpf_cnpj) && (
+                                        <>
+                                            <div>
+                                                <label style={labelStyle}>Representante Legal (nome completo)</label>
+                                                <input
+                                                    value={formData.representante_nome}
+                                                    onChange={e => setFormData({ ...formData, representante_nome: e.target.value })}
+                                                    style={inputStyle}
+                                                    placeholder="Quem assina pela empresa"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label style={labelStyle}>CPF do Representante</label>
+                                                <input
+                                                    inputMode="numeric"
+                                                    value={formData.representante_cpf}
+                                                    onChange={e => setFormData({ ...formData, representante_cpf: maskCpfCnpj(e.target.value.replace(/\D/g, '').slice(0, 11)) })}
+                                                    style={{ ...inputStyle, fontVariantNumeric: 'tabular-nums' }}
+                                                    placeholder="000.000.000-00"
+                                                />
+                                                {representanteReceita?.cpfMascarado && (
+                                                    <div style={{ marginTop: '0.3rem', fontSize: '0.74rem', fontWeight: 600, color: cpfConfereComReceita(formData.representante_cpf, representanteReceita.cpfMascarado) === false ? '#b45309' : '#64748b' }}>
+                                                        Receita: {representanteReceita.nome} — CPF {representanteReceita.cpfMascarado}. A Receita oculta o CPF: digite-o completo.
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
 
                                     <div>
                                         <label style={labelStyle}>Email Principal</label>
@@ -532,6 +638,12 @@ export default function OriginatorModal({ originator, onClose, onSave, onDelete 
                         )}
 
                         {/* Tab Content: Indicação */}
+                        {activeTab === 'rede' && (
+                            <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
+                                <RedeOriginador originator={originator} />
+                            </div>
+                        )}
+
                         {activeTab === 'indicacao' && (
                             <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
                                 {/* Duas colunas no modal amplo: plano e licença à esquerda, link e QR à

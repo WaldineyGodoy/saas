@@ -17,6 +17,19 @@ async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+export type Notificacao = {
+  id: string; tipo: string; titulo: string; corpo: string; rota: string | null; criada_em: string; lida_em: string | null;
+};
+
+/** Central de notificacoes (migracao 20261126b). */
+export const useNotificacoes = (enabled = true) =>
+  useQuery({ queryKey: ['notificacoes'], queryFn: () => rpc<Notificacao[]>('app_minhas_notificacoes', { p_limite: 100 }), enabled });
+
+export const useNaoLidas = (enabled = true) =>
+  useQuery({ queryKey: ['notificacoes-nao-lidas'], queryFn: () => rpc<number>('app_notificacoes_nao_lidas'), enabled, refetchInterval: 60_000 });
+
+export const marcarLidas = (ids?: string[]) => rpc<void>('app_marcar_notificacoes_lidas', { p_ids: ids ?? null });
+
 export const usePerfil = (enabled = true) =>
   useQuery({ queryKey: ['perfil'], queryFn: () => rpc<Perfil | null>('app_perfil'), enabled });
 
@@ -82,6 +95,33 @@ export async function lerConta(base64: string, mediaType: 'image/jpeg' | 'applic
   return data.dados as Record<string, unknown>;
 }
 
+export type IdentidadeLida = { tipoDocumento: string; nome: string; cpf: string; cpfLido: string; nascimento: string; observacoes: string };
+export type EmpresaLida = { tipoDocumento: string; cnpj: string; cnpjLido: string; razaoSocial: string; observacoes: string };
+
+/** Lê CNH/RG ('identidade') ou Cartão CNPJ/Contrato Social ('empresa') na
+ *  Edge Function ler-documento-identidade, para preencher a adesão. */
+export async function lerDocumentoAdesao(arquivo: { base64: string; tipo: string }, tipo: 'identidade'): Promise<IdentidadeLida>;
+export async function lerDocumentoAdesao(arquivo: { base64: string; tipo: string }, tipo: 'empresa'): Promise<EmpresaLida>;
+export async function lerDocumentoAdesao(arquivo: { base64: string; tipo: string }, tipo: 'identidade' | 'empresa') {
+  if (DEMO) {
+    return tipo === 'empresa'
+      ? { tipoDocumento: 'CARTAO_CNPJ', cnpj: '11222333000181', cnpjLido: '11222333000181', razaoSocial: 'EXEMPLO COMERCIO LTDA', observacoes: '' }
+      : { tipoDocumento: 'CNH', nome: 'Ana Exemplo Souza', cpf: '52998224725', cpfLido: '52998224725', nascimento: '1985-03-07', observacoes: '' };
+  }
+  const { data, error } = await supabase.functions.invoke('ler-documento-identidade', {
+    body: { imageBase64: arquivo.base64, mediaType: arquivo.tipo, tipo },
+  });
+  if (error || !data?.ok) {
+    let msg: string | undefined = data?.error;
+    const ctx = (error as { context?: Response } | null)?.context;
+    if (!msg && ctx?.json) {
+      try { msg = (await ctx.json())?.error; } catch { /* corpo nao-JSON */ }
+    }
+    throw new Error(msg || 'Não foi possível ler o documento.');
+  }
+  return data.dados;
+}
+
 export type PlanoUc = { id: string; nome: string; desconto_assinante: number | null };
 
 /** Planos ativos que valem para a distribuidora da UC (planos_distribuidoras). */
@@ -127,6 +167,10 @@ export type IndicadorPublico = { valido: boolean; id?: string; tipo?: 'assinante
 export const confirmarIndicador = (id: string) =>
   rpc<IndicadorPublico>('fn_indicador_publico', { p_id: id });
 
+/** Líder do link de recrutamento: só o primeiro nome, e só se for Líder ativo. */
+export const confirmarLider = (id: string) =>
+  rpc<{ valido: boolean; primeiro_nome?: string | null }>('fn_lider_publico', { p_id: id });
+
 /** Link curto do QR (encurtador): o destino só aparece seguindo o redirecionamento. */
 export async function resolverLinkCurto(url: string): Promise<string> {
   if (DEMO) return '3f2b9c1e-8a4d-4e2f-9b1a-0c5d6e7f8a9b';
@@ -156,6 +200,8 @@ export type DadosParceiro = {
   pix_key_type: 'cpf' | 'cnpj' | 'email' | 'telefone' | 'aleatoria'; pix_key: string;
   profession?: string;
   address: { cep: string; rua: string; numero: string; complemento?: string; bairro: string; cidade: string; uf: string };
+  /** Líder do link de recrutamento (30/11/2026); o banco só aceita Líder ativo. */
+  lider_id?: string | null;
 };
 
 /** Cadastro de parceiro (originador) feito pela própria conta: o id e o
@@ -207,6 +253,7 @@ export type DadosAdesao = {
   ucs: {
     numero_uc: string; titular_conta?: string; cpf_cnpj_fatura: string; tipo_ligacao: string; concessionaria?: string;
     franquia?: number; plano_assinatura_id?: string | null;
+    historico?: { mes: string; kwh: number; dias?: number }[];
     cep: string; rua: string; numero: string; complemento?: string; bairro: string; cidade: string; uf: string; ibge?: string;
   }[];
 };
@@ -264,9 +311,28 @@ export async function gerarContratoAdesao(token: string): Promise<string> {
 }
 
 /** Cadastro de Parceiro Power da conta (id e link de indicação), ou null. */
-export type MeuOriginador = { id: string; name: string; short_url: string | null; ativo: boolean } | null;
+export type MeuOriginador = { id: string; name: string; short_url: string | null; ativo: boolean; cargo?: string } | null;
 export const useMeuOriginador = (enabled = true) =>
   useQuery({ queryKey: ['meu-originador'], queryFn: () => rpc<MeuOriginador>('app_meu_originador'), enabled });
+
+// ---------------------------------------------------------------------------
+// Convite de Parceiro Power pelo Líder (30/11/2026): o Líder cadastra nome,
+// e-mail e WhatsApp; quem virar parceiro com esse e-mail ou WhatsApp, por
+// qualquer caminho (app iOS/Android, site, CRM), entra na equipe dele.
+
+export type ConviteParceiro = {
+  id: string; nome: string; email: string | null; telefone: string | null;
+  status: 'pendente' | 'aceito' | 'cancelado'; created_at: string; aceito_em: string | null;
+};
+
+export const useMeusConvitesParceiro = (enabled = true) =>
+  useQuery({ queryKey: ['convites-parceiro'], queryFn: () => rpc<ConviteParceiro[]>('app_meus_convites_parceiro'), enabled });
+
+export const convidarParceiro = (dados: { nome: string; email: string; telefone: string }) =>
+  rpc<{ id: string; nome: string; email: string; telefone: string }>('app_convidar_parceiro',
+    { p_nome: dados.nome, p_email: dados.email, p_telefone: dados.telefone });
+
+export const cancelarConviteParceiro = (id: string) => rpc<void>('app_cancelar_convite_parceiro', { p_id: id });
 
 // ---------------------------------------------------------------------------
 // Adesão assistida: o Parceiro Power cadastra um novo assinante para a rede
@@ -293,6 +359,8 @@ export type ClienteParceiro = {
   etapa: 'interessado' | 'adesao' | 'assinatura' | string;
   numero_uc: string | null; cidade: string | null; uf: string | null;
   consumo_kwh: number | null; comissao: number; criado_em: string;
+  /** Para a busca da rede (migração 20261126c). */
+  cpf_cnpj?: string | null; representante_cpf?: string | null; telefone?: string | null;
 };
 
 /** Rede do Parceiro Power: clientes (com etapa e comissão) e interessados. */

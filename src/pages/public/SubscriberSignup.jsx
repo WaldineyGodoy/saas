@@ -8,8 +8,10 @@ import { useUI } from '../../contexts/UIContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import PublicConsumerUnitForm from '../../components/PublicConsumerUnitForm';
 import ContratoAdesao from '../../components/ContratoAdesao';
+import ProcuracaoAssinante from '../../components/ProcuracaoAssinante';
 import PassoDocumentos from './onboarding/PassoDocumentos';
 import { gerarPdfContratoBase64, paginasTermoAdesao } from '../../lib/contrato';
+import { gerarPdfProcuracaoBase64, paginasProcuracao } from '../../lib/procuracaoAssinante';
 import { DIAS_VENCIMENTO, VERSAO_TERMOS, lerErroFuncao, uuidOuNulo, validarArquivo } from '../../lib/onboarding';
 import { enviarDocumentoOnboarding } from '../../lib/onboardingDocumentos';
 import { separarNumero } from '../../lib/energyBillParser';
@@ -233,7 +235,9 @@ export default function SubscriberSignup() {
                     numero_uc: data.uc.numeroUc,
                     titular_conta: data.uc.titular || '',
                     tipo_ligacao: data.uc.ligacao || '',
-                    franquia: data.uc.mediaKwh ? String(data.uc.mediaKwh) : '',
+                    // Mediana do histórico (regra do dono); só conta antiga tem apenas a média.
+                    franquia: (data.uc.medianaKwh || data.uc.mediaKwh) ? String(data.uc.medianaKwh || data.uc.mediaKwh) : '',
+                    historico: Array.isArray(data.uc.historico) ? data.uc.historico : null,
                     concessionaria: data.concessionaria || '',
                     endereco: { cep: end.cep || '', rua, numero, complemento: end.complemento || '', bairro: end.bairro || '', cidade: end.cidade || '', uf: end.uf || '' },
                 });
@@ -435,6 +439,7 @@ export default function SubscriberSignup() {
                     bairro: uc.bairro,
                     cidade: uc.cidade,
                     uf: uc.uf,
+                    ...(Array.isArray(uc.historico) && uc.historico.length ? { historico: uc.historico } : {}),
                     ...(paramPlano ? { plano_assinatura_id: paramPlano } : {})
                 })),
                 p_dia_vencimento: diaVencimento,
@@ -501,14 +506,24 @@ export default function SubscriberSignup() {
             setDadosContrato({ subscriber: estado.subscriber, ucs: estado.ucs });
             await new Promise(resolve => setTimeout(resolve, 400));
 
+            // Dois documentos desde 30/11/2026: o termo (sem a procuração) e a
+            // procuração, cada um com o seu link de assinatura.
             const pdfBase64 = await gerarPdfContratoBase64();
+            const procuracaoBase64 = await gerarPdfProcuracaoBase64();
             // Mesma paginação do ContratoAdesao: a assinatura vai na última
-            // folha do termo.
+            // folha do termo; na procuração, na última folha dela.
             const paginasTermo = paginasTermoAdesao(estado.subscriber, estado.ucs || []);
+            const paginasDaProcuracao = paginasProcuracao(estado.ucs || []);
 
             setEtapa('Enviando para assinatura digital...');
             const { data: fim, error } = await supabase.functions.invoke('onboarding-finalizar', {
-                body: { token: onboardingToken, pdf_base64: pdfBase64, paginas_termo: paginasTermo }
+                body: {
+                    token: onboardingToken,
+                    pdf_base64: pdfBase64,
+                    paginas_termo: paginasTermo,
+                    procuracao_pdf_base64: procuracaoBase64,
+                    paginas_procuracao: paginasDaProcuracao
+                }
             });
 
             if (error) {
@@ -537,7 +552,7 @@ export default function SubscriberSignup() {
                 window.location.href = fim.contrato_url;
                 return;
             }
-            setEstado(prev => ({ ...prev, etapa: 'enviado', signature_link: fim?.signature_link || prev?.signature_link }));
+            setEstado(prev => ({ ...prev, etapa: 'enviado', signature_link: fim?.signature_link || prev?.signature_link, procuracao_link: fim?.procuracao_link || prev?.procuracao_link }));
             setPasso('enviado');
         } catch (e) {
             console.error('Falha ao gerar/enviar contrato:', e);
@@ -567,7 +582,7 @@ export default function SubscriberSignup() {
                 throw new Error(mensagem);
             }
             if (fim?.error) throw new Error(fim.error);
-            if (fim?.signature_link) setEstado(prev => ({ ...prev, signature_link: fim.signature_link }));
+            if (fim?.signature_link) setEstado(prev => ({ ...prev, signature_link: fim.signature_link, procuracao_link: fim.procuracao_link || prev?.procuracao_link }));
             showAlert('Pronto! Reenviamos o link de assinatura para o seu WhatsApp e e-mail.', 'success');
         } catch (e) {
             console.error('Falha ao reenviar:', e);
@@ -633,11 +648,19 @@ export default function SubscriberSignup() {
        geração do PDF. Montadas aqui para valerem em qualquer ramo do
        render abaixo. */
     const paginasContrato = dadosContrato && (
-        <ContratoAdesao
-            subscriber={dadosContrato.subscriber}
-            consumerUnits={dadosContrato.ucs}
-            branding={branding}
-        />
+        <>
+            <ContratoAdesao
+                subscriber={dadosContrato.subscriber}
+                consumerUnits={dadosContrato.ucs}
+                branding={branding}
+                comProcuracao={false}
+            />
+            <ProcuracaoAssinante
+                subscriber={dadosContrato.subscriber}
+                consumerUnits={dadosContrato.ucs}
+                branding={branding}
+            />
+        </>
     );
 
     const descontoExibido = estado?.ucs?.[0]?.desconto_assinante ?? paramDiscountPercent;
@@ -1026,7 +1049,9 @@ export default function SubscriberSignup() {
                         <CheckCircle size={56} className="mx-auto mb-4 text-green-500" />
                         <h2 className="text-2xl font-bold mb-3">Contrato enviado para assinatura</h2>
                         <p className="text-slate-600 mb-6">
-                            Enviamos o link de assinatura para o seu WhatsApp e e-mail. É o último passo.
+                            {estado?.procuracao_link
+                                ? 'Enviamos para o seu WhatsApp e e-mail os links do contrato e da procuração. Assine os dois — é o último passo.'
+                                : 'Enviamos o link de assinatura para o seu WhatsApp e e-mail. É o último passo.'}
                         </p>
                         {estado?.signature_link && (
                             <a
@@ -1037,6 +1062,18 @@ export default function SubscriberSignup() {
                             >
                                 <Link2 size={22} /> Assinar meu contrato
                             </a>
+                        )}
+                        {estado?.procuracao_link && (
+                            <div>
+                                <a
+                                    href={estado.procuracao_link}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-contorno w-full md:w-auto inline-flex justify-center items-center gap-2 px-8 py-4 rounded-xl font-bold text-lg mb-4 border"
+                                >
+                                    <FileSignature size={22} /> Assinar a procuração
+                                </a>
+                            </div>
                         )}
                         <div>
                             <button

@@ -37,7 +37,19 @@ export function paraIso(valor) {
 
 const num = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
 
-export async function coletar(saj, agora = new Date()) {
+/** Intervalo mínimo, em minutos, entre duas buscas do histórico do dia na SAJ. */
+export const HISTORICO_MIN = 30;
+
+// Um ponto do histórico traz dezenas de campos (tensões e correntes de cada
+// string e fase). Para caber em `dados` ficam só hora, potência, energia e
+// estado; o ponto inteiro vai uma vez em `amostra`.
+const CAMPO_UTIL = /time|date|power|watt|energy|status|state/i;
+export function resumirPonto(ponto) {
+  if (!ponto || typeof ponto !== 'object') return ponto;
+  return Object.fromEntries(Object.entries(ponto).filter(([k, v]) => CAMPO_UTIL.test(k) && (v === null || typeof v !== 'object')));
+}
+
+export async function coletar(saj, agora = new Date(), cache = {}) {
   const clientDate = dataHoraLocal(agora);
   const inicioAlarmes = dataHoraLocal(new Date(agora.getTime() - 24 * 3600 * 1000));
   const erros = [];
@@ -102,6 +114,43 @@ export async function coletar(saj, agora = new Date()) {
       }
     }
     for (const [plantId, w] of somaCa) porPlanta.get(plantId).potencia_atual = w;
+  }
+
+  // Histórico do dia de cada inversor (curva desde 00:00), para saber o que
+  // aconteceu entre dois ciclos ou enquanto o robô não gravava. A SAJ é
+  // consultada no máximo a cada HISTORICO_MIN minutos; nos ciclos do meio vai a
+  // última curva guardada em `cache`, porque `dados` é regravado a cada ciclo.
+  if (saj.historico) {
+    const dia = clientDate.slice(0, 10);
+    const porPlanta = new Map(plantas.map((p) => [p.plant_id, p]));
+    for (const d of dispositivos) {
+      const p = porPlanta.get(d.plant_id);
+      if (!p || !d.device_sn) continue;
+      const guardado = cache.historico?.[d.device_sn];
+      const vencido = !guardado || guardado.dia !== dia
+        || agora.getTime() - guardado.buscado_em >= HISTORICO_MIN * 60 * 1000;
+      if (vencido) {
+        try {
+          const h = await saj.historico(d.device_sn, `${dia} 00:00:00`, clientDate);
+          cache.historico = {
+            ...cache.historico,
+            [d.device_sn]: { dia, buscado_em: agora.getTime(), via: h.via, amostra: h.pontos[0] ?? null, pontos: h.pontos.map(resumirPonto) },
+          };
+        } catch (err) {
+          erros.push(`histórico ${d.device_sn}: ${err.message}`);
+        }
+      }
+      const h = cache.historico?.[d.device_sn];
+      if (h?.dia === dia) {
+        p.dados = {
+          ...p.dados,
+          historico_dia: {
+            ...(p.dados?.historico_dia ?? {}),
+            [d.device_sn]: { dia, buscado_em: new Date(h.buscado_em).toISOString(), via: h.via, amostra: h.amostra, pontos: h.pontos },
+          },
+        };
+      }
+    }
   }
 
   // Um pedido por usina. A doc da SAJ mostra dois formatos de resposta

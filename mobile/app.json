@@ -2,7 +2,7 @@
   "expo": {
     "name": "B2W Energia",
     "slug": "b2w-energia",
-    "version": "6.0.0",
+    "version": "9.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -51,7 +51,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "br.com.b2wenergia.app",
+      "package": "com.b2wenergia.app",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_COARSE_LOCATION"
@@ -62,7 +62,8 @@
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_BACKGROUND_LOCATION"
-      ]
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -71,6 +72,20 @@
       "expo-router",
       "expo-font",
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Use o Face ID para entrar no app B2W Energia sem digitar a senha."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#F26B00",
+          "defaultChannel": "default",
+          "icon": "./assets/android-icon-monochrome.png"
+        }
+      ],
       "expo-web-browser",
       [
         "expo-location",

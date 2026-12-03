@@ -15,12 +15,16 @@ import { ucsParaContrato, descontoDaUc, avisosDoContrato, contratoBloqueado } fr
 import { aplicarLeituraIdentidade } from '../lib/documentoIdentidade';
 import { anexarDocumentoAssinante } from '../lib/documentosAssinante';
 import { documentoEhCnpj, validarRepresentante, representanteParaGravar, representanteParaContrato, cpfConfereComReceita } from '../lib/representanteLegal';
-import { urlTermosDoContrato, linkDeAssinaturaDaSig, textoLinkContratoCrm, keywordTermos } from '../lib/contratoLink';
+import { urlTermosDoContrato, linkDeAssinaturaDaSig, textoLinkContratoCrm, textoLinksContratoEProcuracaoCrm, textoLinkProcuracaoCrm, keywordTermos } from '../lib/contratoLink';
+import { gerarPdfProcuracaoBase64, paginasProcuracao, ASSINATURA_Y_PROCURACAO } from '../lib/procuracaoAssinante';
 import { CreditCard, Plus, Trash2, History, User, Home, Zap, X, Eye, EyeOff, Key, DollarSign, Calendar, FileText, CheckCircle, Clock, AlertCircle, Ban, TicketCheck, TicketMinus, Download, Loader2, ArrowLeft, Info, RefreshCw, Send, MessageSquare, Paperclip, MessageCircle, Copy, Pencil, Printer, Share2 } from 'lucide-react';
 import ConsumerUnitModal from './ConsumerUnitModal';
 import ContratoAdesao from './ContratoAdesao';
+import ProcuracaoAssinante from './ProcuracaoAssinante';
 import DocumentosAssinante from './subscriber/DocumentosAssinante';
 import LerDocumentoIdentidade from './subscriber/LerDocumentoIdentidade';
+import { statusParaGravar } from '../lib/statusAssinanteGravacao';
+import BuscaOriginador from './subscriber/BuscaOriginador';
 import ConsultaCredito from './subscriber/ConsultaCredito';
 import AssinanteConnect from './subscriber/AssinanteConnect';
 import { montarTextoContrato, gerarPdfContratoBase64, paginasTermoAdesao } from '../lib/contrato';
@@ -28,6 +32,27 @@ import HistoryTimeline, { CollapsibleSection } from './HistoryTimeline';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import './InvoicesModal.css';
+
+/**
+ * Etiqueta do tipo de documento no histórico de assinaturas.
+ *
+ * Contrato de adesão anterior à separação (30/11/2026) leva a procuração na
+ * última folha — com ou sem `document_type`, que só parte deles tem (o
+ * 'adesao' antigo veio de um preenchimento em lote). A adesão pública
+ * (onboarding-finalizar) também separa desde 30/11/2026 e grava 'adesao';
+ * só a página pública ainda em cache manda o conjunto, sem tipo.
+ */
+const SEPARACAO_PROCURACAO = Date.parse('2026-11-30T15:00:00Z');
+const rotuloTipoDocumento = (sig) => {
+    const tipo = sig?.document_type;
+    if (tipo === 'procuracao') return { rotulo: 'Procuração', cor: '#6d28d9', bg: '#f5f3ff', borda: '#ddd6fe' };
+    if (tipo === 'aditivo_uc') return { rotulo: 'Termo Aditivo', cor: '#0f766e', bg: '#f0fdfa', borda: '#99f6e4' };
+    const separado = tipo === 'adesao' && Date.parse(sig?.created_at) >= SEPARACAO_PROCURACAO;
+    return {
+        rotulo: separado ? 'Contrato de Adesão' : 'Contrato de Adesão + Procuração',
+        cor: '#1e40af', bg: '#eff6ff', borda: '#bfdbfe'
+    };
+};
 
 export default function SubscriberModal({ subscriber: subscriberProp, onClose, onSave, onDelete }) {
     // Assinante criado dentro deste modal. Quem abre o modal para criar passa
@@ -49,7 +74,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [previewUC, setPreviewUC] = useState(null);
     const [showPreviewModal, setShowPreviewModal] = useState(false);
     const [editingUC, setEditingUC] = useState(null);
-    const [ucModalMode, setUcModalMode] = useState('all'); // 'all' | 'technical'
+    const [ucModalMode, setUcModalMode] = useState('geral'); // 'geral' | 'tecnico'
     const [invoices, setInvoices] = useState([]);
     const [loadingInvoices, setLoadingInvoices] = useState(false);
     const [showMonthPicker, setShowMonthPicker] = useState(false);
@@ -190,6 +215,9 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [arquivoIdentidade, setArquivoIdentidade] = useState(null);
     // A leitura demora alguns segundos; o formulario pode mudar nesse intervalo.
     const formDataRef = useRef(null);
+    // Só grava o status se a pessoa mexeu no campo: o do formulário é o lido
+    // ao abrir e pode estar velho (webhook promove enquanto o modal está aberto).
+    const statusEditado = useRef(false);
     formDataRef.current = formData;
     // Representante a partir do quadro de socios da Receita: o nome preenche o
     // campo; o CPF vem mascarado (so 6 digitos), entao fica como dica e conferencia.
@@ -200,7 +228,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const fetchOriginators = useCallback(async () => {
         const { data } = await supabase
             .from('originators_v2')
-            .select('id, name')
+            .select('id, name, email, phone, cpf_cnpj, cargo')
             .order('name');
         setOriginators(data || []);
     }, []);
@@ -257,6 +285,46 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
         return { urlTermos: url, curta: url };
     };
 
+    /**
+     * Sobe um PDF na Autentique e devolve { documentId, link } — o link curto
+     * (YOURLS) quando o encurtador responde, senão o da Autentique. Carimba
+     * `document_type` e `short_url` na linha que create-autentique-document
+     * gravou em `signatures`.
+     */
+    const criarDocumentoAutentique = async ({ fileName, pdfBase64, positions, documentType, keyword, tituloLink }) => {
+        const result = await createAutentiqueDocument({
+            documentName: fileName,
+            fileBase64: pdfBase64,
+            signers: [{ name: formData.name, action: 'SIGN', positions }],
+            signerId: subscriber.id,
+            signerType: 'subscriber'
+        });
+        if (result?.error) throw new Error(result.error);
+        if (!result?.documentId) throw new Error('Falha ao criar documento na Autentique: ID não retornado');
+
+        let link = result.url;
+        try {
+            const shortRes = await shortenLink(result.url, keyword, tituloLink);
+            if (shortRes?.success && shortRes.shortUrl) link = shortRes.shortUrl;
+        } catch (shortErr) {
+            console.warn(`Falha ao encurtar link (${documentType}):`, shortErr);
+        }
+
+        const { error: tipoErr } = await supabase
+            .from('signatures')
+            .update({ short_url: link, document_type: documentType })
+            .eq('autentique_doc_id', result.documentId);
+        if (tipoErr) console.error(`Falha ao carimbar ${documentType} em signatures:`, tipoErr);
+
+        return { documentId: result.documentId, link };
+    };
+
+    /**
+     * Envio pelo CRM: DOIS documentos na Autentique, cada um com o seu link —
+     * o Contrato de Adesão e a Procuração. Até 30/11/2026 a procuração era a
+     * última folha do contrato. A adesão pública (onboarding-finalizar)
+     * faz o mesmo desde 30/11/2026.
+     */
     const handleSendContract = async () => {
         if (!subscriber?.id) return;
         // Mesma regra do botao, repetida aqui: o botao desabilitado nao e a unica
@@ -266,70 +334,35 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
             return;
         }
         setIsCreatingContract(true);
-        console.log('Iniciando geração de contrato para:', formData.name);
-        
+
         try {
-            // Mesma rotina que a adesão pública usa (ContratoAdesao.jsx).
-            const pdfBase64 = await gerarPdfContratoBase64();
+            const carimbo = new Date().getTime();
+            const nomeBase = formData.name.replace(/\s+/g, '_');
 
-            const fileName = `Contrato_${formData.name.replace(/\s+/g, '_')}_${new Date().getTime()}.pdf`;
+            // Os dois PDFs saem antes de subir qualquer coisa: se a captura de
+            // um falhar, nada fica pela metade na Autentique.
+            const pdfContrato = await gerarPdfContratoBase64();
+            const pdfProcuracao = await gerarPdfProcuracaoBase64();
 
-            // Quantas folhas o texto ocupa — o ContratoAdesao pagina o mesmo
-            // conteúdo, então a conta bate com o que foi para o PDF.
-            // Mesmos argumentos passados ao <ContratoAdesao> abaixo (formData +
-            // minuta), e mesma paginação — inclusive sem o título repetido,
-            // que a conta antiga não tirava.
+            // Folhas do termo: o carimbo vai no fim do texto. Mesmos argumentos
+            // do <ContratoAdesao> renderizado abaixo, agora sem a procuração.
             const paginasDoTermo = paginasTermoAdesao(formData, ucsContrato, { texto: contractDraft });
+            const paginasDaProcuracao = paginasProcuracao(ucsContrato);
 
-            // 4. Send to Autentique
-            const result = await createAutentiqueDocument({
-                documentName: fileName,
-                fileBase64: pdfBase64,
-                signers: [
-                    {
-                        name: formData.name,
-                        action: 'SIGN',
-                        // As páginas eram fixas em 3 e 4, de quando o termo
-                        // tinha quatro folhas. O termo consolidado tem o dobro,
-                        // e número fixo carimba a assinatura no meio de uma
-                        // cláusula. O bloco de assinatura fica no fim do texto
-                        // e a procuração é sempre a folha seguinte.
-                        positions: [
-                            { x: 50, y: 82, z: paginasDoTermo },      // fim do termo (Associado)
-                            { x: 50, y: 82, z: paginasDoTermo + 1 }   // procuração
-                        ]
-                    }
-                ],
-                signerId: subscriber.id,
-                signerType: 'subscriber'
+            const fileName = `Contrato_${nomeBase}_${carimbo}.pdf`;
+            const contrato = await criarDocumentoAutentique({
+                fileName,
+                pdfBase64: pdfContrato,
+                positions: [{ x: 50, y: 82, z: paginasDoTermo }],
+                documentType: 'adesao',
+                keyword: `assinatura-${subscriber.id.substring(0, 5)}-${carimbo.toString().slice(-4)}`,
+                tituloLink: `Contrato - ${formData.name}`
             });
 
-            if (result.error) throw new Error(result.error);
-            if (!result || !result.documentId) throw new Error('Falha ao criar documento na Autentique: ID não retornado');
-
-            // 5.1 Save link to subscribers table for quick access
-            // Try to shorten the link before saving/sending
-            let finalLink = result.url;
-            try {
-                const shortRes = await shortenLink(result.url, `assinatura-${subscriber.id.substring(0, 5)}-${new Date().getTime().toString().slice(-4)}`, `Contrato - ${formData.name}`);
-                if (shortRes.success && shortRes.shortUrl) {
-                    finalLink = shortRes.shortUrl;
-                }
-            } catch (shortErr) {
-                console.warn('Falha ao encurtar link do contrato:', shortErr);
-            }
-
-            // O link curto direto da Autentique fica na assinatura (mesma convencao
-            // do onboarding-finalizar): e ele que vai DENTRO da pagina de termos.
-            await supabase
-                .from('signatures')
-                .update({ short_url: finalLink })
-                .eq('autentique_doc_id', result.documentId);
-
-            // O cliente NAO recebe o link da Autentique: recebe a pagina de termos
-            // (resumo das clausulas + botao de assinar), como na adesao publica.
+            // O cliente NAO recebe o link da Autentique do contrato: recebe a
+            // pagina de termos (resumo das clausulas + botao de assinar).
             const { urlTermos: urlTermosContrato, curta: linkCliente } = await montarLinkTermos({
-                linkAssinatura: finalLink,
+                linkAssinatura: contrato.link,
                 titulo: `Termos do contrato - ${formData.name}`
             });
 
@@ -337,26 +370,63 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                 .from('subscribers')
                 .update({ signature_link: linkCliente })
                 .eq('id', subscriber.id);
-
             setSignatureLink(linkCliente);
 
-            // 6. Send Notifications
-            const messageWithLink = textoLinkContratoCrm(formData.name, linkCliente);
-            
-            const envio = await enviarLinkAssinatura(messageWithLink);
+            // Procuração: documento próprio. Se ela falhar, o contrato já está
+            // na Autentique — segue o envio só do contrato e avisa.
+            const procuracaoFileName = `Procuracao_${nomeBase}_${carimbo}.pdf`;
+            let procuracao = null;
+            let erroProcuracao = null;
+            try {
+                procuracao = await criarDocumentoAutentique({
+                    fileName: procuracaoFileName,
+                    pdfBase64: pdfProcuracao,
+                    positions: [{ x: 50, y: ASSINATURA_Y_PROCURACAO, z: paginasDaProcuracao }],
+                    documentType: 'procuracao',
+                    keyword: `procuracao-${subscriber.id.substring(0, 5)}-${carimbo.toString().slice(-4)}`,
+                    tituloLink: `Procuração - ${formData.name}`
+                });
+            } catch (e) {
+                console.error('Erro ao criar a procuração:', e);
+                erroProcuracao = e.message;
+            }
 
-            showAlert(
-                algumCanalFalhou(envio)
-                    ? `Contrato criado, mas houve falha no envio. ${resumoEnvio(envio)}`
-                    : `Contrato gerado e enviado. ${resumoEnvio(envio)}`,
-                algumCanalFalhou(envio) ? 'warning' : 'success'
+            const mensagem = procuracao
+                ? textoLinksContratoEProcuracaoCrm(formData.name, linkCliente, procuracao.link)
+                : textoLinkContratoCrm(formData.name, linkCliente);
+            const envio = await enviarLinkAssinatura(
+                mensagem,
+                procuracao ? 'Contrato de Adesão e Procuração - B2W Energia' : 'Contrato de Adesão - B2W Energia'
             );
+
+            if (erroProcuracao) {
+                showAlert(`Contrato enviado, mas a Procuração NÃO foi criada (${erroProcuracao}). ${resumoEnvio(envio)}`, 'warning');
+            } else {
+                showAlert(
+                    algumCanalFalhou(envio)
+                        ? `Contrato e Procuração criados, mas houve falha no envio. ${resumoEnvio(envio)}`
+                        : `Contrato e Procuração enviados. ${resumoEnvio(envio)}`,
+                    algumCanalFalhou(envio) ? 'warning' : 'success'
+                );
+            }
             fetchSignatures(subscriber.id);
             // contrato_url / contrato_url_curta: as mesmas chaves que o onboarding-finalizar
             // le para reaproveitar o link no reenvio, sem criar outro.
             addHistory('subscriber', subscriber.id, 'envio_contrato',
-                { document_name: fileName, autentique_doc_id: result.documentId, contrato_url: urlTermosContrato, contrato_url_curta: linkCliente, envio },
-                `Contrato enviado para assinatura. ${resumoEnvio(envio)}`);
+                {
+                    document_name: fileName,
+                    autentique_doc_id: contrato.documentId,
+                    contrato_url: urlTermosContrato,
+                    contrato_url_curta: linkCliente,
+                    procuracao_document_name: procuracao ? procuracaoFileName : null,
+                    procuracao_autentique_doc_id: procuracao?.documentId ?? null,
+                    procuracao_url: procuracao?.link ?? null,
+                    procuracao_erro: erroProcuracao,
+                    envio
+                },
+                procuracao
+                    ? `Contrato e Procuração enviados para assinatura. ${resumoEnvio(envio)}`
+                    : `Contrato enviado para assinatura; Procuração não criada (${erroProcuracao}). ${resumoEnvio(envio)}`);
 
         } catch (error) {
             console.error('Error sending contract:', error);
@@ -375,7 +445,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
      * aparecia em lugar nenhum e a única forma de descobrir era perguntar ao
      * cliente. Agora o resultado sobe para o histórico.
      */
-    const enviarLinkAssinatura = async (texto) => {
+    const enviarLinkAssinatura = async (texto, assunto = 'Contrato de Adesão - B2W Energia') => {
         const resultado = { whatsapp: null, email: null };
 
         if (!formData.phone) {
@@ -407,7 +477,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                 const { error } = await supabase.functions.invoke('send-email', {
                     body: {
                         to: formData.email,
-                        subject: 'Contrato de Adesão - B2W Energia',
+                        subject: assunto,
                         text: texto
                     }
                 });
@@ -449,7 +519,11 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
             showAlert(res?.jaCancelado ? 'Este contrato já estava cancelado.' : 'Contrato cancelado.', 'success');
             // O link exibido e o da pagina de termos (nao bate com short_url): limpa
             // tambem quando e a assinatura mais recente que esta sendo cancelada.
-            if (sig.short_url === signatureLink || sig.autentique_url === signatureLink || signatures[0]?.id === sig.id) setSignatureLink('');
+            // A procuração tem campo próprio (derivado das assinaturas) e não
+            // mexe no link do contrato.
+            const ultimoContrato = signatures.find(s => s.document_type !== 'procuracao');
+            if (sig.document_type !== 'procuracao'
+                && (sig.short_url === signatureLink || sig.autentique_url === signatureLink || ultimoContrato?.id === sig.id)) setSignatureLink('');
             fetchSignatures(subscriber.id);
         } catch (error) {
             showAlert('Erro ao cancelar contrato: ' + error.message, 'error');
@@ -490,16 +564,53 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
     const minutaEditada = contractDraft !== '' && contractDraft !== textoGeradoAssinante;
 
+    // Link da procuração mais recente que ainda vale (a lista vem da mais
+    // nova para a mais antiga).
+    const linkProcuracao = useMemo(() => {
+        const ultima = signatures.find(s => s.document_type === 'procuracao' && s.status !== 'canceled');
+        return ultima ? (ultima.short_url || ultima.autentique_url || '') : '';
+    }, [signatures]);
+
     // Sem UC ou sem desconto definido o termo sairia com o padrao de 20%, que
     // ninguem escolheu. Uma minuta editada a mao e responsabilidade de quem
     // editou: nesse caso os avisos aparecem, mas o envio nao trava.
     const envioBloqueado = contratoBloqueado(avisosContrato) && !minutaEditada;
 
     const handleResendContractLink = async (sig) => {
-        const confirm = await showConfirm('Deseja reenviar os links de assinatura para o cliente?', 'Reenviar Links');
+        const ehProcuracao = sig.document_type === 'procuracao';
+        const confirm = await showConfirm(
+            ehProcuracao ? 'Deseja reenviar o link da Procuração para o cliente?' : 'Deseja reenviar o link do Contrato para o cliente?',
+            'Reenviar Links'
+        );
         if (!confirm) return;
 
         try {
+            // Procuração: vai o link direto da Autentique (não há página de
+            // termos para ela), com texto próprio.
+            if (ehProcuracao) {
+                let link = sig.short_url || sig.autentique_url;
+                if (!sig.short_url && sig.autentique_url) {
+                    try {
+                        const shortRes = await shortenLink(sig.autentique_url, `procuracao-reenvio-${sig.id.substring(0, 5)}`, `Procuração - ${formData.name}`);
+                        if (shortRes?.success && shortRes.shortUrl) {
+                            link = shortRes.shortUrl;
+                            await supabase.from('signatures').update({ short_url: link }).eq('id', sig.id);
+                        }
+                    } catch (e) {
+                        console.warn('Falha no encurtamento durante reenvio da procuração:', e);
+                    }
+                }
+                const envio = await enviarLinkAssinatura(textoLinkProcuracaoCrm(formData.name, link), 'Procuração - B2W Energia');
+                showAlert(
+                    algumCanalFalhou(envio) ? `Falha no reenvio. ${resumoEnvio(envio)}` : `Procuração reenviada. ${resumoEnvio(envio)}`,
+                    algumCanalFalhou(envio) ? 'warning' : 'success'
+                );
+                addHistory('subscriber', subscriber.id, 'reenvio_procuracao',
+                    { document_name: sig.document_name, autentique_doc_id: sig.autentique_doc_id, procuracao_url: link, envio },
+                    `Link da Procuração reenviado. ${resumoEnvio(envio)}`);
+                return;
+            }
+
             // Check if we already have a short URL or if we should try to shorten now
             let finalLink = sig.short_url || sig.autentique_url;
             
@@ -577,8 +688,10 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
             // pode regredir. Recusa e cancelamento não mexem no status do
             // assinante — o que fazer com um contrato recusado é decisão de
             // gente, igual à regra do webhook.
+            // Procuração assinada não é contrato assinado: não promove.
+            const sigAlterada = signatures.find(s => s.id === sigId);
             let promovido = false;
-            if (newStatus === 'signed' && subscriber?.id) {
+            if (newStatus === 'signed' && subscriber?.id && sigAlterada?.document_type !== 'procuracao') {
                 const { data: promovidos, error: promErr } = await supabase
                     .from('subscribers')
                     .update({ status: 'contrato_assinado' })
@@ -746,6 +859,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
     useEffect(() => {
         if (subscriber) {
+            statusEditado.current = false;
             setFormData({
                 name: subscriber.name || '',
                 cpf_cnpj: subscriber.cpf_cnpj || '',
@@ -2036,7 +2150,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
             // 3. Save to Supabase
             const dataToSave = {
-                ...formData,
+                ...statusParaGravar(formData, { criacao: !subscriber?.id, statusEditado: statusEditado.current }),
                 phone: formData.phone ? formData.phone.replace(/\D/g, '') : '',
                 billing_mode: billingMode,
                 consolidated_due_day: parseInt(consolidatedDueDay),
@@ -2696,7 +2810,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                             <select
                                                 className="sub-modal-input"
                                                 value={formData.status}
-                                                onChange={e => setFormData({ ...formData, status: e.target.value })}
+                                                onChange={e => { statusEditado.current = true; setFormData({ ...formData, status: e.target.value }); }}
                                                 style={subInputStyle}
                                             >
                                                 {statusOptions.map(opt => (
@@ -2805,17 +2919,12 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
                                         <div style={{ gridColumn: formData.cpf_cnpj.replace(/\D/g, '').length <= 11 ? 'auto' : '1 / -1' }}>
                                             <label style={subLabelStyle}>Originador Comercial</label>
-                                            <select
-                                                className="sub-modal-input"
+                                            <BuscaOriginador
+                                                originadores={originators}
                                                 value={formData.originator_id}
-                                                onChange={e => setFormData({ ...formData, originator_id: e.target.value })}
-                                                style={subInputStyle}
-                                            >
-                                                <option value="">Sem originador vinculado...</option>
-                                                {originators.map(o => (
-                                                    <option key={o.id} value={o.id}>{o.name}</option>
-                                                ))}
-                                            </select>
+                                                onChange={(id) => setFormData(prev => ({ ...prev, originator_id: id }))}
+                                                inputStyle={subInputStyle}
+                                            />
                                         </div>
                                     </div>
                                 </div>
@@ -2958,7 +3067,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                             type="button"
                                             onClick={() => {
                                                 setEditingUC({ subscriber_id: subscriber.id });
-                                                setUcModalMode('all');
+                                                setUcModalMode('geral');
                                                 setShowUcModal(true);
                                             }}
                                             style={{
@@ -3084,7 +3193,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                             type="button"
                                                             onClick={() => {
                                                                 setEditingUC(uc);
-                                                                setUcModalMode('all');
+                                                                setUcModalMode('geral');
                                                                 setShowUcModal(true);
                                                             }}
                                                             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.42rem 0.7rem', color: '#1d4ed8', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 700 }}
@@ -3107,7 +3216,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                             type="button"
                                                             onClick={() => {
                                                                 setEditingUC(uc);
-                                                                setUcModalMode('technical');
+                                                                setUcModalMode('tecnico');
                                                                 setShowUcModal(true);
                                                             }}
                                                             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.42rem 0.7rem', color: '#b45309', background: '#fffbeb', borderRadius: '8px', border: '1px solid #fde68a', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 700 }}
@@ -3789,7 +3898,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                     <div style={{ marginBottom: '1.15rem', padding: '0.8rem 1rem', background: '#f0f9ff', borderRadius: '10px', border: '1px solid #bae6fd' }}>
                                         <p style={{ margin: 0, fontSize: '0.8rem', color: '#0369a1', lineHeight: 1.45 }}>
                                             <Info size={14} style={{ marginRight: '0.4rem', verticalAlign: 'middle' }} />
-                                            O contrato é <strong>gerado automaticamente</strong> com os dados cadastrais, endereço e UCs vinculadas.
+                                            O envio gera <strong>dois documentos</strong>, cada um com o seu link de assinatura: o <strong>Contrato de Adesão</strong> e a <strong>Procuração</strong> para representação na concessionária, com todas as UCs vigentes deste assinante. Os dois seguem juntos por WhatsApp e e-mail.
                                         </p>
                                     </div>
 
@@ -3880,7 +3989,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                     </div>
 
                                     <div style={{ marginBottom: '1.25rem' }}>
-                                        <label style={subLabelStyle}>Link de Assinatura Digital (Autentique)</label>
+                                        <label style={subLabelStyle}>Link de Assinatura — Contrato de Adesão</label>
                                         <div style={{ display: 'flex', gap: '0.5rem' }}>
                                             <input
                                                 className="sub-modal-input"
@@ -3895,6 +4004,45 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                     type="button"
                                                     onClick={() => {
                                                         navigator.clipboard.writeText(signatureLink);
+                                                        showAlert('Link copiado!', 'success');
+                                                    }}
+                                                    style={{
+                                                        padding: '0 0.85rem',
+                                                        background: '#f8fafc',
+                                                        border: '1px solid #cbd5e1',
+                                                        borderRadius: '10px',
+                                                        cursor: 'pointer',
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        gap: '0.35rem',
+                                                        fontWeight: 700,
+                                                        fontSize: '0.78rem',
+                                                        color: '#334155'
+                                                    }}
+                                                    title="Copiar Link"
+                                                >
+                                                    <Copy size={15} /> Copiar
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div style={{ marginBottom: '1.25rem' }}>
+                                        <label style={subLabelStyle}>Link de Assinatura — Procuração</label>
+                                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                            <input
+                                                className="sub-modal-input"
+                                                type="text"
+                                                readOnly
+                                                value={linkProcuracao}
+                                                placeholder="Link será exibido aqui após geração..."
+                                                style={{ ...subInputStyle, flex: 1, background: '#ffffff' }}
+                                            />
+                                            {linkProcuracao && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        navigator.clipboard.writeText(linkProcuracao);
                                                         showAlert('Link copiado!', 'success');
                                                     }}
                                                     style={{
@@ -3941,7 +4089,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                         }}
                                     >
                                         {isCreatingContract ? <Loader2 size={18} className="spin-animation" /> : <Send size={18} />}
-                                        {isCreatingContract ? 'Gerando e Enviando...' : 'Gerar e Enviar para Assinatura Eletrônica'}
+                                        {isCreatingContract ? 'Gerando e Enviando...' : 'Gerar e Enviar Contrato e Procuração'}
                                     </button>
                                 </div>
 
@@ -3975,6 +4123,20 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                     background: '#f8fafc'
                                                 }}>
                                                     <div style={{ flex: 1, minWidth: 0 }}>
+                                                        <div style={{ marginBottom: '0.3rem' }}>
+                                                            {(() => {
+                                                                const tipo = rotuloTipoDocumento(sig);
+                                                                return (
+                                                                    <span style={{
+                                                                        display: 'inline-block', padding: '0.12rem 0.55rem', borderRadius: '999px',
+                                                                        fontSize: '0.66rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em',
+                                                                        background: tipo.bg, color: tipo.cor, border: `1px solid ${tipo.borda}`
+                                                                    }}>
+                                                                        {tipo.rotulo}
+                                                                    </span>
+                                                                );
+                                                            })()}
+                                                        </div>
                                                         <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a', marginBottom: '0.25rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                                             {sig.document_name}
                                                         </div>
@@ -4192,13 +4354,13 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                     onClose={() => {
                         setShowUcModal(false);
                         setEditingUC(null);
-                        setUcModalMode('all');
+                        setUcModalMode('geral');
                     }}
                     onSave={() => {
                         fetchConsumerUnits(subscriber.id);
                         setShowUcModal(false);
                         setEditingUC(null);
-                        setUcModalMode('all');
+                        setUcModalMode('geral');
                     }}
                 />
             )}
@@ -4299,6 +4461,12 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                         consumerUnits={ucsContrato}
                         branding={branding}
                         texto={contractDraft}
+                        comProcuracao={false}
+                    />
+                    <ProcuracaoAssinante
+                        subscriber={representanteParaContrato(subscriber, formData)}
+                        consumerUnits={ucsContrato}
+                        branding={branding}
                     />
                 </div>
             </div>

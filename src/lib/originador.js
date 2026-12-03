@@ -57,6 +57,23 @@ export const buildReferralUrl = (originator) => {
 };
 
 /**
+ * Link de recrutamento do Líder (30/11/2026): quem se cadastra como Parceiro
+ * Power por ele nasce com lider_id = esse Líder. A rota do webapp decide o
+ * caminho: no celular segue no app; no computador oferece o site
+ * (`/cadastro-parceiro?lider=`) ou o app. Espelho de `linkRecrutamento` em
+ * mobile/src/lib/recrutamento.ts.
+ */
+export const RECRUTAMENTO_APP = 'https://apps.b2wenergia.com.br/p/';
+export const RECRUTAMENTO_SITE = 'https://crm.b2wenergia.com.br/cadastro-parceiro?lider=';
+export const buildRecrutamentoUrl = (lider) => (lider?.id ? `${RECRUTAMENTO_APP}${lider.id}` : '');
+
+/** `?lider=<uuid>` da URL do cadastro público, ou null. */
+export const liderDaUrl = (search) => {
+    const v = new URLSearchParams(search || '').get('lider') || '';
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v.toLowerCase() : null;
+};
+
+/**
  * Vocabulário único de chave PIX.
  *
  * Havia duas listas divergentes: o cadastro público gravava `phone`/`random`

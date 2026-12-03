@@ -29,6 +29,7 @@ const ROTAS = {
     selecionarEstado: '#/home/selecionar-estado',
     meusImoveis:      '#/home/meus-imoveis',
     consultarDebitos: '#/home/servicos/consultar-debitos',
+    historicoConsumo: '#/home/servicos/historico-de-consumo',
 };
 
 // Status do CRM em que a UC ja saiu da concessionaria: e o card DESLIGADA do
@@ -55,6 +56,27 @@ const CONCESSIONARIA_TO_ESTADO = {
 async function irPara(page, rota) {
     await page.evaluate((r) => { location.hash = r; }, rota);
     await page.waitForTimeout(3000);
+}
+
+/**
+ * O spinner de carregamento do portal às vezes não some mais e cobre a tela
+ * inteira: em 25/11/2026 ele travou depois da 3ª UC e as 14 buscas seguintes
+ * morreram em "locator.click: Timeout" no botão Pesquisar, a sessão toda
+ * perdida. Espera ele sumir; se não sumir, recarrega a página e espera de
+ * novo. Se nem assim, falha só esta UC com uma mensagem clara.
+ */
+async function esperarSpinner(page, log, tentativas = 2) {
+    const spinner = page.locator('app-spinner .loading-spinner');
+    for (let t = 0; t <= tentativas; t++) {
+        const sumiu = await spinner.first().waitFor({ state: 'hidden', timeout: 20000 })
+            .then(() => true).catch(() => false);
+        if (sumiu) return;
+        if (t === tentativas) break;
+        log(`   [Faturista] Spinner do portal travado. Recarregando a página (${t + 1}/${tentativas})...`);
+        await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        await page.waitForTimeout(5000);
+    }
+    throw new Error('Portal travado: o carregamento não terminou nem após recarregar a página.');
 }
 
 /** "1.234,56" | "1234.56" | "1234,56" -> Number */
@@ -495,7 +517,7 @@ module.exports = {
      *   { resultado: 'conta_minima',   ref, valor }
      *   { resultado: 'parcelada',      ref, valor }   // existe, sem download aqui
      *   { resultado: 'falha_download', ref, erro }
-     *   { resultado: 'nao_disponivel' }
+     *   { resultado: 'nao_disponivel', refsVistas[] }  // referências que estavam na tela
      * Lança em erro estrutural (UC não encontrada, botão ausente).
      */
     async capturarFatura(page, uc, mesRefAlvo, ctx) {
@@ -525,6 +547,7 @@ module.exports = {
             // Fase 3: Busca de UC em meus-imoveis (Reset explícito para cada UC)
             await irPara(page, ROTAS.meusImoveis);
             await page.waitForTimeout(3000);
+            await esperarSpinner(page, log);
 
             const ucSearchInput = page.locator('input[placeholder*="Unidade Consumidora"]').first();
             await ucSearchInput.waitFor({ state: 'visible', timeout: 15000 });
@@ -597,6 +620,40 @@ module.exports = {
         log('   [Faturista] Forçando rota para consultar-debitos...');
         await irPara(page, ROTAS.consultarDebitos);
         await page.waitForTimeout(5000);
+
+        // Às vezes o portal devolve para #/home (a página da UC) em vez de
+        // abrir a lista de débitos, e o robô lia a home como "nenhuma conta na
+        // tela". Visto em 02/12/2026 na 2.157.563.032-89: card certo (Ligada),
+        // conta 11/2026 postada, e a URL voltando para #/home. Nesse caso entra
+        // pelo caminho de quem usa o site: o atalho "Faturas e 2ª via".
+        for (let t = 1; t <= 2 && !page.url().includes('consultar-debitos'); t++) {
+            log(`   [Faturista] Portal voltou para ${page.url().split('#')[1] || '/'}; entrando por "Faturas e 2ª via" (${t}/2)...`);
+            const atalho = page.locator('text=/Faturas e 2. via/i').first();
+            if (await atalho.count() > 0) {
+                await atalho.click({ force: true }).catch(() => {});
+            } else {
+                await irPara(page, ROTAS.consultarDebitos);
+            }
+            await page.waitForFunction(() => location.hash.includes('consultar-debitos'), { timeout: 15000 }).catch(() => {});
+            await page.waitForTimeout(4000);
+            log(`   [DIAG] depois do atalho: ${page.url()}`);
+            if (ctx.screenshot) await ctx.screenshot(`atalho_faturas_${uc.numero_uc}_${t}`, { fullPage: true }).catch(() => {});
+        }
+        // Caminho alternativo, visto com o titular em 02/12/2026 na mesma UC:
+        // "Histórico de Consumo" tem a sua própria LISTA DE FATURAS, com os
+        // mesmos checkboxes (checkItem-N) e o mesmo botão "Download". O fluxo
+        // de download abaixo serve para as duas telas.
+        if (!page.url().includes('consultar-debitos')) {
+            log('   [Faturista] Lista de débitos não abriu; usando a lista de faturas do Histórico de Consumo...');
+            await irPara(page, ROTAS.historicoConsumo);
+            await page.waitForFunction(() => location.hash.includes('historico-de-consumo'), { timeout: 15000 }).catch(() => {});
+            await page.waitForSelector('mat-checkbox[id^="checkItem-"]', { timeout: 20000 }).catch(() => {});
+            await page.waitForTimeout(2000);
+            log(`   [DIAG] histórico: ${page.url()}`);
+        }
+        if (!page.url().includes('consultar-debitos') && !page.url().includes('historico-de-consumo')) {
+            throw new Error(`Portal não abriu a lista de débitos nem o histórico (ficou em ${page.url().split('#')[1] || '/'}). Não é conta ausente.`);
+        }
 
         const checkboxes = await page.locator('mat-checkbox[id^="checkItem-"]').all();
         let falhaDownload = null;
@@ -816,7 +873,18 @@ module.exports = {
         }
 
         log(`   [Faturista] Referência ${mesRefAlvo} não encontrada. Disponíveis na tela: ${refsVistas.length ? refsVistas.join(', ') : '(nenhuma)'}`);
-        return { resultado: 'nao_disponivel' };
+
+        // Tela de débitos sem NENHUMA conta: guardar a foto e o cabeçalho. A UC
+        // 215.756.303-289 (TT 19/10/2026, titular Bennaya) vem assim desde
+        // novembro com conta postada no portal; sem ver a tela, não dá para
+        // saber se é outra UC selecionada, outra aba ou carregamento lento.
+        if (refsVistas.length === 0) {
+            const topo = await page.evaluate(() => (document.body.innerText || '')
+                .replace(/\s+/g, ' ').trim().slice(0, 600)).catch(() => '');
+            log(`   [DIAG] URL: ${page.url()} | texto da tela: ${topo}`);
+            if (ctx.screenshot) await ctx.screenshot(`debitos_vazio_${uc.numero_uc}`).catch(() => {});
+        }
+        return { resultado: 'nao_disponivel', refsVistas: [...new Set(refsVistas)] };
     },
 
     /** Derruba a sessão do titular antes de logar com o próximo. */

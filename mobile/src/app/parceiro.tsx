@@ -1,15 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { Campo } from '../components/Campo';
 import { Button, Card, Chip, Hero, Icon, Row, Screen, type IconName } from '../components/ui';
 import { useAuth } from '../contexts/AuthContext';
-import { cadastrarParceiro, type DadosParceiro } from '../lib/api';
+import { cadastrarParceiro, confirmarLider, type DadosParceiro } from '../lib/api';
 import { buscarCep, documentoValido, soDigitos, tipoDocumento } from '../lib/documento';
 import { celularBR } from '../lib/indicacao';
 import { linkParceiro } from '../lib/links';
+import { lerLiderPendente, limparLiderPendente } from '../lib/recrutamento';
 import { colors, space, type } from '../theme/tokens';
 
 type TipoPix = 'documento' | 'email' | 'telefone' | 'aleatoria';
@@ -53,6 +54,19 @@ export default function Parceiro() {
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [pronto, setPronto] = useState<string | null>(null);
+  // Veio pelo link de recrutamento de um Líder (30/11/2026): entra na equipe dele.
+  const [lider, setLider] = useState<{ id: string; nome: string | null } | null>(null);
+  useEffect(() => {
+    lerLiderPendente().then(async (id) => {
+      if (!id) return;
+      try {
+        const r = await confirmarLider(id);
+        if (r?.valido) setLider({ id, nome: r.primeiro_nome ?? null });
+        // Lido uma vez: a tela guarda o Líder; voltar ao início não reabre o cadastro.
+        await limparLiderPendente();
+      } catch { /* sem confirmação: segue sem Líder */ }
+    });
+  }, []);
 
   const mudarCep = async (t: string) => {
     setCep(t);
@@ -78,10 +92,12 @@ export default function Parceiro() {
       pix_key: tipoPix === 'documento' ? soDigitos(doc) : pix.trim(),
       profession: profissao,
       address: { cep: soDigitos(cep), rua, numero, complemento, bairro, cidade, uf },
+      lider_id: lider?.id ?? null,
     };
     setEnviando(true);
     try {
       const id = await cadastrarParceiro(dados);
+      await limparLiderPendente();
       await qc.invalidateQueries({ queryKey: ['perfil'] });
       setPronto(id);
     } catch (e) {
@@ -114,6 +130,14 @@ export default function Parceiro() {
   return (
     <Screen>
       <Hero kicker="Parceiro Power" title="Indique e ganhe" subtitle="Cadastre-se como parceiro B2W e receba comissão pelos clientes que indicar." />
+      {lider ? (
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderColor: colors.secondary }}>
+          <Icon name="groups" color={colors.secondary} />
+          <Text style={[type.body, { color: colors.onSurface, flex: 1 }]}>
+            Você foi convidado{lider.nome ? <> por <Text style={{ fontWeight: '700' }}>{lider.nome}</Text></> : ''} para a equipe de Parceiros Power.
+          </Text>
+        </Card>
+      ) : null}
       <Card style={{ gap: 10 }}>
         {VANTAGENS.map((v) => (
           <View key={v.texto} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>

@@ -1,21 +1,30 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import {
-    decidirPerfil, descreverFaltantes, escolherLink, keywordAdesao, keywordTermos,
+    decidirPerfil, descreverFaltantes, escolherLink, keywordAdesao, keywordProcuracao, keywordTermos,
     urlTermos, textoWhatsappContrato, textoOriginador,
 } from '../_shared/onboarding-regras.ts'
 import { htmlEmailContrato } from '../_shared/email-contrato.ts'
-import { montarPdfAdesao } from '../_shared/pdf-adesao.ts'
+import { montarPdfAdesao, montarPdfProcuracao } from '../_shared/pdf-adesao.ts'
+import { ASSINATURA_Y_PROCURACAO, STATUS_UC_FORA_DA_PROCURACAO } from '../_shared/procuracao-texto.js'
 
 /**
- * Fecha a adesao publica sem passar por admin (v4).
+ * Fecha a adesao publica sem passar por admin (v5).
  *
- * POST { token, pdf_base64, paginas_termo }   (pagina publica: PDF do navegador)
- * POST { token, gerar_no_servidor: true }      (app: PDF montado aqui, mesmo texto)
+ * POST { token, pdf_base64, paginas_termo, procuracao_pdf_base64, paginas_procuracao }
+ *                                               (pagina publica: PDFs do navegador)
+ * POST { token, pdf_base64, paginas_termo }   (pagina publica em cache, antes de 30/11/2026:
+ *                                                termo + procuracao num PDF so)
+ * POST { token, gerar_no_servidor: true }      (app: PDFs montados aqui, mesmo texto)
  * POST { token, gerar_no_servidor: true, sem_whatsapp: true }
- *                                               (adesao pelo WhatsApp: a Bia entrega o link
+ *                                               (adesao pelo WhatsApp: a Bia entrega os links
  *                                                na conversa; aqui so o e-mail)
- *   200 { success, signature_link, contrato_url, contrato_url_curta, reenviado, avisos }
+ *   200 { success, signature_link, procuracao_link, contrato_url, contrato_url_curta, reenviado, avisos }
+ *
+ * Desde 30/11/2026 sao DOIS documentos na Autentique: o Contrato de Adesao
+ * (document_type 'adesao') e a Procuracao ('procuracao'), cada um com o seu
+ * link. So o contrato promove o assinante (autentique-webhook). Se a
+ * procuracao falhar, o contrato segue sozinho e o aviso fica no historico.
  *   400 paginas_termo/pdf invalidos | 401 token | 409 { error, faltantes } | 502 { error: 'contrato_indisponivel' }
  *
  * 1. token -> assinante (fn_onboarding_assinante_por_token); nulo = 401.
@@ -86,12 +95,13 @@ serve(async (req) => {
         return null;
     };
 
-    /** WhatsApp + e-mail ao assinante, os dois com o MESMO link. */
+    /** WhatsApp + e-mail ao assinante, os dois com os MESMOS links. */
     const enviarAoAssinante = async (
         sub: Record<string, any>,
         link: string,
         uc0: Record<string, any> | undefined,
-        semWhatsapp: boolean
+        semWhatsapp: boolean,
+        procuracaoLink: string | null = null
     ) => {
         const envio = { whatsapp: false, email: false };
 
@@ -100,7 +110,7 @@ serve(async (req) => {
         } else if (sub.phone) {
             try {
                 const { data, error } = await supabaseAdmin.functions.invoke('send-whatsapp', {
-                    body: { phone: soDigitos(sub.phone), text: textoWhatsappContrato(sub.name, link) }
+                    body: { phone: soDigitos(sub.phone), text: textoWhatsappContrato(sub.name, link, procuracaoLink) }
                 });
                 if (error || data?.error) throw error ?? new Error(String(data.error));
                 envio.whatsapp = true;
@@ -122,7 +132,8 @@ serve(async (req) => {
                             nome: sub.name,
                             link,
                             desconto: uc0?.desconto_assinante ?? null,
-                            concessionaria: uc0?.concessionaria || ''
+                            concessionaria: uc0?.concessionaria || '',
+                            procuracaoLink
                         })
                     }
                 });
@@ -142,7 +153,7 @@ serve(async (req) => {
     try {
         const body = await req.json().catch(() => ({}));
         const { token, gerar_no_servidor, sem_whatsapp } = body ?? {};
-        let { pdf_base64, paginas_termo } = body ?? {};
+        let { pdf_base64, paginas_termo, procuracao_pdf_base64, paginas_procuracao } = body ?? {};
 
         // 1. Token -> assinante
         if (!token || typeof token !== 'string') {
@@ -194,6 +205,9 @@ serve(async (req) => {
             .eq('signer_id', subscriber_id)
             .eq('signer_type', 'subscriber')
             .eq('status', 'pending')
+            // A procuração enviada pelo CRM também é do assinante e fica
+            // pendente: não pode ser reenviada como se fosse o contrato.
+            .or('document_type.is.null,document_type.eq.adesao')
             .not('short_url', 'is', null)
             .order('created_at', { ascending: false })
             .limit(1)
@@ -226,17 +240,37 @@ serve(async (req) => {
                     `Termos do contrato - ${sub.name}`, 'a pagina de termos') ?? contratoUrl;
             }
 
-            const envio = await enviarAoAssinante(sub, termosCurta, uc0, sem_whatsapp === true);
+            // Procuracao pendente do mesmo envio (documento proprio desde
+            // 30/11/2026). Contrato antigo, de PDF unico, nao tem: segue so ele.
+            const { data: procPendente } = await supabaseAdmin
+                .from('signatures')
+                .select('autentique_doc_id, short_url')
+                .eq('signer_id', subscriber_id)
+                .eq('signer_type', 'subscriber')
+                .eq('status', 'pending')
+                .eq('document_type', 'procuracao')
+                .gte('created_at', pendente.created_at)
+                .not('short_url', 'is', null)
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .maybeSingle();
+            const procuracaoLink: string | null = procPendente?.short_url ?? null;
+
+            const envio = await enviarAoAssinante(sub, termosCurta, uc0, sem_whatsapp === true, procuracaoLink);
 
             await supabaseAdmin.from('crm_history').insert({
                 entity_type: 'subscriber',
                 entity_id: subscriber_id,
-                content: 'Ades\u00e3o p\u00fablica: contrato pendente reenviado por WhatsApp e e-mail (mesmo link).',
+                content: procuracaoLink
+                    ? 'Ades\u00e3o p\u00fablica: contrato e procura\u00e7\u00e3o pendentes reenviados por WhatsApp e e-mail (mesmos links).'
+                    : 'Ades\u00e3o p\u00fablica: contrato pendente reenviado por WhatsApp e e-mail (mesmo link).',
                 metadata: {
                     autentique_doc_id: pendente.autentique_doc_id,
                     signature_link: pendente.short_url,
                     contrato_url: contratoUrl,
                     contrato_url_curta: termosCurta,
+                    procuracao_autentique_doc_id: procPendente?.autentique_doc_id ?? null,
+                    procuracao_url: procuracaoLink,
                     reenviado: true,
                     envio,
                     avisos
@@ -247,6 +281,7 @@ serve(async (req) => {
                 success: true,
                 subscriber_id,
                 signature_link: pendente.short_url,
+                procuracao_link: procuracaoLink,
                 contrato_url: contratoUrl,
                 contrato_url_curta: termosCurta,
                 reenviado: true,
@@ -259,17 +294,23 @@ serve(async (req) => {
         if (gerar_no_servidor === true) {
             const [{ data: ucsContrato }, { data: marca }] = await Promise.all([
                 supabaseAdmin.from('consumer_units')
-                    .select('numero_uc, concessionaria, desconto_assinante, dia_vencimento, address, created_at')
+                    .select('numero_uc, concessionaria, desconto_assinante, dia_vencimento, address, status, created_at')
                     .eq('subscriber_id', subscriber_id)
                     .order('created_at', { ascending: true }),
                 supabaseAdmin.from('branding_settings').select('company_name, primary_color, logo_url').limit(1).maybeSingle(),
             ]);
-            const gerado = await montarPdfAdesao(sub, (ucsContrato ?? []).map((u: any) => ({
+            const lista = (ucsContrato ?? []).map((u: any) => ({
                 numero_uc: u.numero_uc, concessionaria: u.concessionaria, desconto_assinante: u.desconto_assinante,
-                dia_vencimento: u.dia_vencimento, cidade: u.address?.cidade, uf: u.address?.uf,
-            })), marca ?? {});
+                dia_vencimento: u.dia_vencimento, cidade: u.address?.cidade, uf: u.address?.uf, status: u.status,
+            }));
+            const gerado = await montarPdfAdesao(sub, lista, marca ?? {});
             pdf_base64 = gerado.base64;
             paginas_termo = gerado.paginasTermo;
+            // Procuracao: todas as UCs vigentes (encerradas ficam de fora).
+            const proc = await montarPdfProcuracao(sub,
+                lista.filter((u: any) => !STATUS_UC_FORA_DA_PROCURACAO.includes(u.status)), marca ?? {});
+            procuracao_pdf_base64 = proc.base64;
+            paginas_procuracao = proc.paginas;
         }
 
         // Validacao do corpo so e necessaria quando vamos criar o documento
@@ -279,6 +320,13 @@ serve(async (req) => {
         }
         if (!pdf_base64 || typeof pdf_base64 !== 'string') {
             return json({ error: 'pdf_base64 \u00e9 obrigat\u00f3rio.' }, 400);
+        }
+        // Procuracao separada (desde 30/11/2026). Sem ela, e a pagina publica
+        // antiga em cache: o PDF unico traz a procuracao na ultima folha.
+        const procuracaoSeparada = typeof procuracao_pdf_base64 === 'string' && procuracao_pdf_base64.length > 0;
+        const paginasProc = Number(paginas_procuracao);
+        if (procuracaoSeparada && (!Number.isInteger(paginasProc) || paginasProc < 1)) {
+            return json({ error: 'paginas_procuracao deve ser um inteiro maior ou igual a 1.' }, 400);
         }
 
         // 4. Conta de acesso - user_id
@@ -380,7 +428,7 @@ serve(async (req) => {
         // 5. Documento na Autentique. Signatario SEM e-mail: com e-mail a
         // Autentique entrega por conta propria e nao devolve link publico.
         // Posicoes: mesma regra do SubscriberModal.handleSendContract (fim do
-        // termo + procuracao na pagina seguinte).
+        // termo). PDF unico antigo: tambem na procuracao, na pagina seguinte.
         const nomeArquivo = `Contrato_${(sub.name || 'Assinante').replace(/\s+/g, '_')}_${subscriber_id.slice(0, 8)}.pdf`;
 
         let autentique: Record<string, any> | null = null;
@@ -394,10 +442,12 @@ serve(async (req) => {
                         signers: [{
                             name: sub.name,
                             action: 'SIGN',
-                            positions: [
-                                { x: 50, y: 82, z: paginas },
-                                { x: 50, y: 82, z: paginas + 1 }
-                            ]
+                            positions: procuracaoSeparada
+                                ? [{ x: 50, y: 82, z: paginas }]
+                                : [
+                                    { x: 50, y: 82, z: paginas },
+                                    { x: 50, y: 82, z: paginas + 1 }
+                                ]
                         }],
                         signerId: subscriber_id,
                         signerType: 'subscriber'
@@ -452,8 +502,58 @@ serve(async (req) => {
             .eq('id', subscriber_id);
 
         await supabaseAdmin.from('signatures')
-            .update({ short_url: linkFinal, document_name: nomeArquivo })
+            .update(procuracaoSeparada
+                ? { short_url: linkFinal, document_name: nomeArquivo, document_type: 'adesao' }
+                : { short_url: linkFinal, document_name: nomeArquivo })
             .eq('autentique_doc_id', autentique!.documentId);
+
+        // 7b. Procuracao: documento proprio, com link proprio. Falhou -> o
+        // contrato segue sozinho; o aviso fica no historico e a equipe
+        // reenvia pelo CRM.
+        let procuracaoLink: string | null = null;
+        let procuracaoDocId: string | null = null;
+        let procuracaoErro: string | null = null;
+        const nomeArquivoProc = `Procuracao_${(sub.name || 'Assinante').replace(/\s+/g, '_')}_${subscriber_id.slice(0, 8)}.pdf`;
+        if (procuracaoSeparada) {
+            try {
+                const { data, error: pErr } = await supabaseAdmin.functions.invoke('create-autentique-document', {
+                    body: {
+                        documentName: nomeArquivoProc,
+                        fileBase64: procuracao_pdf_base64,
+                        signers: [{
+                            name: sub.name,
+                            action: 'SIGN',
+                            positions: [{ x: 50, y: ASSINATURA_Y_PROCURACAO, z: paginasProc }]
+                        }],
+                        signerId: subscriber_id,
+                        signerType: 'subscriber'
+                    }
+                });
+                if (pErr) throw pErr;
+                if (data?.error) throw new Error(String(data.error));
+                procuracaoDocId = data?.documentId ?? null;
+                const esc = escolherLink(data ?? {});
+                if (!esc.ok) throw new Error(esc.motivo);
+                procuracaoLink = await encurtar(esc.url, keywordProcuracao(subscriber_id, new Date()),
+                    `Procuracao - ${sub.name}`, 'o link da procuracao') ?? esc.url;
+                const { error: tipoErr } = await supabaseAdmin.from('signatures')
+                    .update({ short_url: procuracaoLink, document_name: nomeArquivoProc, document_type: 'procuracao' })
+                    .eq('autentique_doc_id', procuracaoDocId);
+                if (tipoErr) throw tipoErr;
+            } catch (e) {
+                console.error('onboarding-finalizar: procuracao', e);
+                procuracaoErro = msg(e);
+                avisos.push('Procuracao nao criada: so o contrato foi enviado.');
+                // Linha orfa (sem link ou sem tipo) nao pode ficar pendente:
+                // seria lida como contrato pelo reenvio.
+                if (procuracaoDocId) {
+                    await supabaseAdmin.from('signatures')
+                        .update({ status: 'canceled', document_type: 'procuracao' })
+                        .eq('autentique_doc_id', procuracaoDocId);
+                }
+                procuracaoLink = null;
+            }
+        }
 
         // 8. Pagina de termos (sem CPF/endereco na URL) e seu link curto
         const contratoUrl = urlTermos(PAGINA_TERMOS, {
@@ -467,7 +567,7 @@ serve(async (req) => {
             `Termos do contrato - ${sub.name}`, 'a pagina de termos') ?? contratoUrl;
 
         // 9. WhatsApp + e-mail com o mesmo link curto
-        const envio = await enviarAoAssinante(sub, termosCurta, uc0, sem_whatsapp === true);
+        const envio = await enviarAoAssinante(sub, termosCurta, uc0, sem_whatsapp === true, procuracaoLink);
 
         // 10. Originador
         let originadorAvisado = false;
@@ -495,12 +595,21 @@ serve(async (req) => {
         await supabaseAdmin.from('crm_history').insert({
             entity_type: 'subscriber',
             entity_id: subscriber_id,
-            content: 'Ades\u00e3o p\u00fablica conclu\u00edda: conta criada e contrato enviado para assinatura.',
+            content: procuracaoLink
+                ? 'Ades\u00e3o p\u00fablica conclu\u00edda: conta criada; contrato e procura\u00e7\u00e3o enviados para assinatura.'
+                : procuracaoErro
+                    ? `Ades\u00e3o p\u00fablica conclu\u00edda: conta criada e contrato enviado; procura\u00e7\u00e3o N\u00c3O criada (${procuracaoErro}).`
+                    : 'Ades\u00e3o p\u00fablica conclu\u00edda: conta criada e contrato enviado para assinatura.',
             metadata: {
                 autentique_doc_id: autentique!.documentId,
                 signature_link: linkFinal,
                 contrato_url: contratoUrl,
                 contrato_url_curta: termosCurta,
+                procuracao_separada: procuracaoSeparada,
+                procuracao_document_name: procuracaoLink ? nomeArquivoProc : null,
+                procuracao_autentique_doc_id: procuracaoDocId,
+                procuracao_url: procuracaoLink,
+                procuracao_erro: procuracaoErro,
                 conta_criada: !!userId,
                 envio,
                 originador_avisado: originadorAvisado,
@@ -513,6 +622,7 @@ serve(async (req) => {
             subscriber_id,
             user_id: userId,
             signature_link: linkFinal,
+            procuracao_link: procuracaoLink,
             contrato_url: contratoUrl,
             contrato_url_curta: termosCurta,
             reenviado: false,

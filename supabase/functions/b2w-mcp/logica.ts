@@ -62,6 +62,7 @@ export interface StatusAdesao {
     cpf_mascarado?: string | null
     erros?: string[]
     link_assinatura?: string | null
+    link_procuracao?: string | null
     assinado?: boolean
 }
 
@@ -204,7 +205,8 @@ export const FERRAMENTAS = [
             'Mostra como está a adesão deste contato: etapa, o que foi lido da conta, CPF mascarado, erros a corrigir ' +
             '(conta_ilegivel, cpf_invalido, email_invalido, documento_invalido) ou pendências para a equipe ' +
             '(titular_divergente, titular_cnpj, cpf_diferente_conta, cpf_ja_cadastrado, falha_criacao), o link de assinatura ' +
-            'quando o contrato estiver pronto e se já foi assinado. Não recebe argumentos: usa o telefone da conversa.',
+            'do contrato (link_assinatura) e o da procuração (link_procuracao) — são DOIS documentos, entregue os dois ' +
+            'quando estiverem prontos, e se o contrato já foi assinado. Não recebe argumentos: usa o telefone da conversa.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
     },

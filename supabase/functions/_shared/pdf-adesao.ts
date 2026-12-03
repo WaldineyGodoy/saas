@@ -3,15 +3,22 @@ import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
 // Texto e paginação: os MESMOS do CRM e da página pública (fonte única).
 import { identificadorDocumento } from './contrato-texto.js'
 import { TITULO_ADESAO, folhasTermoAdesao, textoTermoAdesao } from './termo-adesao.js'
+import {
+  AVISO_AUTENTIQUE, QUALIFICACAO_OUTORGADO, TITULO_PROCURACAO,
+  folhasProcuracao, localidadeUc, poderesProcuracao, qualificacaoOutorgante, textoProcuracao,
+} from './procuracao-texto.js'
 
 /**
- * Termo de adesão montado no servidor (adesão pelo app, 11/10/2026).
+ * Termo de adesão e procuração montados no servidor (adesão pelo app,
+ * 11/10/2026, e pelo WhatsApp).
  *
- * Mesmo texto, mesmas folhas e mesma procuração que a página pública gera no
- * navegador (ContratoAdesao + FolhaContrato + html2canvas), desenhados com
- * pdf-lib: o app não tem DOM para capturar. Cada folha do texto vira uma
- * página A4; a procuração é a última. A assinatura da Autentique cai no fim
- * do termo e na procuração (x 50%, y 82%), como no envio pelo site.
+ * Mesmo texto e mesmas folhas que a página pública gera no navegador
+ * (ContratoAdesao / ProcuracaoAssinante + FolhaContrato + html2canvas),
+ * desenhados com pdf-lib: o app não tem DOM para capturar.
+ *
+ * Desde 30/11/2026 são DOIS PDFs: o termo (assinatura no fim dele, y 82%) e
+ * a procuração (assinatura na última folha dela, y 85%), cada um com o seu
+ * documento e o seu link na Autentique.
  */
 
 const MM = 2.8346
@@ -105,63 +112,79 @@ const linhasDaFolha = (folha: string, fonte: PDFFont): LinhaCorpo[] => {
   return out
 }
 
-export async function montarPdfAdesao(sub: AssinanteContrato, ucs: UcContrato[], marca: Marca) {
-  const pdf = await PDFDocument.create()
-  const serif = await pdf.embedFont(StandardFonts.TimesRoman)
-  const serifB = await pdf.embedFont(StandardFonts.TimesRomanBold)
-  const sans = await pdf.embedFont(StandardFonts.Helvetica)
-  const sansB = await pdf.embedFont(StandardFonts.HelveticaBold)
-  const mono = await pdf.embedFont(StandardFonts.Courier)
-  const cor = corDe(marca.primary_color)
+type Recursos = {
+  pdf: PDFDocument
+  serif: PDFFont; serifB: PDFFont; sans: PDFFont; sansB: PDFFont; mono: PDFFont
+  cor: RGB; logo: PDFImage | null; marca: Marca
+}
 
-  let logo: PDFImage | null = null
+async function recursos(marca: Marca): Promise<Recursos> {
+  const pdf = await PDFDocument.create()
+  const r: Recursos = {
+    pdf,
+    serif: await pdf.embedFont(StandardFonts.TimesRoman),
+    serifB: await pdf.embedFont(StandardFonts.TimesRomanBold),
+    sans: await pdf.embedFont(StandardFonts.Helvetica),
+    sansB: await pdf.embedFont(StandardFonts.HelveticaBold),
+    mono: await pdf.embedFont(StandardFonts.Courier),
+    cor: corDe(marca.primary_color),
+    logo: null,
+    marca,
+  }
   if (marca.logo_url) {
     try {
-      const r = await fetch(marca.logo_url)
-      const bytes = new Uint8Array(await r.arrayBuffer())
-      const tipo = r.headers.get('content-type') || ''
-      logo = tipo.includes('png') || marca.logo_url.toLowerCase().endsWith('.png') ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes)
+      const resp = await fetch(marca.logo_url)
+      const bytes = new Uint8Array(await resp.arrayBuffer())
+      const tipo = resp.headers.get('content-type') || ''
+      r.logo = tipo.includes('png') || marca.logo_url.toLowerCase().endsWith('.png') ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes)
     } catch (e) {
       console.error('pdf-adesao: logo', e)
     }
   }
+  return r
+}
+
+// Moldura, logo e título corrido: o "cabeçalho" do FolhaContrato.
+const cabecalho = (r: Recursos, pagina: PDFPage, numero: number, tituloCorrido: string): number => {
+  pagina.drawRectangle({ x: BORDA / 2, y: BORDA / 2, width: A4.w - BORDA, height: A4.h - BORDA, borderColor: r.cor, borderWidth: BORDA })
+  let y = TOPO
+  if (r.logo) {
+    const escala = LOGO_ALTURA / r.logo.height
+    const w = r.logo.width * escala
+    pagina.drawImage(r.logo, { x: (A4.w - w) / 2, y: y - LOGO_ALTURA, width: w, height: LOGO_ALTURA })
+  } else {
+    const nome = seguro(r.sansB, r.marca.company_name || 'B2W ENERGIA')
+    pagina.drawText(nome, { x: (A4.w - r.sansB.widthOfTextAtSize(nome, 21)) / 2, y: y - LOGO_ALTURA / 2 - 7, size: 21, font: r.sansB, color: r.cor })
+  }
+  y -= LOGO_ALTURA
+  if (numero > 1) {
+    const t = seguro(r.sansB, tituloCorrido.toUpperCase())
+    y -= 4 * MM
+    pagina.drawText(t, { x: (A4.w - r.sansB.widthOfTextAtSize(t, 6.8)) / 2, y: y - 6, size: 6.8, font: r.sansB, color: r.cor })
+    y -= 7
+  }
+  y -= 4 * MM
+  pagina.drawLine({ start: { x: X0, y }, end: { x: A4.w - X0, y }, thickness: 1.4, color: r.cor, opacity: 0.25 })
+  return y - 8 * MM
+}
+
+const rodape = (r: Recursos, pagina: PDFPage, identificador: string, numero: number, total: number) => {
+  pagina.drawLine({ start: { x: X0, y: RODAPE_Y + 9 }, end: { x: A4.w - X0, y: RODAPE_Y + 9 }, thickness: 0.6, color: rgb(0.886, 0.91, 0.941) })
+  pagina.drawText('Documento gerado eletronicamente via CRM B2W Energia', { x: X0, y: RODAPE_Y, size: 6, font: r.sans, color: CINZA })
+  const ref = `Ref. ${identificador}`
+  pagina.drawText(ref, { x: (A4.w - r.mono.widthOfTextAtSize(ref, 6)) / 2, y: RODAPE_Y, size: 6, font: r.mono, color: CINZA })
+  const pg = `Página ${numero} de ${total}`
+  pagina.drawText(pg, { x: A4.w - X0 - r.sansB.widthOfTextAtSize(pg, 6), y: RODAPE_Y, size: 6, font: r.sansB, color: rgb(0.392, 0.455, 0.545) })
+}
+
+/** Termo de Adesão, sem a procuração (documento próprio desde 30/11/2026). */
+export async function montarPdfAdesao(sub: AssinanteContrato, ucs: UcContrato[], marca: Marca) {
+  const r = await recursos(marca)
+  const { pdf, serif, serifB } = r
 
   const conteudo = textoTermoAdesao(sub, ucs)
   const identificador = identificadorDocumento(conteudo)
   const folhas: string[] = folhasTermoAdesao(conteudo)
-
-  // Moldura, logo e título corrido: o "cabeçalho" do FolhaContrato.
-  const cabecalho = (pagina: PDFPage, numero: number): number => {
-    pagina.drawRectangle({ x: BORDA / 2, y: BORDA / 2, width: A4.w - BORDA, height: A4.h - BORDA, borderColor: cor, borderWidth: BORDA })
-    let y = TOPO
-    if (logo) {
-      const escala = LOGO_ALTURA / logo.height
-      const w = logo.width * escala
-      pagina.drawImage(logo, { x: (A4.w - w) / 2, y: y - LOGO_ALTURA, width: w, height: LOGO_ALTURA })
-    } else {
-      const nome = seguro(sansB, marca.company_name || 'B2W ENERGIA')
-      pagina.drawText(nome, { x: (A4.w - sansB.widthOfTextAtSize(nome, 21)) / 2, y: y - LOGO_ALTURA / 2 - 7, size: 21, font: sansB, color: cor })
-    }
-    y -= LOGO_ALTURA
-    if (numero > 1) {
-      const t = seguro(sansB, TITULO_ADESAO.toUpperCase())
-      y -= 4 * MM
-      pagina.drawText(t, { x: (A4.w - sansB.widthOfTextAtSize(t, 6.8)) / 2, y: y - 6, size: 6.8, font: sansB, color: cor })
-      y -= 7
-    }
-    y -= 4 * MM
-    pagina.drawLine({ start: { x: X0, y }, end: { x: A4.w - X0, y }, thickness: 1.4, color: cor, opacity: 0.25 })
-    return y - 8 * MM
-  }
-
-  const rodape = (pagina: PDFPage, numero: number, total: number) => {
-    pagina.drawLine({ start: { x: X0, y: RODAPE_Y + 9 }, end: { x: A4.w - X0, y: RODAPE_Y + 9 }, thickness: 0.6, color: rgb(0.886, 0.91, 0.941) })
-    pagina.drawText('Documento gerado eletronicamente via CRM B2W Energia', { x: X0, y: RODAPE_Y, size: 6, font: sans, color: CINZA })
-    const ref = `Ref. ${identificador}`
-    pagina.drawText(ref, { x: (A4.w - mono.widthOfTextAtSize(ref, 6)) / 2, y: RODAPE_Y, size: 6, font: mono, color: CINZA })
-    const pg = `Página ${numero} de ${total}`
-    pagina.drawText(pg, { x: A4.w - X0 - sansB.widthOfTextAtSize(pg, 6), y: RODAPE_Y, size: 6, font: sansB, color: rgb(0.392, 0.455, 0.545) })
-  }
 
   // Passo 1: quantas páginas físicas cada folha ocupa (uma folha que passa
   // do A4 continua na página seguinte, em vez de ser cortada).
@@ -186,13 +209,12 @@ export async function montarPdfAdesao(sub: AssinanteContrato, ucs: UcContrato[],
     }
   })
   const paginasTermo = paginas.length
-  const total = paginasTermo + 1
 
   // Passo 2: desenhar o termo.
   paginas.forEach((p, idx) => {
     const numero = idx + 1
     const pagina = pdf.addPage([A4.w, A4.h])
-    let y = cabecalho(pagina, numero)
+    let y = cabecalho(r, pagina, numero, TITULO_ADESAO)
     if (p.titulo) {
       for (const l of tituloLinhas) {
         pagina.drawText(l, { x: (A4.w - serifB.widthOfTextAtSize(l, 15)) / 2, y: y - 15, size: 15, font: serifB, color: AZUL_TITULO })
@@ -204,55 +226,115 @@ export async function montarPdfAdesao(sub: AssinanteContrato, ucs: UcContrato[],
       y -= ENTRELINHA
       linhaJustificada(pagina, l.texto, y + (ENTRELINHA - CORPO) / 2, serif, l.justificar)
     }
-    rodape(pagina, numero, total)
+    rodape(r, pagina, identificador, numero, paginasTermo)
   })
 
-  // Procuração (última folha), como no ContratoAdesao.
-  const pagina = pdf.addPage([A4.w, A4.h])
-  let y = cabecalho(pagina, total)
-  const tituloProc = 'PROCURAÇÃO PARA LIBERAÇÃO DE ACESSO'
-  pagina.drawText(tituloProc, { x: (A4.w - serifB.widthOfTextAtSize(tituloProc, 15)) / 2, y: y - 15, size: 15, font: serifB, color: AZUL_TITULO })
-  y -= 15 + 12 * MM
-  const P = 11
-  const paragrafo = (rotulo: string, texto: string) => {
-    const linhas = quebrar(seguro(serif, `${rotulo} ${texto}`), serif, P, LARGURA)
-    linhas.forEach((l, i) => {
-      y -= P * 1.5
-      if (i === 0) {
-        const r = seguro(serifB, rotulo)
-        pagina.drawText(r, { x: X0, y, size: P, font: serifB, color: TINTA })
-        pagina.drawText(l.slice(rotulo.length), { x: X0 + serifB.widthOfTextAtSize(r, P), y, size: P, font: serif, color: TINTA })
-      } else {
-        pagina.drawText(l, { x: X0, y, size: P, font: serif, color: TINTA })
-      }
-    })
-  }
-  const end = `${sub.rua || ''}, nº ${sub.numero || ''}${sub.complemento ? ` - ${sub.complemento}` : ''}, ${sub.bairro || ''}, ${sub.cidade || ''}/${sub.uf || ''}, CEP ${sub.cep || ''}`
-  paragrafo('OUTORGANTE:', `${sub.name || ''}, inscrito no CPF/CNPJ sob o nº ${sub.cpf_cnpj || ''}, residente e domiciliado à ${end}, doravante denominado "ASSOCIADO".`)
-  y -= 8 * MM
-  paragrafo('OUTORGADO:', `${marca.company_name || 'ASSOCIAÇÃO DE USINAS B2W ENERGIA'}, inscrito no CNPJ sob nº 64.561.352/0001-07, com sede na Praça Apolinario Barbosa, 86 – Centro, Caraí/MG, CEP 39800-000, doravante denominada "ASSOCIAÇÃO".`)
-  y -= 10 * MM
-  paragrafo('PODERES:', `Pelo presente instrumento, o OUTORGANTE nomeia o OUTORGADO seu procurador para o fim especial de representá-lo junto à concessionária ${ucs[0]?.concessionaria || 'local'}, podendo solicitar acesso a dados de consumo, histórico de faturamento e realizar o cadastro da Unidade Consumidora no Sistema de Compensação de Energia Elétrica (Geração Distribuída).`)
-
-  // Quadro das UCs vinculadas.
-  y -= 12 * MM
-  const linhaTab = 10 * MM
-  const altura = 6 * MM + 10 * MM + linhaTab * (ucs.length + 1)
-  pagina.drawRectangle({ x: X0, y: y - altura, width: LARGURA, height: altura, color: rgb(0.973, 0.98, 0.988), borderColor: rgb(0.886, 0.91, 0.941), borderWidth: 0.8 })
-  let ty = y - 6 * MM - 9
-  pagina.drawText('UNIDADES CONSUMIDORAS VINCULADAS:', { x: X0 + 6 * MM, y: ty, size: 9, font: sansB, color: rgb(0.278, 0.333, 0.412) })
-  const cols = [X0 + 6 * MM, X0 + 6 * MM + LARGURA * 0.32, X0 + 6 * MM + LARGURA * 0.64]
-  ty -= linhaTab
-  ;['Nº Unidade (UC)', 'Concessionária', 'Localidade'].forEach((h, i) => pagina.drawText(seguro(serifB, h), { x: cols[i], y: ty, size: 10, font: serifB, color: TINTA }))
-  for (const u of ucs) {
-    ty -= linhaTab
-    pagina.drawText(seguro(serifB, u.numero_uc), { x: cols[0], y: ty, size: 10, font: serifB, color: TINTA })
-    pagina.drawText(seguro(serif, u.concessionaria || ''), { x: cols[1], y: ty, size: 10, font: serif, color: TINTA })
-    pagina.drawText(seguro(serif, `${u.cidade || ''}/${u.uf || ''}`), { x: cols[2], y: ty, size: 10, font: serif, color: TINTA })
-  }
-  const aviso = 'Documento gerado eletronicamente para fins de assinatura digital na plataforma Autentique.'
-  pagina.drawText(aviso, { x: (A4.w - sans.widthOfTextAtSize(aviso, 7.5)) / 2, y: y - altura - 25 * MM, size: 7.5, font: sans, color: CINZA })
-  rodape(pagina, total, total)
-
   return { base64: encodeBase64(await pdf.save()), paginasTermo }
+}
+
+/**
+ * Parágrafo "RÓTULO: texto" justificado, com o rótulo em negrito. Devolve
+ * o y depois da última linha.
+ */
+const paragrafoRotulado = (r: Recursos, pagina: PDFPage, y: number, rotulo: string, texto: string): number => {
+  type Palavra = { t: string; f: PDFFont }
+  const palavras: Palavra[] = [
+    ...rotulo.split(' ').map((t) => ({ t: seguro(r.serifB, t), f: r.serifB })),
+    ...texto.split(/ +/).filter(Boolean).map((t) => ({ t: seguro(r.serif, t), f: r.serif })),
+  ]
+  const larg = (p: Palavra) => p.f.widthOfTextAtSize(p.t, CORPO)
+  const espaco = r.serif.widthOfTextAtSize(' ', CORPO)
+  const linhas: Palavra[][] = []
+  let atual: Palavra[] = []
+  let w = 0
+  for (const p of palavras) {
+    const extra = (atual.length ? espaco : 0) + larg(p)
+    if (atual.length && w + extra > LARGURA) {
+      linhas.push(atual)
+      atual = [p]
+      w = larg(p)
+    } else {
+      atual.push(p)
+      w += extra
+    }
+  }
+  if (atual.length) linhas.push(atual)
+  linhas.forEach((ls, i) => {
+    y -= ENTRELINHA
+    const base = y + (ENTRELINHA - CORPO) / 2
+    const justificar = i < linhas.length - 1 && ls.length > 1
+    const vao = justificar ? (LARGURA - ls.reduce((s, p) => s + larg(p), 0)) / (ls.length - 1) : espaco
+    let x = X0
+    for (const p of ls) {
+      pagina.drawText(p.t, { x, y: base, size: CORPO, font: p.f, color: TINTA })
+      x += larg(p) + vao
+    }
+  })
+  return y
+}
+
+/**
+ * Procuração para Liberação de Acesso, documento próprio: todas as UCs na
+ * tabela, que continua nas folhas seguintes quando não cabe (mesma divisão
+ * de `folhasProcuracao`, que a página pública e o CRM usam).
+ */
+export async function montarPdfProcuracao(sub: AssinanteContrato, ucs: UcContrato[], marca: Marca) {
+  const r = await recursos(marca)
+  const { pdf, serif, serifB, sansB } = r
+  const identificador = identificadorDocumento(textoProcuracao(sub, ucs))
+  const folhas = folhasProcuracao(ucs) as UcContrato[][]
+  const total = folhas.length
+  const LINHA_TAB = 9.2 * MM
+  const PAD = 5 * MM
+  const cols = [X0 + 6 * MM, X0 + 6 * MM + LARGURA * 0.32, X0 + 6 * MM + LARGURA * 0.64]
+
+  folhas.forEach((lista, i) => {
+    const numero = i + 1
+    const pagina = pdf.addPage([A4.w, A4.h])
+    let y = cabecalho(r, pagina, numero, TITULO_PROCURACAO)
+
+    if (i === 0) {
+      const titulo = seguro(serifB, TITULO_PROCURACAO.toUpperCase())
+      pagina.drawText(titulo, { x: (A4.w - serifB.widthOfTextAtSize(titulo, 15)) / 2, y: y - 15, size: 15, font: serifB, color: AZUL_TITULO })
+      y -= 15 + 8 * MM
+      y = paragrafoRotulado(r, pagina, y, 'OUTORGANTE:', qualificacaoOutorgante(sub))
+      y -= 5 * MM
+      y = paragrafoRotulado(r, pagina, y, 'OUTORGADO:', QUALIFICACAO_OUTORGADO)
+      y -= 5 * MM
+      y = paragrafoRotulado(r, pagina, y, 'PODERES:', poderesProcuracao(ucs))
+      y -= 8 * MM
+    }
+
+    // Quadro das UCs desta folha.
+    const linhas = Math.max(lista.length, 1)
+    const altura = PAD + 9 + 3 * MM + LINHA_TAB * (linhas + 1) + PAD
+    pagina.drawRectangle({ x: X0, y: y - altura, width: LARGURA, height: altura, color: rgb(0.973, 0.98, 0.988), borderColor: rgb(0.886, 0.91, 0.941), borderWidth: 0.8 })
+    let ty = y - PAD - 9
+    const rotulo = `UNIDADES CONSUMIDORAS VINCULADAS${i > 0 ? ' (CONTINUAÇÃO)' : ''}:`
+    pagina.drawText(seguro(sansB, rotulo), { x: cols[0], y: ty, size: 9, font: sansB, color: rgb(0.278, 0.333, 0.412) })
+    ty -= 3 * MM + LINHA_TAB * 0.7
+    ;['Nº Unidade (UC)', 'Concessionária', 'Localidade'].forEach((h, c) => pagina.drawText(seguro(serifB, h), { x: cols[c], y: ty, size: 10, font: serifB, color: TINTA }))
+    const separador = (yy: number, grosso: boolean) => pagina.drawLine({ start: { x: cols[0], y: yy }, end: { x: X0 + LARGURA - 6 * MM, y: yy }, thickness: grosso ? 1.4 : 0.6, color: rgb(0.886, 0.91, 0.941) })
+    separador(ty - LINHA_TAB * 0.3, true)
+    if (!lista.length) {
+      ty -= LINHA_TAB
+      pagina.drawText(seguro(serif, 'Nenhuma unidade consumidora vigente vinculada.'), { x: cols[0], y: ty, size: 10, font: serif, color: CINZA })
+    }
+    for (const u of lista) {
+      ty -= LINHA_TAB
+      pagina.drawText(seguro(serifB, String(u.numero_uc ?? '')), { x: cols[0], y: ty, size: 10, font: serifB, color: TINTA })
+      pagina.drawText(seguro(serif, u.concessionaria || ''), { x: cols[1], y: ty, size: 10, font: serif, color: TINTA })
+      pagina.drawText(seguro(serif, localidadeUc(u)), { x: cols[2], y: ty, size: 10, font: serif, color: TINTA })
+      separador(ty - LINHA_TAB * 0.3, false)
+    }
+    y -= altura
+
+    if (numero === total) {
+      const aviso = seguro(r.sans, AVISO_AUTENTIQUE)
+      pagina.drawText(aviso, { x: (A4.w - r.sans.widthOfTextAtSize(aviso, 7.5)) / 2, y: y - 8 * MM - 7.5, size: 7.5, font: r.sans, color: CINZA })
+    }
+    rodape(r, pagina, identificador, numero, total)
+  })
+
+  return { base64: encodeBase64(await pdf.save()), paginas: total }
 }

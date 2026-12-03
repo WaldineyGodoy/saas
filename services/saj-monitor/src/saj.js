@@ -36,6 +36,15 @@ export function assinar(appId, params, caixa = 'lower') {
   return caixa === 'upper' ? hex.toUpperCase() : hex;
 }
 
+/** A lista de pontos de uma resposta, venha ela em data, data.rows, data.list, data.data ou rows. */
+export function listaDe(r) {
+  const d = r?.data;
+  for (const c of [d, d?.rows, d?.list, d?.data, d?.dataList, r?.rows]) {
+    if (Array.isArray(c)) return c;
+  }
+  return d && typeof d === 'object' ? [d] : [];
+}
+
 export class ErroSaj extends Error {
   constructor(caminho, code, msg) {
     super(`SAJ ${caminho}: ${code} ${msg ?? ''}`.trim());
@@ -151,5 +160,31 @@ export function criarClienteSaj({ appId, appSecret, base = BASE_PADRAO, fetchImp
     return r.data ?? null;
   }
 
-  return { obterToken, chamar, plantas, dispositivos, estatisticas, alarmes, tempoReal };
+  /**
+   * Histórico do inversor entre dois instantes ("yyyy-MM-dd HH:mm:ss", hora local).
+   * A doc lista dois caminhos, uploadData (com timeUnit; 0 = minuto) e
+   * historyDataCommon (janela de até 24 h), e o nome dos parâmetros de período
+   * não foi confirmado numa resposta real. Tenta as variantes em ordem e devolve
+   * a primeira que a SAJ aceitar, com o nome dela; se todas falharem, lança o
+   * erro de cada uma.
+   */
+  async function historico(deviceSn, inicio, fim) {
+    const variantes = [
+      ['uploadData', '/open/api/device/uploadData', { deviceSn, startTime: inicio, endTime: fim, timeUnit: 0 }],
+      ['uploadData(start/end)', '/open/api/device/uploadData', { deviceSn, start: inicio, end: fim, timeUnit: 0 }],
+      ['historyDataCommon', '/open/api/device/historyDataCommon', { deviceSn, startTime: inicio, endTime: fim }],
+    ];
+    const falhas = [];
+    for (const [nome, caminho, params] of variantes) {
+      try {
+        const r = await chamar('GET', caminho, params);
+        return { via: nome, pontos: listaDe(r) };
+      } catch (err) {
+        falhas.push(`${nome}: ${err.message}`);
+      }
+    }
+    throw new Error(falhas.join(' | '));
+  }
+
+  return { obterToken, chamar, plantas, dispositivos, estatisticas, alarmes, tempoReal, historico };
 }
