@@ -1947,40 +1947,200 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                         })()}
 
                         {/* Os dois valores lado a lado: o que a B2W paga a concessionaria e o
-                            que o assinante paga a B2W. Nunca se misturam (PRODUCT.md). */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1rem', alignItems: 'stretch' }}>
-                        {/* VALOR DA CONTA DE ENERGIA (CONCESSIONÁRIA) */}
-                        <div style={{
-                            padding: '1.25rem',
-                            borderRadius: '16px',
-                            background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
-                            border: '1px solid #e2e8f0',
-                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '1rem'
-                        }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '1rem' }}>
-                                <span style={{ fontSize: '0.9rem', fontWeight: 800, color: branding?.primary_color || '#003366', letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                                    Valor da conta de energia (concessionária)
-                                </span>
-                                <span style={{ fontSize: '1.4rem', fontWeight: 900, color: branding?.primary_color || '#003366', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                            que o assinante paga a B2W. Nunca se misturam (PRODUCT.md).
+
+                            Cada bloco tem as mesmas quatro linhas -- titulo, valor, acoes,
+                            nota -- e herda as linhas da grade de fora (subgrid). Assim o
+                            valor e os botoes ficam na mesma altura nos dois blocos mesmo
+                            quando um titulo quebra em duas linhas e o outro nao. */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', columnGap: '1rem', rowGap: '1rem', alignItems: 'start' }}>
+                        {(() => {
+                            const cartao = {
+                                padding: '1.25rem',
+                                borderRadius: '16px',
+                                background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                                border: '1px solid #e2e8f0',
+                                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
+                                display: 'grid',
+                                gridTemplateRows: 'subgrid',
+                                gridRow: 'span 4',
+                                rowGap: '0.6rem',
+                                alignSelf: 'stretch'
+                            };
+                            const titulo = {
+                                fontSize: '0.8rem', fontWeight: 800, color: '#475569',
+                                letterSpacing: '0.05em', textTransform: 'uppercase', lineHeight: 1.4,
+                                alignSelf: 'end'
+                            };
+                            const valor = (cor) => ({
+                                fontSize: '1.85rem', fontWeight: 800, color: cor, lineHeight: 1.1,
+                                letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums'
+                            });
+                            const linhaAcoes = {
+                                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                                gap: '0.5rem', flexWrap: 'wrap', alignSelf: 'start', marginTop: '0.35rem'
+                            };
+                            const grupo = { display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' };
+                            // Mesmo tamanho para todo botao dos dois blocos.
+                            const botaoBase = {
+                                display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
+                                padding: '0.5rem 0.85rem', borderRadius: '8px',
+                                fontSize: '0.78rem', fontWeight: 700, lineHeight: 1.2,
+                                textDecoration: 'none', whiteSpace: 'nowrap',
+                                transition: 'background 0.2s, border-color 0.2s, color 0.2s'
+                            };
+                            const selo = (bg, cor, borda) => ({
+                                ...botaoBase, background: bg, color: cor, border: `1.5px solid ${borda}`, cursor: 'default'
+                            });
+                            const nota = { margin: 0, fontSize: '0.74rem', lineHeight: 1.5, color: '#64748b' };
+                            const editInput = (cor) => ({
+                                width: '160px', border: '1px solid #cbd5e1', borderRadius: '8px',
+                                padding: '0.4rem 0.6rem', fontSize: '1.2rem', fontWeight: 700, color: cor
+                            });
+
+                            const valorConta = Number(invoice.valor_concessionaria) || 0;
+                            const valorAssinante = Number(invoice.valor_a_pagar) || 0;
+                            const corConta = '#dc2626';
+                            // Zero nao e' valor cobrado: fica neutro, e a nota diz qual zero e'.
+                            const corAssinante = valorAssinante === 0 ? '#94a3b8' : '#047857';
+
+                            // ---- Acoes da conta de energia ----
+                            const acoesConta = (() => {
+                                if (energyStatus === 'pago') {
+                                    return (
+                                        <span style={selo('#dcfce7', '#15803d', '#bbf7d0')}>
+                                            <CheckCircle2 size={14} /> Conta paga
+                                        </span>
+                                    );
+                                }
+                                // Pix ja' enviado: a trava da Edge Function nao deixa pagar de
+                                // novo, entao a tela mostra o estado em vez dos botoes.
+                                if (invoice.pix_concessionaria_transacao_id) {
+                                    const st = invoice.pix_concessionaria_status;
+                                    const rotulo = st === 'DONE' ? 'Pix pago'
+                                        : st === 'AWAITING_CRITICAL_ACTION_AUTHORIZATION' ? 'Pix aguardando autorização no app da Asaas'
+                                        : st === 'SCHEDULED' ? 'Pix agendado'
+                                        : 'Pix em processamento na Asaas';
+                                    return (
+                                        <span style={selo('#fffbeb', '#92400e', '#fde68a')}>
+                                            <Clock size={14} /> {rotulo}
+                                        </span>
+                                    );
+                                }
+                                // Pagar a conta da concessionaria move dinheiro e grava em
+                                // `invoices`: nao e' acao de fornecedor nem de assinante.
+                                if (!podeEscrever) return null;
+
+                                const podeBoleto = !!invoice.linha_digitavel;
+                                // Pix pelo QR "PAGUE COM PIX" da conta: liquida a qualquer
+                                // hora. Boleto de conta vencida so' passa em dia util ate 22h.
+                                const podePix = !!invoice.concessionaria_pdf_url
+                                    && !['parcelada', 'contestada', 'inconsistente_pago', 'contestada_pago'].includes(energyStatus);
+                                if (!podeBoleto && !podePix) return null;
+
+                                const travado = loading || paymentStatus === 'success';
+                                return (
+                                    <div style={grupo}>
+                                        {podePix && (
+                                            <button
+                                                type="button"
+                                                onClick={handlePayPix}
+                                                disabled={travado}
+                                                title="Paga pelo QR Code impresso na conta. Funciona a qualquer dia e hora."
+                                                style={{
+                                                    ...botaoBase,
+                                                    border: '1.5px solid #10b981',
+                                                    background: pagandoPor === 'pix' ? '#ecfdf5' : 'white',
+                                                    color: '#047857',
+                                                    cursor: travado ? 'not-allowed' : 'pointer',
+                                                    opacity: travado && pagandoPor !== 'pix' ? 0.5 : 1
+                                                }}
+                                                onMouseEnter={e => { if (!travado) e.currentTarget.style.background = '#ecfdf5'; }}
+                                                onMouseLeave={e => { if (!travado) e.currentTarget.style.background = 'white'; }}
+                                            >
+                                                {pagandoPor === 'pix'
+                                                    ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Lendo QR...</>
+                                                    : <><QrCode size={14} /> Pagar com Pix</>}
+                                            </button>
+                                        )}
+                                        {podeBoleto && (
+                                            <button
+                                                type="button"
+                                                onClick={handlePay}
+                                                disabled={travado}
+                                                title="Paga pela linha digitável. Conta vencida só em dia útil, até as 22h."
+                                                style={{
+                                                    ...botaoBase,
+                                                    border: '1.5px solid transparent',
+                                                    background: paymentStatus === 'success' ? '#22c55e' : '#10b981',
+                                                    color: 'white',
+                                                    cursor: travado ? 'not-allowed' : 'pointer',
+                                                    boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)',
+                                                    opacity: travado && pagandoPor !== 'boleto' && paymentStatus !== 'success' ? 0.5 : 1
+                                                }}
+                                                onMouseEnter={e => { if (!travado) e.currentTarget.style.background = '#059669'; }}
+                                                onMouseLeave={e => { if (!travado) e.currentTarget.style.background = '#10b981'; }}
+                                            >
+                                                {pagandoPor === 'boleto'
+                                                    ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Processando...</>
+                                                    : <><CreditCard size={14} /> Pagar Conta</>}
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })();
+
+                            // ---- Acoes da fatura do assinante ----
+                            const boletoEmitido = invoice.asaas_boleto_url
+                                && !['sem_faturamento', 'ag_emissao_boleto', 'aguardando'].includes(invoice.status);
+                            const semBoleto = ['sem_faturamento', 'cancelado', 'ag_emissao_boleto', 'aguardando'].includes(invoice.status);
+                            const consolidada = semBoleto && subscriberBillingMode === 'consolidada';
+
+                            const acaoAssinante = (() => {
+                                if (invoice.status === 'pago') {
+                                    return (
+                                        <span style={selo('#dcfce7', '#15803d', '#bbf7d0')}>
+                                            <CheckCircle2 size={14} /> Fatura paga
+                                        </span>
+                                    );
+                                }
+                                // Emitir boleto cria cobranca no Asaas e grava na fatura:
+                                // so' papel interno. Consolidada emite pelo assinante.
+                                if (!semBoleto || consolidada || !podeEscrever) return null;
+                                return (
+                                    <button
+                                        type="button"
+                                        onClick={handleGenerateBilling}
+                                        disabled={loading}
+                                        style={{
+                                            ...botaoBase,
+                                            border: '1.5px solid transparent',
+                                            background: '#0284c7',
+                                            color: 'white',
+                                            cursor: loading ? 'not-allowed' : 'pointer',
+                                            boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)'
+                                        }}
+                                        onMouseEnter={e => { if (!loading) e.currentTarget.style.background = '#0369a1'; }}
+                                        onMouseLeave={e => { if (!loading) e.currentTarget.style.background = '#0284c7'; }}
+                                    >
+                                        {loading && pagandoPor === null ? 'Gerando...' : <><FileText size={14} /> Gerar Fatura</>}
+                                    </button>
+                                );
+                            })();
+
+                            return (
+                                <>
+                                {/* VALOR DA CONTA DE ENERGIA (CONCESSIONÁRIA) */}
+                                <div style={cartao}>
+                                    <span style={titulo}>Valor da conta de energia (concessionária)</span>
+
                                     {isEditing ? (
                                         <input
                                             type="number"
                                             step="0.01"
                                             value={editData.valor_concessionaria}
                                             onChange={e => handleEditChange('valor_concessionaria', e.target.value)}
-                                            style={{
-                                                width: '120px',
-                                                border: '1px solid #cbd5e1',
-                                                borderRadius: '6px',
-                                                textAlign: 'right',
-                                                padding: '0.4rem',
-                                                fontSize: '1.1rem',
-                                                fontWeight: 'bold',
-                                                color: branding?.primary_color || '#003366'
-                                            }}
+                                            style={editInput(corConta)}
                                         />
                                     ) : (
                                         // O valor da conta e um FATO: esta impresso no PDF da
@@ -1988,347 +2148,125 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                         // recalcula. (Um "conserto de exibicao" antigo trocava a
                                         // conta pela soma das parcelas e escondia erro de extracao:
                                         // UC 7030765324, 08/2026, R$ 6.021,32 no lugar de R$ 1.954,82.)
-                                        formatCurrency(Number(invoice.valor_concessionaria) || 0)
+                                        <span style={valor(corConta)}>{formatCurrency(valorConta)}</span>
                                     )}
-                                </span>
-                            </div>
 
-                            {!isEditing && (
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-                                    <button
-                                        type="button"
-                                        onClick={handleViewPdf}
-                                        style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '0.35rem',
-                                            padding: '0.45rem 0.8rem',
-                                            borderRadius: '8px',
-                                            border: '1.5px solid #cbd5e1',
-                                            background: 'white',
-                                            color: '#475569',
-                                            fontSize: '0.78rem',
-                                            fontWeight: 700,
-                                            cursor: 'pointer',
-                                            transition: 'border-color 0.2s, color 0.2s'
-                                        }}
-                                        onMouseEnter={e => { e.currentTarget.style.borderColor = branding?.primary_color || '#003366'; e.currentTarget.style.color = branding?.primary_color || '#003366'; }}
-                                        onMouseLeave={e => { e.currentTarget.style.borderColor = '#cbd5e1'; e.currentTarget.style.color = '#475569'; }}
-                                    >
-                                        <ExternalLink size={14} /> Visualizar Conta
-                                    </button>
+                                    {!isEditing ? (
+                                        <div style={linhaAcoes}>
+                                            <button
+                                                type="button"
+                                                onClick={handleViewPdf}
+                                                style={{ ...botaoBase, border: '1.5px solid #cbd5e1', background: 'white', color: '#475569', cursor: 'pointer' }}
+                                                onMouseEnter={e => { e.currentTarget.style.borderColor = branding?.primary_color || '#003366'; e.currentTarget.style.color = branding?.primary_color || '#003366'; }}
+                                                onMouseLeave={e => { e.currentTarget.style.borderColor = '#cbd5e1'; e.currentTarget.style.color = '#475569'; }}
+                                            >
+                                                <ExternalLink size={14} /> Visualizar Conta
+                                            </button>
+                                            {acoesConta}
+                                        </div>
+                                    ) : <div />}
 
-                                    {(() => {
-                                        if (energyStatus === 'pago') {
-                                            return (
-                                                <span style={{
-                                                    display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
-                                                    padding: '0.4rem 0.7rem', borderRadius: '8px',
-                                                    background: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0',
-                                                    fontSize: '0.78rem', fontWeight: 700
-                                                }}>
-                                                    <CheckCircle2 size={14} /> Conta paga
-                                                </span>
-                                            );
-                                        }
+                                    {!isEditing && podeEscrever && energyStatus !== 'pago' && !invoice.pix_concessionaria_transacao_id
+                                        && invoice.concessionaria_pdf_url && invoice.linha_digitavel ? (
+                                        <p style={nota}>
+                                            Pix paga a qualquer dia e hora. O boleto de conta vencida só passa em dia útil, até as 22h.
+                                        </p>
+                                    ) : <div />}
+                                </div>
 
-                                        // Pix ja enviado: a trava da Edge Function nao deixa pagar de
-                                        // novo, entao a tela mostra o estado em vez dos botoes.
-                                        if (invoice.pix_concessionaria_transacao_id) {
-                                            const st = invoice.pix_concessionaria_status;
-                                            const rotulo = st === 'DONE' ? 'Pix pago'
-                                                : st === 'AWAITING_CRITICAL_ACTION_AUTHORIZATION' ? 'Pix aguardando autorização no app da Asaas'
-                                                : st === 'SCHEDULED' ? 'Pix agendado'
-                                                : 'Pix em processamento na Asaas';
-                                            return (
-                                                <span style={{
-                                                    display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
-                                                    padding: '0.4rem 0.7rem', borderRadius: '8px',
-                                                    background: '#fffbeb', color: '#92400e', border: '1px solid #fde68a',
-                                                    fontSize: '0.78rem', fontWeight: 700
-                                                }}>
-                                                    <Clock size={14} /> {rotulo}
-                                                </span>
-                                            );
-                                        }
+                                {/* VALOR DO ASSINANTE (BOLETO) */}
+                                <div style={cartao}>
+                                    <span style={titulo}>Valor do assinante (boleto)</span>
 
-                                        // Pagar a conta da concessionaria move dinheiro e grava em
-                                        // `invoices`: nao e acao de fornecedor nem de assinante.
-                                        if (!podeEscrever) return null;
+                                    {isEditing ? (
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            value={editData.valor_a_pagar}
+                                            onChange={e => handleEditChange('valor_a_pagar', e.target.value)}
+                                            style={editInput('#047857')}
+                                        />
+                                    ) : (
+                                        // O que o assinante paga e o que esta GRAVADO em
+                                        // valor_a_pagar -- o numero que a fn_calcular_fatura apurou
+                                        // e que vai para o boleto. A tela nao recalcula. (Nas UCs
+                                        // sombra de troca de titularidade valor_a_pagar e' 0 de
+                                        // proposito; recalcular aqui ja' mostrou R$ 509,06 onde a
+                                        // lista mostrava R$ 0,00.)
+                                        <span style={valor(corAssinante)}>{formatCurrency(valorAssinante)}</span>
+                                    )}
 
-                                        const podeBoleto = !!invoice.linha_digitavel;
-                                        // Pix pelo QR "PAGUE COM PIX" da conta: liquida a qualquer
-                                        // hora. Boleto de conta vencida so passa em dia util ate 22h.
-                                        const podePix = !!invoice.concessionaria_pdf_url
-                                            && !['parcelada', 'contestada', 'inconsistente_pago', 'contestada_pago'].includes(energyStatus);
-                                        if (!podeBoleto && !podePix) return null;
-
-                                        const travado = loading || paymentStatus === 'success';
-                                        const botao = {
-                                            display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
-                                            padding: '0.5rem 0.95rem', borderRadius: '8px',
-                                            fontSize: '0.8rem', fontWeight: 700,
-                                            cursor: travado ? 'not-allowed' : 'pointer',
-                                            transition: 'background 0.2s, border-color 0.2s'
-                                        };
-
-                                        return (
-                                            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                                {podePix && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handlePayPix}
-                                                        disabled={travado}
-                                                        title="Paga pelo QR Code impresso na conta. Funciona a qualquer dia e hora."
-                                                        style={{
-                                                            ...botao,
-                                                            border: '1.5px solid #10b981',
-                                                            background: pagandoPor === 'pix' ? '#ecfdf5' : 'white',
-                                                            color: '#047857',
-                                                            opacity: travado && pagandoPor !== 'pix' ? 0.5 : 1
-                                                        }}
-                                                        onMouseEnter={e => { if (!travado) e.currentTarget.style.background = '#ecfdf5'; }}
-                                                        onMouseLeave={e => { if (!travado) e.currentTarget.style.background = 'white'; }}
+                                    {!isEditing ? (
+                                        <div style={linhaAcoes}>
+                                            <div style={grupo}>
+                                                {boletoEmitido && invoice.status !== 'pago' && (
+                                                    <a
+                                                        href={invoice.asaas_boleto_url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        style={{ ...botaoBase, border: '1.5px solid #bbf7d0', background: '#dcfce7', color: '#15803d' }}
+                                                        onMouseEnter={e => { e.currentTarget.style.background = '#bbf7d0'; }}
+                                                        onMouseLeave={e => { e.currentTarget.style.background = '#dcfce7'; }}
                                                     >
-                                                        {pagandoPor === 'pix'
-                                                            ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Lendo QR...</>
-                                                            : <><QrCode size={14} /> Pagar com Pix</>}
-                                                    </button>
+                                                        <ExternalLink size={14} /> Abrir Boleto
+                                                    </a>
                                                 )}
-                                                {podeBoleto && (
+                                                {boletoEmitido && (
                                                     <button
                                                         type="button"
-                                                        onClick={handlePay}
-                                                        disabled={travado}
-                                                        title="Paga pela linha digitável. Conta vencida só em dia útil, até as 22h."
-                                                        style={{
-                                                            ...botao,
-                                                            border: '1.5px solid transparent',
-                                                            background: paymentStatus === 'success' ? '#22c55e' : '#10b981',
-                                                            color: 'white',
-                                                            boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)',
-                                                            opacity: travado && pagandoPor !== 'boleto' && paymentStatus !== 'success' ? 0.5 : 1
+                                                        onClick={async () => {
+                                                            const blob = await handleDownloadCombined(invoice, invoice.asaas_boleto_url);
+                                                            if (blob) {
+                                                                const url = URL.createObjectURL(blob);
+                                                                const a = document.createElement('a');
+                                                                a.href = url;
+                                                                const monthYear = invoice.mes_referencia ? invoice.mes_referencia.substring(0, 7).split('-').reverse().join('_') : '';
+                                                                const cleanName = (consumerUnit?.titular_conta || 'Fatura').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '_').replace(/[^\w]/g, '');
+                                                                a.download = `Fatura_${cleanName}_${consumerUnit?.numero_uc || ''}_${monthYear}.pdf`;
+                                                                document.body.appendChild(a);
+                                                                a.click();
+                                                                document.body.removeChild(a);
+                                                                URL.revokeObjectURL(url);
+                                                            }
                                                         }}
-                                                        onMouseEnter={e => { if (!travado) e.currentTarget.style.background = '#059669'; }}
-                                                        onMouseLeave={e => { if (!travado) e.currentTarget.style.background = '#10b981'; }}
+                                                        disabled={isGeneratingPdf}
+                                                        style={{
+                                                            ...botaoBase,
+                                                            border: '1.5px solid #bae6fd', background: '#e0f2fe', color: '#0369a1',
+                                                            cursor: isGeneratingPdf ? 'not-allowed' : 'pointer'
+                                                        }}
+                                                        onMouseEnter={e => { if (!isGeneratingPdf) e.currentTarget.style.background = '#bae6fd'; }}
+                                                        onMouseLeave={e => { if (!isGeneratingPdf) e.currentTarget.style.background = '#e0f2fe'; }}
                                                     >
-                                                        {pagandoPor === 'boleto'
-                                                            ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Processando...</>
-                                                            : <><CreditCard size={14} /> Pagar Conta</>}
+                                                        <FileText size={14} /> {isGeneratingPdf ? 'Gerando...' : 'Visualizar Fatura (PDF)'}
                                                     </button>
                                                 )}
                                             </div>
-                                        );
-                                    })()}
+                                            {acaoAssinante}
+                                        </div>
+                                    ) : <div />}
+
+                                    {!isEditing && (valorAssinante === 0 || consolidada) ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                                            {/* Zero sem explicacao parece defeito. Diz qual dos dois zeros e'. */}
+                                            {valorAssinante === 0 && (
+                                                <p style={{ ...nota, fontWeight: 600, color: consumerUnit?.nao_faturavel ? '#7c3aed' : '#64748b' }}>
+                                                    {consumerUnit?.nao_faturavel
+                                                        ? 'UC não faturável — conta não é cobrada do assinante.'
+                                                        : 'Fatura ainda não calculada.'}
+                                                </p>
+                                            )}
+                                            {consolidada && (
+                                                <p style={{ ...nota, color: '#c2410c' }}>
+                                                    Assinante de fatura consolidada: gere o boleto pelo menu do Assinante.
+                                                </p>
+                                            )}
+                                        </div>
+                                    ) : <div />}
                                 </div>
-                            )}
-
-                            {!isEditing && podeEscrever && energyStatus !== 'pago' && !invoice.pix_concessionaria_transacao_id
-                                && invoice.concessionaria_pdf_url && invoice.linha_digitavel && (
-                                <p style={{ margin: 0, fontSize: '0.74rem', lineHeight: 1.5, color: '#64748b', textAlign: 'right' }}>
-                                    Pix paga a qualquer dia e hora. O boleto de conta vencida só passa em dia útil, até as 22h.
-                                </p>
-                            )}
-                        </div>
-
-                        {/* VALOR DO ASSINANTE (BOLETO) */}
-                        <div style={{ 
-                            padding: '1.25rem', 
-                            borderRadius: '16px', 
-                            background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
-                            border: '1px solid #e2e8f0',
-                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-                            display: 'flex', 
-                            flexDirection: 'column', 
-                            gap: '0.75rem'
-                        }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                                {/* Left Side: Label and descriptor/Open Boleto button */}
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                    <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#475569', letterSpacing: '0.05em' }}>
-                                        VALOR DO ASSINANTE (BOLETO)
-                                    </span>
-                                    
-                                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                        {!isEditing && invoice.asaas_boleto_url && !['sem_faturamento', 'ag_emissao_boleto', 'aguardando'].includes(invoice.status) && invoice.status !== 'pago' && (
-                                            <a 
-                                                href={invoice.asaas_boleto_url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                style={{
-                                                    alignSelf: 'flex-start',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: '0.35rem',
-                                                    padding: '0.35rem 0.7rem',
-                                                    borderRadius: '6px',
-                                                    border: '1.5px solid #bbf7d0',
-                                                    background: '#dcfce7',
-                                                    color: '#15803d',
-                                                    fontSize: '0.75rem',
-                                                    fontWeight: 700,
-                                                    textDecoration: 'none',
-                                                    transition: 'all 0.2s',
-                                                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                                                }}
-                                                onMouseEnter={e => { e.currentTarget.style.background = '#bbf7d0'; }}
-                                                onMouseLeave={e => { e.currentTarget.style.background = '#dcfce7'; }}
-                                            >
-                                                <ExternalLink size={13} /> Abrir Boleto
-                                            </a>
-                                        )}
-
-                                        {!isEditing && invoice.asaas_boleto_url && !['sem_faturamento', 'ag_emissao_boleto', 'aguardando'].includes(invoice.status) && (
-                                            <button 
-                                                type="button"
-                                                onClick={async () => {
-                                                    const blob = await handleDownloadCombined(invoice, invoice.asaas_boleto_url);
-                                                    if (blob) {
-                                                        const url = URL.createObjectURL(blob);
-                                                        const a = document.createElement('a');
-                                                        a.href = url;
-                                                        const monthYear = invoice.mes_referencia ? invoice.mes_referencia.substring(0, 7).split('-').reverse().join('_') : '';
-                                                        const cleanName = (consumerUnit?.titular_conta || 'Fatura').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_').replace(/[^\w]/g, '');
-                                                        a.download = `Fatura_${cleanName}_${consumerUnit?.numero_uc || ''}_${monthYear}.pdf`;
-                                                        document.body.appendChild(a);
-                                                        a.click();
-                                                        document.body.removeChild(a);
-                                                        URL.revokeObjectURL(url);
-                                                    }
-                                                }}
-                                                disabled={isGeneratingPdf}
-                                                style={{
-                                                    alignSelf: 'flex-start',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    gap: '0.35rem',
-                                                    padding: '0.35rem 0.7rem',
-                                                    borderRadius: '6px',
-                                                    border: '1.5px solid #bae6fd',
-                                                    background: '#e0f2fe',
-                                                    color: '#0369a1',
-                                                    fontSize: '0.75rem',
-                                                    fontWeight: 700,
-                                                    cursor: isGeneratingPdf ? 'not-allowed' : 'pointer',
-                                                    transition: 'all 0.2s',
-                                                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                                                }}
-                                                onMouseEnter={e => { if(!isGeneratingPdf) e.currentTarget.style.background = '#bae6fd'; }}
-                                                onMouseLeave={e => { if(!isGeneratingPdf) e.currentTarget.style.background = '#e0f2fe'; }}
-                                            >
-                                                <FileText size={13} /> {isGeneratingPdf ? 'Gerando...' : 'Visualizar Fatura (PDF)'}
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Right Side: Value and Gerar Faturamento button */}
-                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' }}>
-                                    {isEditing ? (
-                                        <input 
-                                            type="number" 
-                                            step="0.01" 
-                                            value={editData.valor_a_pagar} 
-                                            onChange={e => handleEditChange('valor_a_pagar', e.target.value)} 
-                                            style={{ 
-                                                width: '120px', 
-                                                border: '2px solid var(--color-blue)', 
-                                                borderRadius: '8px', 
-                                                textAlign: 'right', 
-                                                padding: '0.4rem',
-                                                fontSize: '1.1rem',
-                                                fontWeight: 'bold'
-                                            }} 
-                                        />
-                                    ) : (
-                                        <span style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--color-blue)' }}>
-                                            {/*
-                                                O que o assinante paga e o que esta GRAVADO em
-                                                valor_a_pagar -- e o numero que a fn_calcular_fatura
-                                                apurou e que vai para o boleto. A tela nao recalcula.
-
-                                                Antes, quando valor_a_pagar era 0 ou coincidia com o
-                                                valor da conta, esta secao ignorava o gravado e exibia
-                                                uma conta propria. Nas UCs sombra de troca de
-                                                titularidade -- valor_a_pagar 0 de proposito, porque a
-                                                conta final e do novo titular -- a lista mostrava
-                                                R$ 0,00 e o modal R$ 509,06 para a mesma fatura.
-                                            */}
-                                            {formatCurrency(isEditing ? editData.valor_a_pagar : (Number(invoice.valor_a_pagar) || 0))}
-                                        </span>
-                                    )}
-
-                                    {/* Zero sem explicacao parece defeito. Diz qual dos dois zeros e. */}
-                                    {!isEditing && Number(invoice.valor_a_pagar) === 0 && (
-                                        <span style={{
-                                            fontSize: '0.72rem', fontWeight: 700, textAlign: 'right',
-                                            color: consumerUnit?.nao_faturavel ? '#7c3aed' : '#94a3b8'
-                                        }}>
-                                            {consumerUnit?.nao_faturavel
-                                                ? 'UC não faturável — conta não é cobrada do assinante'
-                                                : 'Fatura ainda não calculada'}
-                                        </span>
-                                    )}
-
-                                    {!isEditing && (
-                                        (() => {
-                                            if (invoice.status === 'sem_faturamento' || invoice.status === 'cancelado' || invoice.status === 'ag_emissao_boleto' || invoice.status === 'aguardando') {
-                                                if (subscriberBillingMode === 'consolidada') {
-                                                    return (
-                                                        <div style={{ fontSize: '0.75rem', color: '#ea580c', fontWeight: 600, background: '#ffedd5', padding: '0.35rem 0.75rem', borderRadius: '6px', textAlign: 'right' }}>
-                                                            Assinante de Fatura Consolidada.<br/>
-                                                            <span style={{ fontSize: '0.65rem', fontWeight: 400 }}>Gere o boleto pelo menu do Assinante.</span>
-                                                        </div>
-                                                    );
-                                                }
-                                                // Emitir boleto cria cobranca no Asaas e
-                                                // grava na fatura: so' papel interno.
-                                                if (!podeEscrever) return null;
-                                                return (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleGenerateBilling}
-                                                        disabled={loading}
-                                                        style={{
-                                                            display: 'inline-flex',
-                                                            alignItems: 'center',
-                                                            gap: '0.35rem',
-                                                            padding: '0.35rem 0.75rem',
-                                                            borderRadius: '6px',
-                                                            border: 'none',
-                                                            background: '#0284c7',
-                                                            color: 'white',
-                                                            fontSize: '0.75rem',
-                                                            fontWeight: 700,
-                                                            cursor: loading ? 'not-allowed' : 'pointer',
-                                                            transition: 'all 0.2s',
-                                                            boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)'
-                                                        }}
-                                                        onMouseEnter={e => { if(!loading) e.currentTarget.style.background = '#0369a1'; }}
-                                                        onMouseLeave={e => { if(!loading) e.currentTarget.style.background = '#0284c7'; }}
-                                                    >
-                                                        {loading ? 'Gerando...' : <><FileText size={13} /> Gerar Fatura</>}
-                                                    </button>
-                                                );
-                                            }
-                                            if (invoice.status === 'pago') {
-                                                return (
-                                                    <span style={{ 
-                                                        display: 'inline-flex', alignItems: 'center', gap: '0.25rem',
-                                                        padding: '0.3rem 0.6rem', borderRadius: '6px',
-                                                        background: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0',
-                                                        fontSize: '0.72rem', fontWeight: 700
-                                                    }}>
-                                                        <CheckCircle2 size={13} /> Fatura Paga
-                                                    </span>
-                                                );
-                                            }
-                                            return null;
-                                        })()
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                                </>
+                            );
+                        })()}
                         </div>
 
                         <hr style={{ margin: '1.5rem 0', border: 'none', borderTop: '2px solid #f1f5f9' }} />
