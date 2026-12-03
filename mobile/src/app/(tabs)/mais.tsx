@@ -1,5 +1,4 @@
 import { router } from 'expo-router';
-import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Linking, Switch, Text, View } from 'react-native';
@@ -10,7 +9,7 @@ import { biometriaAtiva, nomeBiometria } from '../../lib/biometria';
 import { avisar, confirmar } from '../../lib/dialogo';
 import { iniciais } from '../../lib/format';
 import { PRIVACIDADE_URL } from '../../lib/links';
-import { NOVIDADES_DA_VERSAO } from '../../lib/versao';
+import { NOVIDADES_DA_VERSAO, VERSAO_APP } from '../../lib/versao';
 import { colors, type } from '../../theme/tokens';
 
 const PAPEL: Record<string, string> = {
@@ -110,7 +109,7 @@ export default function Mais() {
       <ListItem icon="verified-user" iconColor={colors.statusVerified} title="Política de privacidade" subtitle="Seus dados e privacidade" onPress={() => WebBrowser.openBrowserAsync(PRIVACIDADE_URL)} />
       <Button label="Sair da conta" icon="logout" variant="secondary" onPress={sair} style={{ marginTop: 8 }} />
       <Button label="Excluir conta" icon="delete-outline" variant="danger" onPress={confirmarExclusao} loading={excluindo} />
-      <Text style={[type.labelSm, { color: colors.inkMuted, textAlign: 'center', marginTop: 4 }]}>Versão {Constants.expoConfig?.version ?? '—'}</Text>
+      <Text style={[type.labelSm, { color: colors.inkMuted, textAlign: 'center', marginTop: 4 }]}>Versão {VERSAO_APP}</Text>
       <Text style={[type.bodySm, { color: colors.inkMuted, textAlign: 'center' }]}>{NOVIDADES_DA_VERSAO}</Text>
     </Screen>
   );

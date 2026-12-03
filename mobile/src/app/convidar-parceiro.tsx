@@ -1,7 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, Share, Text, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { Campo } from '../components/Campo';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { Badge, Button, Card, Chip, Empty, Hero, Icon, Loading, Screen, SearchInput, SectionLabel } from '../components/ui';
 import { cancelarConviteParceiro, convidarParceiro, useMeuOriginador, useMeusConvitesParceiro, type ConviteParceiro } from '../lib/api';
 import { celularBR } from '../lib/indicacao';
@@ -78,7 +82,7 @@ export default function ConvidarParceiro() {
               Convite de <Text style={{ fontWeight: '700' }}>{feito.nome}</Text> registrado. Agora mande o link para ele.
             </Text>
           </View>
-          <Button label="Enviar convite no WhatsApp" icon="chat" onPress={() => Linking.openURL(whatsappPara(feito.telefone, mensagem))} disabled={!link} />
+          <AcoesConvite link={link} mensagem={mensagem} telefone={feito.telefone} />
           <Button label="Convidar outra pessoa" variant="ghost" onPress={() => setFeito(null)} />
         </Card>
       ) : (
@@ -113,12 +117,46 @@ export default function ConvidarParceiro() {
           <Text style={[type.bodySm, { color: colors.inkSecondary }]}>{c.email} · {fone(c.telefone)}</Text>
           {c.status === 'pendente' ? (
             <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <Button label="WhatsApp" icon="chat" variant="secondary" style={{ flex: 1 }} onPress={() => Linking.openURL(whatsappPara(c.telefone, mensagem))} disabled={!link} />
+              <Button label="WhatsApp" iconeCustom={(cor) => <WhatsAppIcon color={cor} />} variant="secondary" style={{ flex: 1 }} onPress={() => Linking.openURL(whatsappPara(c.telefone, mensagem))} disabled={!link} />
               <Button label="Cancelar" variant="ghost" style={{ flex: 1 }} onPress={() => cancelar(c)} />
             </View>
           ) : null}
         </Card>
       ))}
     </Screen>
+  );
+}
+
+/**
+ * Depois de registrar o convite (dono, 02/12/2026): Copiar, WhatsApp (direto
+ * para o número do convidado), Compartilhar e QR Code do link do Líder.
+ */
+function AcoesConvite({ link, mensagem, telefone }: { link: string; mensagem: string; telefone: string }) {
+  const [copiado, setCopiado] = useState(false);
+  const [qr, setQr] = useState(false);
+  const copiar = async () => {
+    await Clipboard.setStringAsync(link);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 2500);
+  };
+  const sem = !link;
+  return (
+    <View style={{ gap: space.sm }}>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Button label={copiado ? 'Copiado!' : 'Copiar'} icon="content-copy" variant="secondary" style={{ flex: 1 }} onPress={copiar} disabled={sem} />
+        <Button label="WhatsApp" iconeCustom={(cor) => <WhatsAppIcon color={cor} />} style={{ flex: 1 }}
+          onPress={() => Linking.openURL(whatsappPara(telefone, mensagem))} disabled={sem} />
+      </View>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Button label="Compartilhar" icon="share" variant="secondary" style={{ flex: 1 }} onPress={() => Share.share({ message: mensagem })} disabled={sem} />
+        <Button label={qr ? 'Ocultar QR' : 'QR Code'} icon="qr-code-2" variant="secondary" style={{ flex: 1 }} onPress={() => setQr((v) => !v)} disabled={sem} />
+      </View>
+      {qr && link ? (
+        <View style={{ alignItems: 'center', padding: 16, backgroundColor: '#fff', borderRadius: 12 }}>
+          <QRCode value={link} size={200} />
+        </View>
+      ) : null}
+    </View>
   );
 }
