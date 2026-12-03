@@ -1,8 +1,10 @@
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
-import { Plus, Edit, Trash, Search, Copy } from 'lucide-react';
+import { Plus, Edit, Search, Copy, Columns3, List } from 'lucide-react';
 import OriginatorModal from '../../components/OriginatorModal';
+import OriginadoresKanban from '../../components/OriginadoresKanban';
+import { casaBuscaFunil, casaLiderFunil, casaPeriodoFunil, montarCardsFunil } from '../../lib/funilOriginador';
 import { buildReferralUrl } from '../../lib/originador';
 import { listarPlanosOriginador, planoOriginadorAusente, planoPadraoDe, resumoPlanoOriginador } from '../../lib/planoOriginador';
 
@@ -12,6 +14,15 @@ export default function OriginatorList() {
     const [searchTerm, setSearchTerm] = useState('');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [selectedOriginator, setSelectedOriginator] = useState(null);
+    // Convite do Lider sendo cadastrado pela equipe (pre-preenche o modal).
+    const [conviteInicial, setConviteInicial] = useState(null);
+    // Kanban e o padrao (dono, 02/12/2026); a escolha fica no navegador.
+    const [viewMode, setViewMode] = useState(() => {
+        try { return localStorage.getItem('originadores.view') === 'list' ? 'list' : 'kanban'; } catch { return 'kanban'; }
+    });
+    const [convites, setConvites] = useState([]);
+    const [filtroLider, setFiltroLider] = useState('');
+    const [filtroDias, setFiltroDias] = useState(0);
     // null = Planos do Originador ainda não existem no banco (migração não aplicada).
     const [planos, setPlanos] = useState([]);
 
@@ -45,7 +56,24 @@ export default function OriginatorList() {
         );
     };
 
+    const mudarView = (v) => {
+        setViewMode(v);
+        try { localStorage.setItem('originadores.view', v); } catch { /* navegador sem storage */ }
+    };
+
+    // Convites dos Lideres (feitos no app). O RLS libera a leitura so para a
+    // equipe interna; sem a tabela ou sem permissao, o Kanban segue sem eles.
+    const fetchConvites = async () => {
+        const { data, error } = await supabase
+            .from('convites_parceiro')
+            .select('id, lider_id, nome, email, telefone, status, parceiro_id, created_at, aceito_em')
+            .order('created_at', { ascending: false });
+        if (error) { console.error('Erro ao carregar convites de parceiro:', error); setConvites([]); }
+        else setConvites(data || []);
+    };
+
     const fetchOriginators = async () => {
+        fetchConvites();
         setLoading(true);
         const { data, error } = await supabase
             .from('originators_v2')
@@ -79,7 +107,19 @@ export default function OriginatorList() {
 
     const handleNew = () => {
         setSelectedOriginator(null);
+        setConviteInicial(null);
         setIsModalOpen(true);
+    };
+
+    const cadastrarConvite = (c) => {
+        setSelectedOriginator(null);
+        setConviteInicial({ name: c.nome, email: c.email, phone: c.telefone, lider_id: c.lider_id });
+        setIsModalOpen(true);
+    };
+
+    const abrirOriginador = (o) => {
+        setConviteInicial(null);
+        handleEdit(o);
     };
 
     const handleSave = (saved) => {
@@ -103,11 +143,28 @@ export default function OriginatorList() {
         o.email?.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
+    const lideres = useMemo(() => originators
+        .filter(o => (o.cargo || '').toLowerCase() === 'lider' || originators.some(x => x.lider_id === o.id) || convites.some(c => c.lider_id === o.id))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '')), [originators, convites]);
+
+    const cardsFunil = useMemo(() => montarCardsFunil(originators, convites)
+        .filter(c => casaBuscaFunil(c, searchTerm) && casaLiderFunil(c, filtroLider) && casaPeriodoFunil(c, filtroDias)),
+    [originators, convites, searchTerm, filtroLider, filtroDias]);
+
     return (
         <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                 <h2>Gestão de Originadores</h2>
-                <div style={{ display: 'flex', gap: '1rem' }}>
+                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                    <div role="group" aria-label="Modo de visualização" style={{ display: 'flex', background: '#f1f5f9', borderRadius: '10px', padding: '3px' }}>
+                        {[['kanban', 'Kanban', <Columns3 key="k" size={14} aria-hidden />], ['list', 'Lista', <List key="l" size={14} aria-hidden />]].map(([v, rotulo, icone]) => (
+                            <button key={v} type="button" onClick={() => mudarView(v)} aria-pressed={viewMode === v}
+                                style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.4rem 0.8rem', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '0.82rem',
+                                    background: viewMode === v ? '#ffffff' : 'transparent', color: viewMode === v ? '#2563eb' : '#64748b', boxShadow: viewMode === v ? '0 1px 3px rgba(0,0,0,0.1)' : 'none' }}>
+                                {icone} {rotulo}
+                            </button>
+                        ))}
+                    </div>
                     <button
                         onClick={handleNew}
                         className="btn btn-accent"
@@ -120,7 +177,7 @@ export default function OriginatorList() {
             <div style={{ marginBottom: '1rem', position: 'relative' }}>
                 <input
                     type="text"
-                    placeholder="Buscar originador..."
+                    placeholder={viewMode === 'kanban' ? 'Buscar por nome, e-mail ou telefone...' : 'Buscar originador...'}
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                     className="input"
@@ -129,7 +186,25 @@ export default function OriginatorList() {
                 <Search size={18} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-light)' }} />
             </div>
 
-            {loading ? <p>Carregando...</p> : (
+            {viewMode === 'kanban' && (
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+                    <select className="input" value={filtroLider} onChange={e => setFiltroLider(e.target.value)} style={{ maxWidth: '260px' }} aria-label="Filtrar por Líder">
+                        <option value="">Todos os Líderes</option>
+                        <option value="sem">Sem Líder</option>
+                        {lideres.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    </select>
+                    <select className="input" value={filtroDias} onChange={e => setFiltroDias(Number(e.target.value))} style={{ maxWidth: '220px' }} aria-label="Filtrar por período">
+                        <option value={0}>Qualquer data</option>
+                        <option value={7}>Últimos 7 dias</option>
+                        <option value={30}>Últimos 30 dias</option>
+                        <option value={90}>Últimos 90 dias</option>
+                    </select>
+                </div>
+            )}
+
+            {loading ? <p>Carregando...</p> : viewMode === 'kanban' ? (
+                <OriginadoresKanban cards={cardsFunil} onAbrir={abrirOriginador} onCadastrar={cadastrarConvite} />
+            ) : (
                 <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
                     <div className="table-container">
                         <table className="table">
@@ -182,7 +257,8 @@ export default function OriginatorList() {
                 <OriginatorModal
                     key={selectedOriginator?.id}
                     originator={selectedOriginator}
-                    onClose={() => setIsModalOpen(false)}
+                    inicial={selectedOriginator ? null : conviteInicial}
+                    onClose={() => { setIsModalOpen(false); setConviteInicial(null); }}
                     onSave={handleSave}
                     onDelete={handleDelete}
                 />
