@@ -39,7 +39,7 @@ import {
 } from '../../lib/planoOriginador';
 
 export default function PlansServicesSettings() {
-    const { showAlert } = useUI();
+    const { showAlert, showConfirm } = useUI();
     const [activeTab, setActiveTab] = useState('assinatura'); // 'assinatura' | 'eletropostos' | 'usinas' | 'originador'
 
     // Todos os registros carregados de planos_assinatura_energia
@@ -900,6 +900,7 @@ export default function PlansServicesSettings() {
                     <UsinasPlanosTab
                         planosUsina={planosUsina}
                         showAlert={showAlert}
+                        showConfirm={showConfirm}
                         onVinculosMudaram={fetchPlanosUsina}
                     />
                 </div>

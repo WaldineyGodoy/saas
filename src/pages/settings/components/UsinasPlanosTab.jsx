@@ -12,7 +12,7 @@ import { planoAceitaUsina } from '../../../lib/planoUsina';
  * plano de assinatura da UC. Por isso toda troca pede confirmação dizendo o
  * efeito no razão.
  */
-export default function UsinasPlanosTab({ planosUsina, showAlert, onVinculosMudaram }) {
+export default function UsinasPlanosTab({ planosUsina, showAlert, showConfirm, onVinculosMudaram }) {
     const [usinas, setUsinas] = useState([]);
     const [loading, setLoading] = useState(true);
     const [salvando, setSalvando] = useState(false);
@@ -29,7 +29,8 @@ export default function UsinasPlanosTab({ planosUsina, showAlert, onVinculosMuda
                 .select('id, name, status, concessionaria, plano_usina_id, supplier:supplier_id (name)')
                 .order('name');
             if (error) throw error;
-            setUsinas(data || []);
+            // Usina cancelada não recebe plano: fica fora da lista e das contagens.
+            setUsinas((data || []).filter(u => u.status !== 'cancelada'));
         } catch (err) {
             console.error('Erro ao buscar usinas:', err);
             showAlert('Erro ao carregar usinas: ' + (err.message || 'Erro de conexão'), 'error');
@@ -68,10 +69,29 @@ export default function UsinasPlanosTab({ planosUsina, showAlert, onVinculosMuda
 
     const confirmarTroca = (qtd, planoId) => {
         const alvo = qtd === 1 ? 'desta usina' : `destas ${qtd} usinas`;
-        const msg = planoId
-            ? `Vincular ao plano "${nomePlano(planoId)}"?\n\nA partir de agora, toda fatura paga das UCs ${alvo} lança a gestão B2W e a recompensa do originador do fornecedor pelo plano de usina; as recompensas do assinante seguem o plano de cada UC. Faturas já lançadas não mudam.`
-            : `Desvincular do plano?\n\nAs próximas faturas pagas das UCs ${alvo} deixam de lançar a gestão B2W do plano de usina e a recompensa do originador do fornecedor: a gestão volta a sair do plano de cada UC.`;
-        return window.confirm(msg);
+        const destaque = { color: 'var(--color-blue)', fontWeight: 700 };
+        if (planoId) {
+            return showConfirm(
+                <>
+                    As UCs {alvo} passam a usar o plano <span style={destaque}>{nomePlano(planoId)}</span>.
+                    {' '}A partir de agora, toda fatura paga lança a gestão B2W e a recompensa do originador do
+                    fornecedor pelo plano de usina; as recompensas do assinante seguem o plano de cada UC.
+                    {' '}Faturas já lançadas não mudam.
+                </>,
+                'Vincular ao plano de usina?',
+                'Vincular',
+                'Cancelar'
+            );
+        }
+        return showConfirm(
+            <>
+                As próximas faturas pagas das UCs {alvo} deixam de lançar a gestão B2W do plano de usina e a
+                recompensa do originador do fornecedor: a gestão volta a sair do plano de cada UC.
+            </>,
+            'Desvincular do plano de usina?',
+            'Desvincular',
+            'Cancelar'
+        );
     };
 
     const aplicar = async (ids, planoId) => {
@@ -80,7 +100,7 @@ export default function UsinasPlanosTab({ planosUsina, showAlert, onVinculosMuda
             showAlert('Nada a mudar: as usinas já estão nesse plano.', 'info');
             return;
         }
-        if (!confirmarTroca(mudam.length, planoId)) return;
+        if (!(await confirmarTroca(mudam.length, planoId))) return;
 
         setSalvando(true);
         try {
