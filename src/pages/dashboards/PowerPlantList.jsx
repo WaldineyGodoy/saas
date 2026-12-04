@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 import { calcularCapacidade, ocupacaoDaGeracao, resumoCapacidadeMensal } from '../../lib/capacidade';
+import { ucsOcupandoUsina, resumoReserva, textoReserva } from '../../lib/reservaUsina';
 import OcupacaoMensalUsina from '../../components/OcupacaoMensalUsina';
 import { useGeracaoMensal } from '../../hooks/useGeracaoMensal';
 import { useBranding } from '../../contexts/BrandingContext';
@@ -123,7 +124,10 @@ function KanbanCard({ plant, onClick, onClosingsClick, isOverlay }) {
                     {(() => {
                         // Regra unica de capacidade: ocupado = franquia das beneficiarias que
                         // ocupam (so desconectada/cancelada devolvem), e o consumo da UG sai da geracao.
-                        const cap = calcularCapacidade({ ucs: plant.consumer_units, geracao: plant.geracao_estimada_kwh });
+                        // Entram as UCs em troca de titularidade com esta usina de destino.
+                        const ucsOcupando = ucsOcupandoUsina(plant.consumer_units, plant.ucs_destino_tt);
+                        const reserva = textoReserva(resumoReserva(ucsOcupando));
+                        const cap = calcularCapacidade({ ucs: ucsOcupando, geracao: plant.geracao_estimada_kwh });
                         const { ocupado: totalComprometido, pct: pctBruto } = ocupacaoDaGeracao(cap);
                         const pct = Math.min(100, pctBruto);
                         const style = getCommitmentStyle(pct);
@@ -152,7 +156,12 @@ function KanbanCard({ plant, onClick, onClosingsClick, isOverlay }) {
                                         ? <span style={{ color: '#991b1b', fontWeight: 700 }} title="Franquias acima da geração estimada (overbook)">Excedente: {kwh(-livre)}</span>
                                         : <span style={{ color: '#166534', fontWeight: 600 }} >Disponível: {kwh(livre)}</span>}
                                 </div>
-                                <OcupacaoMensalUsina resumo={resumoCapacidadeMensal(plant, plant.consumer_units, geracaoMensal)} compacto />
+                                {reserva && (
+                                    <div style={{ fontSize: '0.65rem', marginTop: '0.2rem', color: '#6d28d9' }} title="Franquias de UCs que ainda vão entrar nesta usina, já contadas no ocupado.">
+                                        {reserva}
+                                    </div>
+                                )}
+                                <OcupacaoMensalUsina resumo={resumoCapacidadeMensal(plant, ucsOcupando, geracaoMensal)} compacto />
                             </>
                         );
                     })()}
@@ -262,7 +271,8 @@ export default function PowerPlantList() {
                 .select(`
                     *,
                     supplier:supplier_id (name),
-                    consumer_units!consumer_units_usina_id_fkey (*)
+                    consumer_units!consumer_units_usina_id_fkey (*),
+                    ucs_destino_tt:consumer_units!consumer_units_usina_destino_id_fkey (*)
                 `)
                 .order('created_at', { ascending: false });
 

@@ -6,6 +6,7 @@ import { ehPapelInterno, ehPapelAdmin } from '../lib/papeis';
 import { anexarDocumentoAssinante } from '../lib/documentosAssinante';
 import { soDigitosUc, formatarNumeroUc } from '../lib/numeroUc';
 import { usinasParaVincular, STATUS_USINA_VINCULAVEL } from '../lib/usinasParaVincular';
+import { textoReserva } from '../lib/reservaUsina';
 import { carregarGeracaoMensal } from '../lib/capacidade';
 import './ConsumerUnitModal.css';
 import DocumentosAssinante from './subscriber/DocumentosAssinante';
@@ -2523,21 +2524,14 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                                                             </div>
                                                                         );
                                                                     })()}
-                                                                    {u.reservado?.total > 0 && (() => {
-                                                                        const kwh = (v) => `${Math.round(v).toLocaleString('pt-BR')} kWh`;
-                                                                        const partes = [
-                                                                            u.reservado.tt.qtd > 0 && `${u.reservado.tt.qtd} em TT (${kwh(u.reservado.tt.kwh)})`,
-                                                                            u.reservado.rateio.qtd > 0 && `${u.reservado.rateio.qtd} aguardando conexão/rateio (${kwh(u.reservado.rateio.kwh)})`,
-                                                                        ].filter(Boolean).join(' · ');
-                                                                        return (
-                                                                            <div
-                                                                                title="Franquias de UCs que ainda vão entrar nesta usina. Já estão descontadas do disponível, do menor/maior mês e da média."
-                                                                                style={{ fontSize: '0.75rem', marginTop: '0.25rem', color: '#6d28d9' }}
-                                                                            >
-                                                                                Reservado: <strong>{kwh(u.reservado.total)}</strong> — {partes}
-                                                                            </div>
-                                                                        );
-                                                                    })()}
+                                                                    {u.reservado?.total > 0 && (
+                                                                        <div
+                                                                            title="Franquias de UCs que ainda vão entrar nesta usina. Já estão descontadas do disponível, do menor/maior mês e da média."
+                                                                            style={{ fontSize: '0.75rem', marginTop: '0.25rem', color: '#6d28d9' }}
+                                                                        >
+                                                                            {textoReserva(u.reservado)}
+                                                                        </div>
+                                                                    )}
                                                                 </div>
                                                             ))}
                                                             {opcoesUsina.length === 0 && (
