@@ -1,4 +1,7 @@
-import { calcularCapacidade, capacidadeMensal, ocupaFranquia } from './capacidade.js';
+import { calcularCapacidade, capacidadeMensal } from './capacidade.js';
+import { usinaOcupada, resumoReserva, reservaVazia } from './reservaUsina.js';
+
+export { STATUS_A_ENTRAR } from './reservaUsina.js';
 
 /**
  * Quais usinas oferecer ao vincular uma UC, e em que ordem.
@@ -12,20 +15,6 @@ export const STATUS_USINA_VINCULAVEL = ['em_conexao', 'gerando'];
 const numero = (v) => {
     const n = Number(v);
     return Number.isFinite(n) ? n : 0;
-};
-
-/** Status da UC vinculada que ainda vai entrar no rateio (Aguardando Conexao, Lista de Rateio). */
-export const STATUS_A_ENTRAR = ['em_ativacao', 'aguardando_conexao'];
-
-const reservaVazia = () => ({ tt: { qtd: 0, kwh: 0 }, rateio: { qtd: 0, kwh: 0 }, total: 0 });
-
-// Reserva = franquia de UC que ja ocupa a usina mas ainda nao compensa.
-// A UG nao entra: o consumo dela e autoconsumo, nao vaga de beneficiaria.
-const reservaDe = (uc, emTT) => {
-    if (uc?.tipo_unidade === 'geradora' || !ocupaFranquia(uc)) return null;
-    if (emTT) return 'tt';
-    if (STATUS_A_ENTRAR.includes(uc?.status)) return 'rateio';
-    return null;
 };
 
 /**
@@ -63,26 +52,13 @@ const reservaDe = (uc, emTT) => {
 export function usinasParaVincular({ usinas = [], ucs = [], franquia = 0, ucAtualId = null, geracaoMensal = {} } = {}) {
     const alvo = numero(franquia);
     const porUsina = new Map();
-    const reservas = new Map();
     for (const uc of ucs || []) {
         if (ucAtualId && uc?.id === ucAtualId) continue;
-        // Em troca de titularidade a UC sai da usina (usina_id nulo) e volta a
-        // ela na conclusao (usina_destino_id). A franquia ja e da usina de
-        // destino: sem contar aqui, a vaga seria oferecida duas vezes.
-        const emTT = !uc?.usina_id && !!uc?.usina_destino_id;
-        const destino = uc?.usina_id || uc?.usina_destino_id;
+        // Em TT a UC ocupa a usina de destino (ver reservaUsina.js).
+        const destino = usinaOcupada(uc);
         if (!destino) continue;
         if (!porUsina.has(destino)) porUsina.set(destino, []);
         porUsina.get(destino).push(uc);
-
-        const tipo = reservaDe(uc, emTT);
-        if (tipo) {
-            if (!reservas.has(destino)) reservas.set(destino, reservaVazia());
-            const r = reservas.get(destino);
-            r[tipo].qtd += 1;
-            r[tipo].kwh += numero(uc.franquia);
-            r.total += numero(uc.franquia);
-        }
     }
 
     const lista = (usinas || [])
@@ -108,7 +84,7 @@ export function usinasParaVincular({ usinas = [], ucs = [], franquia = 0, ucAtua
                 menorMes: pick(menor),
                 maiorMes: pick(maior),
                 mediaLivre: ano.length ? ano.reduce((acc, l) => acc + l.livre, 0) / ano.length : null,
-                reservado: reservas.get(u.id) || reservaVazia(),
+                reservado: porUsina.has(u.id) ? resumoReserva(porUsina.get(u.id)) : reservaVazia(),
             };
         });
 

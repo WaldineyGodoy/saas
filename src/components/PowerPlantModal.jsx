@@ -3,6 +3,7 @@ import { addMonths, subMonths, endOfMonth, format, parseISO } from 'date-fns';
 import { supabase } from '../lib/supabase';
 import { ucEncerrada } from '../lib/ucStatus';
 import { calcularCapacidade, ocupacaoDaGeracao, resumoCapacidadeMensal } from '../lib/capacidade';
+import { ucsOcupandoUsina, resumoReserva, textoReserva } from '../lib/reservaUsina';
 import OcupacaoMensalUsina from './OcupacaoMensalUsina';
 import { useGeracaoMensal } from '../hooks/useGeracaoMensal';
 import CronogramaObraUsina from './CronogramaObraUsina';
@@ -968,14 +969,25 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
 
     // Regra unica de capacidade (src/lib/capacidade.js): franquia das beneficiarias que
     // ocupam; so desconectada/cancelada devolvem; o consumo da UG sai da geracao.
-    const capacidadeUsina = calcularCapacidade({ ucs: selectedUCs, geracao: formData.geracao_estimada_kwh });
+    // UCs em troca de titularidade com esta usina de destino: estao sem usina_id
+    // ate a TT concluir, mas a franquia ja e desta usina.
+    const [ucsDestinoTT, setUcsDestinoTT] = useState([]);
+    useEffect(() => {
+        if (!usina?.id) { setUcsDestinoTT([]); return; }
+        supabase.from('consumer_units').select('*')
+            .eq('usina_destino_id', usina.id).is('usina_id', null)
+            .then(({ data }) => setUcsDestinoTT(data || []));
+    }, [usina?.id]);
+    const ucsOcupando = ucsOcupandoUsina(selectedUCs, ucsDestinoTT);
+    const reservaUsina = textoReserva(resumoReserva(ucsOcupando));
+    const capacidadeUsina = calcularCapacidade({ ucs: ucsOcupando, geracao: formData.geracao_estimada_kwh });
     // Ocupado = consumo da UG + franquias das beneficiarias: fecha com o Disponivel.
     const totalFranquiaVinculada = ocupacaoDaGeracao(capacidadeUsina).ocupado;
     // Mesma regra mes a mes: perfil de 12 meses da UC x geracao estimada do mes
     // (fn_geracao_estimada_mensal; sem a RPC, geracao plana). Destaca pior mes e mes atual.
     const geracaoMensalUsina = useGeracaoMensal(usina?.id);
     const capacidadeMensalUsina = resumoCapacidadeMensal(
-        { geracao_estimada_kwh: formData.geracao_estimada_kwh }, selectedUCs, geracaoMensalUsina
+        { geracao_estimada_kwh: formData.geracao_estimada_kwh }, ucsOcupando, geracaoMensalUsina
     );
 
     const ucStats = {
@@ -5406,6 +5418,11 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                     </span>
                                                 )}
                                             </div>
+                                            {reservaUsina && (
+                                                <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: '#6d28d9', fontWeight: 600 }} title="Franquias de UCs que ainda vão entrar nesta usina, já contadas na geração comprometida.">
+                                                    {reservaUsina}
+                                                </div>
+                                            )}
                                         </div>
 
                                         {/* Card 2: Status Detalhado das UCs */}
