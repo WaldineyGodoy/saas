@@ -354,6 +354,14 @@ const CAMPOS_COMPRA_VENDA = [
 /** Opção de compra do imóvel: mora na subseção Arrendamento, e vale também na cláusula 15 do compra e venda. */
 const CAMPO_OPCAO_IMOVEL = { key: 'valorOpcaoImovel', label: 'Opção de compra do imóvel (R$)' };
 
+/** Campos da locação da usina à Associação (o aluguel não existe em outro lugar do cadastro). */
+const CAMPOS_LOCACAO = [
+    { key: 'valorAluguelLocacao', label: 'Aluguel mensal (R$)' },
+    { key: 'prazoLocacaoMeses', label: 'Prazo (meses, da conexão)' },
+    { key: 'prazoPagamentoLocacaoDias', label: 'Pagamento (dias úteis após a fatura)' },
+    { key: 'multaRescisaoLocacaoPct', label: 'Multa de rescisão antecipada (%)' }
+];
+
 /** Campos próprios do O&M (o gerador multiplica os inversores pelo valor por inversor). */
 const CAMPOS_OM = [
     { key: 'qtdInversores', label: 'Quantidade de inversores' }
@@ -735,6 +743,11 @@ export default function PowerPlantModal({ usina, onClose, onSave, onDelete, init
         if (!fornecedor.phone && !fornecedor.email) { showAlert('O fornecedor não tem telefone nem e-mail cadastrado.', 'warning'); return; }
         if (tipoContrato === 'arrendamento' && !areaArrendada) {
             showAlert('Vincule uma área arrendada à usina antes de gerar o contrato de arrendamento.', 'warning');
+            return;
+        }
+        // Locação sem aluguel sairia com "R$ ________" e seria assinada assim.
+        if (tipoContrato === 'locacao' && !(paraNumero(contractOpts.valorAluguelLocacao) > 0)) {
+            showAlert('Preencha o Aluguel mensal em Contratos, Locação da Usina: o contrato sairia sem valor.', 'warning');
             return;
         }
         // Compra e venda sem preço é contrato de compra por R$ 0,00 — e este
@@ -6058,6 +6071,18 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                             </div>
                                         </div>
                                         {!areaArrendada && avisoSemArea('Sem área vinculada, o contrato de arrendamento sai com os campos do imóvel em branco.')}
+                                    </div>
+                                )}
+
+                                {/* ---------- Locação da usina ---------- */}
+                                {tipoContrato === 'locacao' && (
+                                    <div style={subBloco}>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', alignItems: 'start' }}>
+                                            {CAMPOS_LOCACAO.map(campoContrato)}
+                                        </div>
+                                        <p style={{ margin: '0.6rem 0 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                                            O fornecedor desta usina é o locador; a Associação é a locatária. O prazo corre da data da conexão e o primeiro pagamento sai depois da leitura da energia injetada. Os dados do imóvel vêm da área arrendada vinculada.
+                                        </p>
                                     </div>
                                 )}
 

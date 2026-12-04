@@ -45,6 +45,11 @@ export const DEFAULTS_USINA = {
     taxaRecuperacao: 8,
     // O&M
     qtdInversores: 1,
+    // Locação da usina à Associação
+    valorAluguelLocacao: 0,
+    prazoLocacaoMeses: 48,
+    prazoPagamentoLocacaoDias: 30,
+    multaRescisaoLocacaoPct: 50,
     // Comum
     foro: ''
 };
@@ -579,12 +584,186 @@ TESTEMUNHAS:
 };
 
 // ============================================================
-// Registro dos três, para a tela não repetir switch/case
+// 4. LOCAÇÃO DA USINA À ASSOCIAÇÃO
+// ============================================================
+
+/**
+ * Contrato de locação da usina: o investidor (proprietário) loca a usina à
+ * Associação, que fica com a posse direta, a titularidade da UG e a
+ * destinação dos créditos, e paga aluguel.
+ *
+ * Referência: modelo de locação de mercado (Anexo III do contrato de
+ * parceria + locação da Alexandria), reduzido ao que é inerente ao nosso
+ * modelo. Ficaram de fora, de propósito: interveniente anuente, créditos de
+ * carbono, propriedade intelectual, multa prefixada de confidencialidade
+ * (a escolha do dono, no NDA, foi sem multa prefixada) e anticorrupção em
+ * cláusula própria.
+ *
+ * Três pontos conversam com os demais contratos e não se mexem sozinhos:
+ *  - o compra e venda (12.1, 12.3 e 13.2) remete a este contrato a
+ *    remuneração do investidor e os encargos da distribuidora na UG;
+ *  - o arrendamento da área (Cláusulas 4 e 11) faz da usina bem móvel do
+ *    investidor e só autoriza ceder o contrato ao adquirente da usina — por
+ *    isso a Cláusula 2 daqui exige a anuência do arrendante quando o
+ *    arrendamento a pedir;
+ *  - o Contrato de Gestão remunera por repasse; na mesma usina, durante a
+ *    locação, vale só o aluguel (Cláusula 5.6), para não pagar duas vezes
+ *    pela mesma energia.
+ */
+export const montarLocacao = ({ usina, supplier, area } = {}, opts = {}) => {
+    const p = { ...DEFAULTS_USINA, ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined && v !== null && v !== '')) };
+
+    const aluguel = num(p.valorAluguelLocacao);
+    const prazo = Math.max(1, Math.floor(num(p.prazoLocacaoMeses, 48)));
+    const diasPagamento = Math.max(1, Math.floor(num(p.prazoPagamentoLocacaoDias, 30)));
+    const multaPct = num(p.multaRescisaoLocacaoPct, 50);
+    const foro = ou(p.foro, 'Caraí/MG');
+
+    const potencia = num(usina?.potencia_kwp);
+    const modulos = num(usina?.qtd_modulos);
+    const potModulo = num(usina?.potencia_modulos_w);
+    const potInversor = num(usina?.potencia_inversor_w);
+    const qtdInv = Math.max(1, num(usina?.qtd_inversores, 1) || num(p.qtdInversores, 1));
+    const distribuidora = ou(usina?.concessionaria, 'a distribuidora local');
+    const ug = ou(usina?.unidade_geradora);
+    const areaM2 = num(area?.area_m2);
+
+    const aluguelTexto = aluguel > 0
+        ? `${valorEmReais(aluguel)}${extensoReais(aluguel) ? ` (${extensoReais(aluguel)})` : ''}`
+        : 'R$ ________';
+
+    const descricaoUsina = [
+        potencia ? `potência instalada de ${numeroBr(potencia)} kWp` : null,
+        modulos ? `${modulos} (${porExtenso(modulos)}) módulos fotovoltaicos${potModulo ? ` de ${numeroBr(potModulo)} W` : ''}` : null,
+        potInversor ? `${qtdInv > 1 ? `${qtdInv} inversores` : 'inversor'}${usina?.fabricante_inversor ? ` ${usina.fabricante_inversor}` : ''} totalizando ${numeroBr(potInversor / 1000)} kW` : null
+    ].filter(Boolean).join(', ');
+
+    return `CONTRATO DE LOCAÇÃO DE USINA FOTOVOLTAICA
+
+(I). LOCATÁRIA: ASSOCIAÇÃO DE USINAS B2W ENERGIA, associação de direito privado, CNPJ 64.561.352/0001-07, com sede na Praça Apolinário Barbosa, 86, 1º andar – Centro, Caraí/MG, CEP 39810-000, neste ato representada na forma do seu Estatuto Social por seu presidente ("LOCATÁRIA" ou "ASSOCIAÇÃO");
+
+(II). LOCADOR: ${qualificaInvestidor(supplier)}, proprietário(a) da usina descrita na Cláusula 1 ("LOCADOR").
+
+CLÁUSULA 1 – DO OBJETO
+1.1. O LOCADOR loca à LOCATÁRIA a central geradora fotovoltaica de geração distribuída denominada ${ou(usina?.name, '_______________')}, de sua propriedade, ${descricaoUsina ? `com ${descricaoUsina}, ` : ''}instalada em ${enderecoDe(usina)} e vinculada à unidade geradora nº ${ug} da ${distribuidora} (a "USINA"), descrita no Anexo I.
+1.2. A locação compreende a posse direta da USINA e o direito de uso da área em que está instalada, na medida necessária à sua operação, na forma da Cláusula 2.
+1.3. A LOCATÁRIA utilizará a USINA exclusivamente para a geração de energia elétrica no Sistema de Compensação de Energia Elétrica (SCEE), nos termos da Lei nº 14.300/2022 e das Resoluções Normativas ANEEL nº 1.000/2021 e nº 1.059/2023, sendo vedada outra destinação sem autorização escrita do LOCADOR.
+1.4. Trata-se de locação de bem móvel, regida pelos arts. 565 e seguintes do Código Civil. A locação não transfere a propriedade da USINA nem de qualquer de seus componentes.
+
+CLÁUSULA 2 – DA ÁREA E DO ACESSO
+2.1. A USINA está instalada em área${areaM2 ? ` de ${numeroBr(areaM2)} m²` : ''} do imóvel ${area?.matricula ? `matriculado sob o nº ${area.matricula}${area?.cartorio ? ` no ${area.cartorio}` : ''}` : 'objeto do contrato de arrendamento do LOCADOR'}, que o LOCADOR detém por contrato de arrendamento, integrante deste instrumento como Anexo II.
+2.2. O LOCADOR assegura à LOCATÁRIA e a seus prepostos livre acesso à área e à USINA durante toda a vigência, para operação, inspeção, manutenção e leitura, e mantém o contrato de arrendamento regular e adimplente, respondendo pelo pagamento do respectivo aluguel.
+2.3. Quando o contrato de arrendamento exigir a anuência do arrendante para a presente locação ou para o acesso da LOCATÁRIA, o LOCADOR a obterá por escrito antes da Data de Conexão.
+
+CLÁUSULA 3 – DO PRAZO
+3.1. O prazo da locação é de ${prazo} (${porExtenso(prazo)}) meses, contados da Data de Conexão.
+3.2. Considera-se Data de Conexão o dia em que a ${distribuidora} aprovar a vistoria e liberar a USINA para injetar energia na rede, conforme documento da distribuidora, que as Partes registrarão por escrito.
+3.3. Antes da Data de Conexão, este Contrato já obriga as Partes quanto aos atos necessários à conexão e à titularidade da unidade geradora, sem aluguel.
+3.4. Não ocorrendo a Data de Conexão em até 12 (doze) meses da assinatura, qualquer das Partes poderá rescindir este Contrato sem ônus, mediante notificação escrita.
+3.5. Findo o prazo, o Contrato se extingue, sem prorrogação automática. A prorrogação depende de aditivo escrito.
+
+CLÁUSULA 4 – DA TITULARIDADE DA UNIDADE GERADORA
+4.1. O LOCADOR autoriza a LOCATÁRIA a requerer e manter perante a ${distribuidora} a titularidade da unidade geradora da USINA, exclusivamente para sua participação no SCEE.
+4.2. O LOCADOR fornecerá, no prazo exigido pela distribuidora, os documentos, informações e autorizações necessários, e não se oporá ao registro da LOCATÁRIA como titular.
+4.3. A titularidade da unidade geradora em nome da LOCATÁRIA não altera a propriedade da USINA e de seus equipamentos, que permanecem do LOCADOR.
+4.4. O LOCADOR não praticará, sem anuência da LOCATÁRIA, ato que altere a titularidade da unidade geradora ou comprometa seu enquadramento ou sua participação no SCEE.
+4.5. Extinto este Contrato por qualquer causa, a LOCATÁRIA terá até 90 (noventa) dias para realocar os consumidores vinculados à USINA e devolver ao LOCADOR a titularidade da unidade geradora. Nesse período permanecem exigíveis o aluguel e as obrigações das Partes.
+
+CLÁUSULA 5 – DA REMUNERAÇÃO
+5.1. A LOCATÁRIA pagará ao LOCADOR aluguel mensal fixo de ${aluguelTexto}, pela locação da USINA e pelo uso da área.
+5.2. O aluguel é devido a partir da Data de Conexão, de forma proporcional no primeiro mês. O primeiro pagamento ocorrerá após a leitura, pela distribuidora, da energia injetada pela USINA, e abrangerá o período já decorrido.
+5.3. Os pagamentos seguintes serão mensais. Cada um será feito em até ${diasPagamento} (${porExtenso(diasPagamento)}) dias úteis contados do recebimento, pela LOCATÁRIA, da fatura da distribuidora relativa ao ciclo de leitura da energia gerada e compensada pela USINA.
+5.4. O aluguel será reajustado a cada 12 (doze) meses, contados da Data de Conexão, pela variação do IPCA/IBGE ou, na sua extinção, por índice oficial que o substitua.
+5.5. O atraso no pagamento sujeita a parte inadimplente a multa de 2% (dois por cento) sobre o valor em atraso, juros de 1% (um por cento) ao mês e correção pelo IPCA/IBGE.
+5.6. O aluguel é a única remuneração do LOCADOR pela energia gerada pela USINA durante a locação. Havendo Contrato de Gestão de Créditos Energéticos entre as Partes, ele não se aplica a esta USINA no período da locação, e não se acumulam repasses sobre a mesma energia. O Contrato de Gestão segue regendo as demais usinas do LOCADOR.
+5.7. O aluguel não é devido nos períodos em que a USINA não puder injetar energia por causa imputável ao LOCADOR, incluindo defeito, falta de manutenção ou sinistro, e será pago proporcionalmente aos dias de disponibilidade.
+5.8. O LOCADOR emitirá o documento fiscal ou recibo do aluguel. Cada Parte responde pelos próprios tributos, e a LOCATÁRIA efetuará as retenções na fonte exigidas pela legislação.
+
+CLÁUSULA 6 – DOS ENCARGOS DA DISTRIBUIDORA
+6.1. Os encargos da distribuidora relativos à unidade geradora, notadamente custo de disponibilidade, demanda contratada, TUSD-G e a parcela não compensável da TUSD Fio B, são de responsabilidade da LOCATÁRIA enquanto durar a locação, na qualidade de titular da unidade geradora, e foram considerados na fixação do aluguel.
+
+CLÁUSULA 7 – DAS OBRIGAÇÕES DO LOCADOR
+7.1. Cabe ao LOCADOR:
+(a) manter a USINA livre de ônus, gravames e litígios que comprometam o uso pacífico pela LOCATÁRIA;
+(b) arcar com a manutenção preventiva e corretiva da USINA e com a reposição de equipamentos, mantendo-a em condições regulares de geração, podendo contratar a operação e manutenção com terceiro ou com a B2W PROJETOS, em contrato próprio;
+(c) manter a USINA segurada durante a locação, com cobertura mínima para roubo, furto, incêndio e vendaval, comprovando a apólice quando solicitado;
+(d) obter e manter as licenças e autorizações exigidas para a USINA, e cumprir a legislação aplicável;
+(e) responder pelos tributos incidentes sobre a propriedade da USINA;
+(f) comunicar de imediato à LOCATÁRIA qualquer fato que possa afetar a geração, a posse ou a conexão da USINA;
+(g) garantir a veracidade das informações prestadas à LOCATÁRIA.
+
+CLÁUSULA 8 – DAS OBRIGAÇÕES DA LOCATÁRIA
+8.1. Cabe à LOCATÁRIA:
+(a) pagar o aluguel nos prazos da Cláusula 5;
+(b) usar a USINA conforme a Cláusula 1.3, zelando por sua conservação e comunicando ao LOCADOR danos de que tome conhecimento;
+(c) não ceder nem sublocar a USINA sem anuência escrita do LOCADOR;
+(d) restituir a USINA ao término, no estado em que a recebeu, ressalvado o desgaste natural, observada a Cláusula 4.5;
+(e) responder pelos danos que causar à USINA por culpa ou dolo.
+
+CLÁUSULA 9 – DA RESCISÃO E DA ALIENAÇÃO
+9.1. Qualquer das Partes poderá rescindir este Contrato por descumprimento da outra, de qualquer obrigação essencial, não sanado em 30 (trinta) dias da notificação; por fraude ou má-fé; ou por perda de enquadramento da USINA no SCEE por culpa da outra Parte.
+9.2. Rescisão antecipada sem justa causa, por qualquer das Partes, exige aviso prévio de 90 (noventa) dias e multa, devida pela Parte que rescinde, de ${numeroBr(multaPct)}% (${percentualExtenso(multaPct)} por cento) do aluguel dos meses restantes do prazo da Cláusula 3.1.
+9.3. A extinção do Contrato não prejudica as obrigações pecuniárias já constituídas, que permanecem exigíveis até a quitação.
+9.4. O LOCADOR poderá alienar a USINA, ou transferi-la a sociedade de propósito específico sua, mantendo-se a locação, desde que notifique a LOCATÁRIA e o adquirente assuma este Contrato por termo de sub-rogação, firmado antes da transferência.
+9.5. Na desapropriação ou perda da posse da USINA ou da área por ato do Poder Público, este Contrato se extingue sem multa, e o aluguel deixa de ser devido a partir da perda da posse.
+
+CLÁUSULA 10 – DA CONFIDENCIALIDADE E DA PROTEÇÃO DE DADOS
+10.1. As Partes manterão sigilo sobre as condições deste Contrato e sobre as informações comerciais, técnicas e de consumidores a que tiverem acesso, durante a vigência e por 5 (cinco) anos após o seu término, salvo exigência de lei ou decisão judicial.
+10.2. O descumprimento sujeita o infrator à cessação da conduta e à reparação dos prejuízos comprovados.
+10.3. O tratamento de dados pessoais observará a Lei nº 13.709/2018 (LGPD), restrito às finalidades deste Contrato.
+
+CLÁUSULA 11 – DO CASO FORTUITO E DA FORÇA MAIOR
+11.1. Nenhuma das Partes responde pelo descumprimento causado por caso fortuito ou força maior, nos termos do art. 393 do Código Civil, ficando suspensa a obrigação afetada enquanto durar o evento, mediante comunicação à outra Parte em até 5 (cinco) dias úteis.
+11.2. Não são força maior a quebra ou falha de equipamento, a escassez de insumos ou mão de obra, nem a variação ordinária de irradiação.
+11.3. Se o evento durar mais de 6 (seis) meses ininterruptos, qualquer das Partes poderá rescindir este Contrato sem ônus.
+
+CLÁUSULA 12 – DO REEQUILÍBRIO REGULATÓRIO
+12.1. Alteração legal ou regulatória que modifique de forma relevante a economicidade da locação, notadamente quanto à TUSD Fio B nos termos da Lei nº 14.300/2022, autoriza qualquer das Partes a solicitar repactuação em 30 (trinta) dias, mantidas as condições vigentes enquanto durar a negociação. Não havendo acordo, qualquer das Partes poderá rescindir este Contrato sem multa, com aviso prévio de 60 (sessenta) dias.
+
+CLÁUSULA 13 – DAS DISPOSIÇÕES GERAIS
+13.1. Este Contrato não cria sociedade, associação, mandato ou vínculo trabalhista entre as Partes, nem responsabilidade solidária por obrigações uma da outra.
+13.2. Este Contrato é autônomo em relação aos contratos de compra e venda, de arrendamento, de O&M e de gestão eventualmente celebrados. O inadimplemento ou a rescisão de qualquer deles não autoriza, por si, a suspensão, a compensação ou a retenção de obrigações deste Contrato, por nenhuma das Partes.
+13.3. O LOCADOR não poderá ceder este Contrato sem anuência escrita da LOCATÁRIA, ressalvada a Cláusula 9.4. A LOCATÁRIA poderá cedê-lo a associação ou sociedade do mesmo grupo, mediante comunicação ao LOCADOR.
+13.4. As notificações serão escritas e enviadas aos endereços e e-mails de cadastro de cada Parte, e consideradas recebidas na data da confirmação ou, enviadas após as 18h, no primeiro dia útil seguinte.
+13.5. Alterações deste Contrato dependem de aditivo escrito e assinado pelas Partes. A tolerância de uma Parte não importa renúncia a direito seu. A invalidade de uma cláusula não prejudica as demais.
+13.6. As Partes reconhecem a validade da assinatura eletrônica, nos termos da MP nº 2.200-2/2001 e da Lei nº 14.063/2020, aceitando como prova os registros de auditoria da plataforma utilizada. Os prazos contados da assinatura têm início na data da assinatura do último signatário.
+
+CLÁUSULA 14 – DO FORO
+14.1. Fica eleito o foro da comarca de ${foro}, com renúncia a qualquer outro, por mais privilegiado que seja.
+
+${cidadeUfDe(usina)}, ${dataPorExtenso()}.
+
+________________________________________
+ASSOCIAÇÃO DE USINAS B2W ENERGIA
+CNPJ 64.561.352/0001-07 — Locatária
+
+________________________________________
+${ou(supplier?.name)}
+${rotuloDocumento(supplier?.cnpj)} ${ou(supplier?.cnpj)} — Locador
+
+TESTEMUNHAS:
+
+1. ______________________________  Nome: __________________  CPF: ______________
+
+2. ______________________________  Nome: __________________  CPF: ______________
+
+ANEXO I — DESCRIÇÃO DA USINA
+Denominação: ${ou(usina?.name)}
+${potencia ? `Potência instalada: ${numeroBr(potencia)} kWp\n` : ''}${modulos ? `Módulos: ${modulos}${potModulo ? ` de ${numeroBr(potModulo)} W` : ''}\n` : ''}${potInversor ? `Inversor(es): ${qtdInv}${usina?.fabricante_inversor ? ` ${usina.fabricante_inversor}` : ''}, ${numeroBr(potInversor / 1000)} kW no total\n` : ''}Local de instalação: ${enderecoDe(usina)}
+Distribuidora: ${distribuidora}
+Unidade geradora nº: ${ug}
+
+ANEXO II — Contrato de arrendamento da área e certidão de matrícula atualizada do imóvel.`;
+};
+
+// ============================================================
+// Registro dos contratos, para a tela não repetir switch/case
 // ============================================================
 
 export const CONTRATOS_USINA = [
     { tipo: 'compra_venda', rotulo: 'Compra e Venda', titulo: 'Contrato de Compra e Venda de Usina Fotovoltaica e Prestação de Serviços de Implantação', montar: montarCompraVenda },
     { tipo: 'arrendamento', rotulo: 'Arrendamento', titulo: 'Contrato de Arrendamento de Área para Geração Distribuída', montar: montarArrendamento },
+    { tipo: 'locacao', rotulo: 'Locação da Usina', titulo: 'Contrato de Locação de Usina Fotovoltaica', montar: montarLocacao },
     { tipo: 'om', rotulo: 'O&M', titulo: 'Contrato de Administração e Manutenção de Usina Fotovoltaica (O&M)', montar: montarOM }
 ];
 
