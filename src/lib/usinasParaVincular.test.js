@@ -152,3 +152,54 @@ test('usina sem geração estimada não tem retrato do ano', () => {
     assert.equal(r.maiorMes, null);
     assert.equal(r.mediaLivre, null);
 });
+
+// --- Reserva: UCs que ainda vão entrar (TT em curso, Aguardando Conexão, Lista de Rateio)
+
+const emTT = (destino, franquia, extra = {}) => ({
+    id: `tt-${destino}-${franquia}`, usina_id: null, usina_destino_id: destino,
+    status: 'em_transf_titularidade', tipo_unidade: 'beneficiaria', franquia, ...extra,
+});
+
+test('UC em troca de titularidade ocupa a usina de destino', () => {
+    // Bom Jesus II em 03/12/2026: 2 UCs em TT (1.600 + 348) sumiam do cálculo
+    const r = usinasParaVincular({ usinas: [usina('a', 5000)], ucs: [benef('a', 1000), emTT('a', 1600), emTT('a', 348)], franquia: 100 })[0];
+    assert.equal(r.disponivel, 5000 - 1000 - 1948);
+    assert.equal(r.mediaLivre, 5000 - 1000 - 1948);
+    assert.deepEqual(r.reservado.tt, { qtd: 2, kwh: 1948 });
+    assert.equal(r.reservado.total, 1948);
+});
+
+test('TT sem usina de destino não reserva nada', () => {
+    const r = usinasParaVincular({ usinas: [usina('a', 1000)], ucs: [emTT(null, 500)], franquia: 100 })[0];
+    assert.equal(r.disponivel, 1000);
+    assert.equal(r.reservado.total, 0);
+});
+
+test('Aguardando Conexão e Lista de Rateio aparecem como reserva (já descontadas)', () => {
+    const ucs = [
+        benef('a', 200, { status: 'em_ativacao' }),
+        benef('a', 300, { status: 'aguardando_conexao' }),
+        benef('a', 400), // ativo: ocupa, não é reserva
+    ];
+    const r = usinasParaVincular({ usinas: [usina('a', 1000)], ucs, franquia: 50 })[0];
+    assert.equal(r.disponivel, 100);
+    assert.deepEqual(r.reservado.rateio, { qtd: 2, kwh: 500 });
+    assert.deepEqual(r.reservado.tt, { qtd: 0, kwh: 0 });
+});
+
+test('a UG e UC que libera a franquia não entram na reserva', () => {
+    const ucs = [
+        benef('a', 100, { status: 'em_ativacao', tipo_unidade: 'geradora' }),
+        emTT('a', 700, { status: 'cancelado' }),
+    ];
+    const r = usinasParaVincular({ usinas: [usina('a', 1000)], ucs, franquia: 50 })[0];
+    assert.equal(r.reservado.total, 0);
+    assert.equal(r.disponivel, 900);
+});
+
+test('a própria UC em TT não conta contra a usina de destino', () => {
+    const minha = emTT('a', 600, { id: 'minha-uc' });
+    const r = usinasParaVincular({ usinas: [usina('a', 1000)], ucs: [minha], franquia: 600, ucAtualId: 'minha-uc' })[0];
+    assert.equal(r.disponivel, 1000);
+    assert.equal(r.reservado.total, 0);
+});

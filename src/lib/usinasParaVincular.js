@@ -1,4 +1,4 @@
-import { calcularCapacidade, capacidadeMensal } from './capacidade.js';
+import { calcularCapacidade, capacidadeMensal, ocupaFranquia } from './capacidade.js';
 
 /**
  * Quais usinas oferecer ao vincular uma UC, e em que ordem.
@@ -12,6 +12,20 @@ export const STATUS_USINA_VINCULAVEL = ['em_conexao', 'gerando'];
 const numero = (v) => {
     const n = Number(v);
     return Number.isFinite(n) ? n : 0;
+};
+
+/** Status da UC vinculada que ainda vai entrar no rateio (Aguardando Conexao, Lista de Rateio). */
+export const STATUS_A_ENTRAR = ['em_ativacao', 'aguardando_conexao'];
+
+const reservaVazia = () => ({ tt: { qtd: 0, kwh: 0 }, rateio: { qtd: 0, kwh: 0 }, total: 0 });
+
+// Reserva = franquia de UC que ja ocupa a usina mas ainda nao compensa.
+// A UG nao entra: o consumo dela e autoconsumo, nao vaga de beneficiaria.
+const reservaDe = (uc, emTT) => {
+    if (uc?.tipo_unidade === 'geradora' || !ocupaFranquia(uc)) return null;
+    if (emTT) return 'tt';
+    if (STATUS_A_ENTRAR.includes(uc?.status)) return 'rateio';
+    return null;
 };
 
 /**
@@ -32,6 +46,8 @@ const numero = (v) => {
  * @param {object} p
  * @param {Array} p.usinas     usinas com id, name, status e geracao_estimada_kwh
  * @param {Array} p.ucs        UCs vinculadas a alguma usina (usina_id, status, tipo_unidade, franquia)
+ *                             e as em troca de titularidade (usina_id nulo, usina_destino_id):
+ *                             estas ocupam a usina de destino
  * @param {number|string} p.franquia  franquia da UC que está sendo vinculada
  * @param {string} [p.ucAtualId]      a própria UC, se já existe: sua franquia não conta
  *                                    contra a usina onde ela já está
@@ -41,14 +57,32 @@ const numero = (v) => {
  *   e o retrato do ano: `menorMes` / `maiorMes` ({mes, rotulo, livre}) e `mediaLivre` — a
  *   energia livre mês a mês (geração estimada − consumo da UG − franquias que ocupam).
  *   `menorMes.livre` negativo é overbook naquele mês. Tudo null sem geração estimada.
+ *   `reservado` ({tt, rateio: {qtd, kwh}, total}): franquias já descontadas do disponível
+ *   de UCs que ainda vão entrar (TT em curso; Aguardando Conexão / Lista de Rateio).
  */
 export function usinasParaVincular({ usinas = [], ucs = [], franquia = 0, ucAtualId = null, geracaoMensal = {} } = {}) {
     const alvo = numero(franquia);
     const porUsina = new Map();
+    const reservas = new Map();
     for (const uc of ucs || []) {
-        if (!uc?.usina_id || (ucAtualId && uc.id === ucAtualId)) continue;
-        if (!porUsina.has(uc.usina_id)) porUsina.set(uc.usina_id, []);
-        porUsina.get(uc.usina_id).push(uc);
+        if (ucAtualId && uc?.id === ucAtualId) continue;
+        // Em troca de titularidade a UC sai da usina (usina_id nulo) e volta a
+        // ela na conclusao (usina_destino_id). A franquia ja e da usina de
+        // destino: sem contar aqui, a vaga seria oferecida duas vezes.
+        const emTT = !uc?.usina_id && !!uc?.usina_destino_id;
+        const destino = uc?.usina_id || uc?.usina_destino_id;
+        if (!destino) continue;
+        if (!porUsina.has(destino)) porUsina.set(destino, []);
+        porUsina.get(destino).push(uc);
+
+        const tipo = reservaDe(uc, emTT);
+        if (tipo) {
+            if (!reservas.has(destino)) reservas.set(destino, reservaVazia());
+            const r = reservas.get(destino);
+            r[tipo].qtd += 1;
+            r[tipo].kwh += numero(uc.franquia);
+            r.total += numero(uc.franquia);
+        }
     }
 
     const lista = (usinas || [])
@@ -74,6 +108,7 @@ export function usinasParaVincular({ usinas = [], ucs = [], franquia = 0, ucAtua
                 menorMes: pick(menor),
                 maiorMes: pick(maior),
                 mediaLivre: ano.length ? ano.reduce((acc, l) => acc + l.livre, 0) / ano.length : null,
+                reservado: reservas.get(u.id) || reservaVazia(),
             };
         });
 

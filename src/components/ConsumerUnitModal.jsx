@@ -865,11 +865,13 @@ Qualquer dúvida, é só responder esta mensagem.`;
 
     // So o que a regra de capacidade le: a franquia ocupada de cada usina.
     // Chamada de novo ao abrir a lista, porque outra pessoa pode ter vinculado
-    // UCs desde que o modal abriu.
+    // UCs desde que o modal abriu. Entram tambem as UCs em troca de titularidade
+    // (sem usina ate concluir, com usina_destino_id): a franquia delas ja e da
+    // usina de destino.
     const fetchUcsVinculadas = async () => {
         const { data } = await supabase.from('consumer_units')
-            .select('id, usina_id, status, tipo_unidade, franquia, historico_consumo')
-            .not('usina_id', 'is', null);
+            .select('id, usina_id, usina_destino_id, status, tipo_unidade, franquia, historico_consumo')
+            .or('usina_id.not.is.null,usina_destino_id.not.is.null');
         setUcsVinculadas(data || []);
     };
 
@@ -2518,6 +2520,21 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                                                                     </>
                                                                                 )}
                                                                                 <span style={{ color: '#475569' }}>{semVariacao ? media : <strong>{media}</strong>}</span>
+                                                                            </div>
+                                                                        );
+                                                                    })()}
+                                                                    {u.reservado?.total > 0 && (() => {
+                                                                        const kwh = (v) => `${Math.round(v).toLocaleString('pt-BR')} kWh`;
+                                                                        const partes = [
+                                                                            u.reservado.tt.qtd > 0 && `${u.reservado.tt.qtd} em TT (${kwh(u.reservado.tt.kwh)})`,
+                                                                            u.reservado.rateio.qtd > 0 && `${u.reservado.rateio.qtd} aguardando conexão/rateio (${kwh(u.reservado.rateio.kwh)})`,
+                                                                        ].filter(Boolean).join(' · ');
+                                                                        return (
+                                                                            <div
+                                                                                title="Franquias de UCs que ainda vão entrar nesta usina. Já estão descontadas do disponível, do menor/maior mês e da média."
+                                                                                style={{ fontSize: '0.75rem', marginTop: '0.25rem', color: '#6d28d9' }}
+                                                                            >
+                                                                                Reservado: <strong>{kwh(u.reservado.total)}</strong> — {partes}
                                                                             </div>
                                                                         );
                                                                     })()}
