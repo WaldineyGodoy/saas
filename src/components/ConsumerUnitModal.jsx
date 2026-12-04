@@ -197,10 +197,10 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
 
     // Status Options
     const statusOptions = [
-        { value: 'em_ativacao', label: 'Em Ativação' },
+        { value: 'em_ativacao', label: 'Aguardando Conexão' },
         { value: 'vinculado', label: 'Vinculado a Usina' },
         { value: 'em_transf_titularidade', label: 'Em Transf. de Titularidade' },
-        { value: 'aguardando_conexao', label: 'Aguardando Conexão' },
+        { value: 'aguardando_conexao', label: 'Lista de Rateio' },
         { value: 'ativo', label: 'Ativo' },
         { value: 'sem_geracao', label: 'Sem Geração' },
         { value: 'em_atraso', label: 'Em Atraso' },
@@ -214,11 +214,11 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
             case 'ativo':
                 return { label: 'Ativo', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0', dot: '#10b981' };
             case 'em_ativacao':
-                return { label: 'Em Ativação', color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe', dot: '#3b82f6' };
+                return { label: 'Aguardando Conexão', color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe', dot: '#3b82f6' };
             case 'vinculado':
                 return { label: 'Vinculado a Usina', color: '#4338ca', bg: '#e0e7ff', border: '#c7d2fe', dot: '#6366f1' };
             case 'aguardando_conexao':
-                return { label: 'Aguardando Conexão', color: '#d97706', bg: '#fffbeb', border: '#fde68a', dot: '#f59e0b' };
+                return { label: 'Lista de Rateio', color: '#d97706', bg: '#fffbeb', border: '#fde68a', dot: '#f59e0b' };
             case 'em_transf_titularidade':
                 return { label: 'Em Transf. de Titularidade', color: '#7e22ce', bg: '#faf5ff', border: '#e9d5ff', dot: '#a855f7' };
             case 'sem_geracao':

@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import SubscriberModal from '../../components/SubscriberModal';
 import { CreditCard, X, Eye, Pencil, RefreshCw, CheckCircle, AlertCircle, Clock, Calendar, ArrowUpDown, ChevronUp, ChevronDown, TrendingUp, DollarSign, Search } from 'lucide-react';
 import { createAsaasCharge } from '../../lib/api';
-import { etapaAtivacao } from '../../lib/etapaAtivacao';
+import { etapaDoAssinante } from '../../lib/etapaAtivacao';
 import EtapaAtivacaoTag from '../../components/subscriber/EtapaAtivacaoTag';
 import {
     DndContext,
@@ -39,7 +39,9 @@ export default function SubscriberList() {
     const [subStats, setSubStats] = useState({});
     // Assinantes com assinatura pendente na Autentique (etapa dentro da Ativacao).
     const [pendentes, setPendentes] = useState(() => new Set());
-    const etapaDe = (sub) => etapaAtivacao(sub, { pendentes });
+    // UCs de cada assinante (so o status): a fase de quem ja assinou vem delas.
+    const [ucsPorAssinante, setUcsPorAssinante] = useState(() => new Map());
+    const etapaDe = (sub) => etapaDoAssinante(sub, { pendentes, ucs: ucsPorAssinante.get(sub.id) });
     const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'asc' });
 
     const sensors = useSensors(
@@ -134,10 +136,10 @@ export default function SubscriberList() {
                 sub.phone?.includes(lowerTerm) ||
                 sub.cpf_cnpj?.includes(lowerTerm) ||
                 sub.status?.toLowerCase().includes(lowerTerm) ||
-                etapaAtivacao(sub, { pendentes })?.rotulo.toLowerCase().includes(lowerTerm)
+                etapaDoAssinante(sub, { pendentes, ucs: ucsPorAssinante.get(sub.id) })?.rotulo.toLowerCase().includes(lowerTerm)
             );
         });
-    }, [subscribers, searchTerm, pendentes]);
+    }, [subscribers, searchTerm, pendentes, ucsPorAssinante]);
 
     const sortedSubscribers = useMemo(() => {
         const sorted = [...filteredSubscribers];
@@ -202,6 +204,16 @@ export default function SubscriberList() {
                 .eq('signer_type', 'subscriber')
                 .eq('status', 'pending');
             setPendentes(new Set((pend || []).map(p => p.signer_id)));
+            const { data: ucsStatus } = await supabase
+                .from('consumer_units')
+                .select('subscriber_id, status')
+                .not('subscriber_id', 'is', null);
+            const porAssinante = new Map();
+            (ucsStatus || []).forEach(u => {
+                if (!porAssinante.has(u.subscriber_id)) porAssinante.set(u.subscriber_id, []);
+                porAssinante.get(u.subscriber_id).push({ status: u.status });
+            });
+            setUcsPorAssinante(porAssinante);
             // Buscar estatísticas após carregar assinantes
             if (data && data.length > 0) {
                 fetchStats(data, monthFilter);

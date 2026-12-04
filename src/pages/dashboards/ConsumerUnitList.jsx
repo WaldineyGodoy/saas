@@ -27,10 +27,10 @@ import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 
 const KANBAN_STATUSES = [
-    { status: 'em_ativacao', label: 'Em Ativação', color: '#3b82f6' },
+    { status: 'em_ativacao', label: 'Aguardando Conexão', color: '#3b82f6' },
     { status: 'vinculado', label: 'Vinculado a Usina', color: '#4f46e5' },
     { status: 'em_transf_titularidade', label: 'Em Transf. de Titularidade', color: '#db2777' },
-    { status: 'aguardando_conexao', label: 'Aguardando Conexão', color: '#eab308' },
+    { status: 'aguardando_conexao', label: 'Lista de Rateio', color: '#eab308' },
     { status: 'ativo', label: 'Ativo', color: '#22c55e' },
     { status: 'sem_geracao', label: 'Sem Geração', color: '#64748b' },
     { status: 'em_atraso', label: 'Em Atraso', color: '#f97316' },
@@ -145,13 +145,13 @@ const getStatusBadgeStyle = (status) => {
         case 'ativo':
             return { bg: '#dcfce7', text: '#15803d', label: 'Ativo' };
         case 'em_ativacao':
-            return { bg: '#eff6ff', text: '#1d4ed8', label: 'Em Ativação' };
+            return { bg: '#eff6ff', text: '#1d4ed8', label: 'Aguardando Conexão' };
         case 'vinculado':
             return { bg: '#e0e7ff', text: '#4338ca', label: 'Vinculado a Usina' };
         case 'em_transf_titularidade':
             return { bg: '#fce7f3', text: '#be185d', label: 'Em Transf. Titularidade' };
         case 'aguardando_conexao':
-            return { bg: '#fef9c3', text: '#a16207', label: 'Aguardando Conexão' };
+            return { bg: '#fef9c3', text: '#a16207', label: 'Lista de Rateio' };
         case 'sem_geracao':
             return { bg: '#f1f5f9', text: '#475569', label: 'Sem Geração' };
         case 'em_atraso':

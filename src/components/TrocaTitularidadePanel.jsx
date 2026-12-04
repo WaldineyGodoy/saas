@@ -320,7 +320,7 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
                             ) : (
                                 <div>Ainda sem card: a usina tem uma lista em processamento na concessionária. O card novo nasce quando ela fechar.</div>
                             )}
-                            <div style={{ color: '#a16207' }}>Enquanto a lista não for aprovada, a UC fica em Aguardando Conexão.</div>
+                            <div style={{ color: '#a16207' }}>Enquanto a lista não for aprovada, a UC fica em Lista de Rateio.</div>
                         </div>
                     )}
 

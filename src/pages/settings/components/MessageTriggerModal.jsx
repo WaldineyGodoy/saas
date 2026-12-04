@@ -71,10 +71,10 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             { id: 'aguardando_aprovacao', label: 'Aguardando Aprovação' }
         ],
         consumer_unit: [
-            { id: 'em_ativacao', label: 'Em Ativação' },
+            { id: 'em_ativacao', label: 'Aguardando Conexão' },
             { id: 'vinculado', label: 'Vinculado a Usina' },
             { id: 'em_transf_titularidade', label: 'Em Transf. de Titularidade' },
-            { id: 'aguardando_conexao', label: 'Aguardando Conexão' },
+            { id: 'aguardando_conexao', label: 'Lista de Rateio' },
             { id: 'ativo', label: 'Ativo' },
             { id: 'sem_geracao', label: 'Sem Geração' },
             { id: 'desconectado', label: 'Desconectado' },

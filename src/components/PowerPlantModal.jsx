@@ -127,13 +127,13 @@ const SortableUCItem = ({ uc, index, onToggle, geracaoEstimada, onPreview, subsc
         const map = {
             'ativo': { color: '#059669', bg: '#ecfdf5', label: 'Ativo' },
             'desconectado': { color: '#e11d48', bg: '#fff1f2', label: 'Desconectado' },
-            'em_ativacao': { color: '#2563eb', bg: '#eff6ff', label: 'Em Ativação' },
+            'em_ativacao': { color: '#2563eb', bg: '#eff6ff', label: 'Aguardando Conexão' },
             'vinculado': { color: '#4f46e5', bg: '#e0e7ff', label: 'Vinculado a Usina' },
             'ativacao': { color: '#2563eb', bg: '#eff6ff', label: 'Ativação' },
             'em_atraso': { color: '#d97706', bg: '#fffbeb', label: 'Em Atraso' },
             'cancelado': { color: '#475569', bg: '#f1f5f9', label: 'Cancelado' },
             'cancelado_inadimplente': { color: '#475569', bg: '#f1f5f9', label: 'Cancelado Inad.' },
-            'aguardando_conexao': { color: branding?.primary_color || '#3b82f6', bg: (branding?.primary_color || '#3b82f6') + '10', label: 'Ag. Conexão' },
+            'aguardando_conexao': { color: branding?.primary_color || '#3b82f6', bg: (branding?.primary_color || '#3b82f6') + '10', label: 'Lista de Rateio' },
             'sem_geracao': { color: '#64748b', bg: '#f8fafc', label: 'Sem Geração' },
             'em_transf_titularidade': { color: '#0ea5e9', bg: '#f0f9ff', label: 'Transf. Titularidade' },
         };
@@ -2398,9 +2398,9 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                     'ativo': 'Ativo',
                     'desconectado': 'Desconectado',
                     'cancelado': 'Cancelado',
-                    'em_ativacao': 'Em Ativação',
+                    'em_ativacao': 'Aguardando Conexão',
                     'vinculado': 'Vinculado',
-                    'aguardando_conexao': 'Aguardando Conexão',
+                    'aguardando_conexao': 'Lista de Rateio',
                     'ativacao': 'Ativação',
                     'em_transf_titularidade': 'Transf. Titularidade'
                 };
@@ -3152,7 +3152,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
         }
 
         const confirmed = await showConfirm(
-            `Gerar a Lista de Rateio da usina "${formData.name}"?\n\nO cálculo usa os dados SALVOS da usina e das UCs: se alterou a ordem de prioridade, o tipo de rateio ou o saldo remanescente, salve antes. Entram as UCs Ativas, Em Atraso e Ag. Conexão, mais a geradora. Se já existir um card "Criada" desta usina, ele é atualizado em vez de duplicado.`,
+            `Gerar a Lista de Rateio da usina "${formData.name}"?\n\nO cálculo usa os dados SALVOS da usina e das UCs: se alterou a ordem de prioridade, o tipo de rateio ou o saldo remanescente, salve antes. Entram as UCs Ativas, Em Atraso e Lista de Rateio, mais a geradora. Se já existir um card "Criada" desta usina, ele é atualizado em vez de duplicado.`,
             'Gerar Lista de Rateio',
             'Sim, Gerar',
             'Cancelar'
@@ -3169,7 +3169,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                 showAlert(
                     u?.lista_rateio_pendente
                         ? 'Esta usina já tem uma lista em processamento na concessionária. O card novo é criado sozinho quando ela for concluída, reprovada ou cancelada.'
-                        : 'Nenhuma UC elegível (Ativa, Em Atraso ou Ag. Conexão) para criar a lista.',
+                        : 'Nenhuma UC elegível (Ativa, Em Atraso ou Lista de Rateio) para criar a lista.',
                     'warning'
                 );
                 return;
@@ -3687,7 +3687,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                             {mudouStatus && (
                                 <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#b45309' }}>
                                     {formData.status === 'gerando'
-                                        ? 'Ao salvar, as UCs vinculadas (exceto desconectadas, canceladas, aguardando conexão e em troca de titularidade) passam para Ativo.'
+                                        ? 'Ao salvar, as UCs vinculadas (exceto desconectadas, canceladas, em lista de rateio e em troca de titularidade) passam para Ativo.'
                                         : 'Alteração pendente: salve a usina para gravar o status.'}
                                 </span>
                             )}
@@ -6395,13 +6395,13 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                     const map = {
                                         'ativo': { color: '#059669', bg: '#ecfdf5', label: 'Ativo' },
                                         'desconectado': { color: '#e11d48', bg: '#fff1f2', label: 'Desconectado' },
-                                        'em_ativacao': { color: '#2563eb', bg: '#eff6ff', label: 'Em Ativação' },
+                                        'em_ativacao': { color: '#2563eb', bg: '#eff6ff', label: 'Aguardando Conexão' },
                                         'vinculado': { color: '#4f46e5', bg: '#e0e7ff', label: 'Vinculado a Usina' },
                                         'ativacao': { color: '#2563eb', bg: '#eff6ff', label: 'Ativação' },
                                         'em_atraso': { color: '#d97706', bg: '#fffbeb', label: 'Em Atraso' },
                                         'cancelado': { color: '#475569', bg: '#f1f5f9', label: 'Cancelado' },
                                         'cancelado_inadimplente': { color: '#475569', bg: '#f1f5f9', label: 'Cancelado Inad.' },
-                                        'aguardando_conexao': { color: branding?.primary_color || '#3b82f6', bg: (branding?.primary_color || '#3b82f6') + '10', label: 'Ag. Conexão' },
+                                        'aguardando_conexao': { color: branding?.primary_color || '#3b82f6', bg: (branding?.primary_color || '#3b82f6') + '10', label: 'Lista de Rateio' },
                                         'sem_geracao': { color: '#64748b', bg: '#f8fafc', label: 'Sem Geração' },
                                         'em_transf_titularidade': { color: '#0ea5e9', bg: '#f0f9ff', label: 'Transf. Titularidade' },
                                     };

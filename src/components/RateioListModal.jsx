@@ -79,10 +79,10 @@ function formatDateBR(isoString) {
 function getUCStatusBadge(status) {
     const map = {
         ativo: { bg: '#dcfce7', color: '#166534', label: 'Ativo' },
-        ativacao: { bg: '#dbeafe', color: '#1d4ed8', label: 'Em Ativação' },
-        em_ativacao: { bg: '#dbeafe', color: '#1d4ed8', label: 'Em Ativação' },
+        ativacao: { bg: '#dbeafe', color: '#1d4ed8', label: 'Aguardando Conexão' },
+        em_ativacao: { bg: '#dbeafe', color: '#1d4ed8', label: 'Aguardando Conexão' },
         vinculado: { bg: '#ede9fe', color: '#6d28d9', label: 'Vinculado' },
-        aguardando_conexao: { bg: '#fef9c3', color: '#92400e', label: 'Ag. Conexão' },
+        aguardando_conexao: { bg: '#fef9c3', color: '#92400e', label: 'Lista de Rateio' },
         desconectado: { bg: '#fee2e2', color: '#991b1b', label: 'Desconectado' },
         desligado_por_tt: { bg: '#ede9fe', color: '#5b21b6', label: 'Desligado por TT' },
         cancelado: { bg: '#f1f5f9', color: '#64748b', label: 'Cancelado' },
@@ -142,7 +142,7 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
         let confirmMsg = `Deseja alterar o status para "${targetCfg.label}"?`;
 
         if (isFinishing) {
-            confirmMsg = 'Ao marcar como Concluída, as UCs desta lista que ainda não compensam (Ag. Conexão, Vinculado, Em Ativação) serão ativadas. UCs Em Atraso e canceladas não são alteradas. Confirmar?';
+            confirmMsg = 'Ao marcar como Concluída, as UCs desta lista que ainda não compensam (Lista de Rateio, Vinculado, Aguardando Conexão) serão ativadas. UCs Em Atraso e canceladas não são alteradas. Confirmar?';
         } else if (targetStatus === 'cancelada') {
             confirmMsg = 'Tem certeza que deseja Cancelar esta lista de rateio?';
         } else if (targetStatus === 'reprovada') {
@@ -650,7 +650,7 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
                         {eligibleUCs.length === 0 ? (
                             <div style={{ padding: '2.5rem', textAlign: 'center', color: '#94a3b8' }}>
                                 <AlertTriangle size={26} style={{ marginBottom: '0.5rem', opacity: 0.4 }} />
-                                <p style={{ margin: 0, fontSize: '0.85rem' }}>Nenhuma UC elegível (Ativa, Em Atraso ou Ag. Conexão) neste rateio.</p>
+                                <p style={{ margin: 0, fontSize: '0.85rem' }}>Nenhuma UC elegível (Ativa, Em Atraso ou Lista de Rateio) neste rateio.</p>
                             </div>
                         ) : (
                             <div style={{ overflowX: 'auto' }}>
