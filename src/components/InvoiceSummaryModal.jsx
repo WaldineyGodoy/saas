@@ -9,6 +9,7 @@ import { createAsaasCharge, cancelAsaasCharge, mergePdf, sendCombinedNotificatio
 import HistoryTimeline, { CollapsibleSection } from './HistoryTimeline';
 import html2canvas from 'html2canvas';
 import ProtocolModal from './ProtocolModal';
+import AcionarDistribuidoraModal from './AcionarDistribuidoraModal';
 import { jsPDF } from 'jspdf';
 import './InvoicesModal.css';
 
@@ -127,6 +128,8 @@ const decomporFatura = (dados, descontoPadrao = 0) => {
 export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, onPaymentSuccess, onViewInvoice, onOpenSandbox }) {
     const { branding } = useBranding();
     const { showAlert, showConfirm } = useUI();
+    // Protocolo de contestação recém-criado que a equipe quer mandar ao agente da central.
+    const [acionarCentral, setAcionarCentral] = useState(null);
     const { profile } = useAuth();
 
     // C3 — este modal chega ao fornecedor por Protocolos (ProtocolModal, botao
@@ -561,6 +564,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
             if (onPaymentSuccess) onPaymentSuccess();
 
             let protoCreated = false;
+            let returnedProtocolId = null;
             if (newStatus === 'inconsistente') {
                 const wantProtocol = await showConfirm(
                     'Deseja abrir um protocolo de contestação para esta conta de energia?',
@@ -589,6 +593,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
 
                         if (protoError) throw protoError;
                         setLinkedProtocol(returnedProtocol);
+                        returnedProtocolId = returnedProtocol.id;
 
                         const contentLog = `Novo protocolo de contestação criado automaticamente: "${title}"`;
                         await supabase.from('crm_history').insert({
@@ -611,6 +616,14 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
 
             if (protoCreated) {
                 showAlert('Status atualizado e protocolo de contestação gerado!', 'success');
+                const ucId = consumerUnit?.id || invoice.uc_id;
+                if (ucId && podeEscrever) {
+                    const querAgente = await showConfirm(
+                        'Quer que o agente da central abra a contestação na distribuidora agora? Ele conversa pelo WhatsApp como B2W procuradora do titular e registra o protocolo da distribuidora aqui.',
+                        'Abrir e acionar a distribuidora'
+                    );
+                    if (querAgente) setAcionarCentral({ ucId, protocolId: returnedProtocolId });
+                }
             } else {
                 showAlert('Status da conta atualizado com sucesso!', 'success');
             }
@@ -2540,6 +2553,19 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                             <p style={{ marginTop: '1rem', fontWeight: 600, fontSize: '1.1rem' }}>Gerando PDF combinado...</p>
                             <p style={{ fontSize: '0.875rem', opacity: 0.8 }}>Mesclando Detalhamento com Boleto Asaas.</p>
                         </div>
+                    )}
+
+                    {acionarCentral && (
+                        <AcionarDistribuidoraModal
+                            consumerUnitId={acionarCentral.ucId}
+                            invoiceId={invoice.id}
+                            protocolId={acionarCentral.protocolId}
+                            tiposPermitidos={['reclamacao']}
+                            tipoInicial="reclamacao"
+                            titulo="Contestar a conta na distribuidora"
+                            onClose={() => setAcionarCentral(null)}
+                            onAcionado={() => { if (onPaymentSuccess) onPaymentSuccess(); }}
+                        />
                     )}
 
                     {isProtocolModalOpen && linkedProtocol && (

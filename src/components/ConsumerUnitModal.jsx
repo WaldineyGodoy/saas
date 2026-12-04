@@ -35,6 +35,8 @@ import SubscriberModal from './SubscriberModal';
 import PowerPlantModal from './PowerPlantModal';
 import InvoiceSummaryModal from './InvoiceSummaryModal';
 import TrocaTitularidadePanel from './TrocaTitularidadePanel';
+import AcionarDistribuidoraModal from './AcionarDistribuidoraModal';
+import { PhoneCall } from 'lucide-react';
 import { ENERGY_PAID_DIVERGENT, energyStatusMatchesFilter } from '../lib/energyBillStatus';
 import { descontoParaGravar, descontoDoPlanoParaCampo } from '../lib/ucDesconto';
 
@@ -70,6 +72,7 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
     const statusAnterior = useRef(null);
 
     const { showAlert, showConfirm } = useUI();
+    const [acionarDistribuidora, setAcionarDistribuidora] = useState(false);
     const { profile } = useAuth();
     const [subscribers, setSubscribers] = useState([]);
     const [suppliers, setSuppliers] = useState([]);
@@ -1557,6 +1560,16 @@ Qualquer dúvida, é só responder esta mensagem.`;
                         </span>
                     )}
                     <div className="uc-modal__actions">
+                        {consumerUnit?.id && ehPapelInterno(profile?.role) && (
+                            <button
+                                type="button"
+                                onClick={() => setAcionarDistribuidora(true)}
+                                className="uc-modal__btn-secondary"
+                                title="O agente da central fala com a distribuidora pelo WhatsApp e registra o protocolo"
+                            >
+                                <PhoneCall size={16} /> Acionar distribuidora
+                            </button>
+                        )}
                         {consumerUnit?.id && (
                             <button
                                 type="button"
@@ -3492,6 +3505,16 @@ Qualquer dúvida, é só responder esta mensagem.`;
                     </div>
                 </div>
             </div>
+
+            {acionarDistribuidora && consumerUnit?.id && (
+                <AcionarDistribuidoraModal
+                    consumerUnitId={consumerUnit.id}
+                    tiposPermitidos={['consulta', 'reclamacao']}
+                    titulo={`Acionar a distribuidora · UC ${formData.numero_uc || ''}`}
+                    onClose={() => setAcionarDistribuidora(false)}
+                    onAcionado={() => setHistoryRefreshTrigger((n) => n + 1)}
+                />
+            )}
 
             {showHistory && consumerUnit?.id && (
                 <HistoryTimeline
