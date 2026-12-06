@@ -163,6 +163,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
     // Qual forma de pagamento esta em curso, para so' o botao clicado dizer
     // "Processando..." enquanto o outro apenas fica desabilitado.
     const [pagandoPor, setPagandoPor] = useState(null); // 'boleto' | 'pix' | null
+    const [conferindoPix, setConferindoPix] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [editData, setEditData] = useState(null);
 
@@ -468,35 +469,16 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
 
             if (r.pendente) {
                 showAlert(
-                    'O Pix foi aceito pela Asaas, mas aguarda autorização no aplicativo da Asaas. '
-                    + 'A conta segue pendente no CRM: depois de autorizar, marque-a como paga.',
+                    'O Pix foi aceito pela Asaas e aguarda autorização no aplicativo da Asaas. '
+                    + 'Depois de autorizar, o CRM marca a conta como paga e lança a baixa no razão sozinho (em até 10 minutos).',
                     'warning'
                 );
                 if (onPaymentSuccess) onPaymentSuccess();
                 return;
             }
 
-            const { error: updateError } = await supabase
-                .from('invoices')
-                .update({
-                    // Mesma regra do boleto: so' energy_bill_status. `status`
-                    // e `asaas_status` sao a cobranca AO ASSINANTE.
-                    energy_bill_status: 'pago',
-                    reading_status: 'success',
-                    reading_checked_at: new Date().toISOString()
-                })
-                .eq('id', invoice.id);
-            if (updateError) throw updateError;
-
-            const { error: ledgerError } = await supabase.rpc('liquidate_concessionaria_payment', {
-                p_invoice_id: invoice.id,
-                p_amount: utilityValue
-            });
-            if (ledgerError) {
-                console.error('Erro ao registrar no ledger:', ledgerError);
-                showAlert('Pix concluído, mas houve um erro ao registrar no Livro Razão.', 'warning');
-            }
-
+            // Pix concluído na hora: a Edge Function já conciliou (conta paga
+            // e baixa no razão). Não repetir aqui, ou a baixa sai em dobro.
             setEnergyStatus('pago');
             setPaymentStatus('success');
             if (onPaymentSuccess) onPaymentSuccess();
@@ -508,6 +490,36 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
         } finally {
             setLoading(false);
             setPagandoPor(null);
+        }
+    };
+
+    // Pergunta à Asaas o andamento do Pix já enviado. A Edge Function marca a
+    // conta paga e lança a baixa no razão quando o Pix conclui; o cron faz o
+    // mesmo a cada 10 minutos, este botão só antecipa.
+    const handleConferirPix = async () => {
+        setConferindoPix(true);
+        try {
+            const { data, error } = await supabase.functions.invoke('conciliar-pix-concessionaria', {
+                body: { invoiceId: invoice.id }
+            });
+            if (error || !data?.success) throw new Error(data?.error || error?.message || 'Falha ao consultar a Asaas.');
+            const r = (data.resultados || [])[0];
+            if (r?.erro) throw new Error(r.erro);
+            if (r?.resultado === 'pago') {
+                setEnergyStatus('pago');
+                showAlert('Pix concluído: conta marcada como paga e baixa lançada no razão.', 'success');
+            } else if (r?.resultado === 'falhou') {
+                showAlert(`A Asaas não concluiu o Pix (${r.status}). A conta foi liberada para novo pagamento.`, 'warning');
+            } else if (r?.resultado === 'divergente') {
+                showAlert('Pix concluído com valor diferente da conta. Baixa não lançada: confira o histórico.', 'warning');
+            } else {
+                showAlert('O Pix ainda não foi concluído na Asaas. Autorize no aplicativo da Asaas.', 'info');
+            }
+            if (onPaymentSuccess) onPaymentSuccess();
+        } catch (e) {
+            showAlert(`Não foi possível conferir o Pix: ${e.message}`, 'error');
+        } finally {
+            setConferindoPix(false);
         }
     };
 
@@ -2022,9 +2034,22 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                         : st === 'SCHEDULED' ? 'Pix agendado'
                                         : 'Pix em processamento na Asaas';
                                     return (
-                                        <span style={selo('#fffbeb', '#92400e', '#fde68a')}>
-                                            <Clock size={14} /> {rotulo}
-                                        </span>
+                                        <div style={grupo}>
+                                            <span style={selo('#fffbeb', '#92400e', '#fde68a')}>
+                                                <Clock size={14} /> {rotulo}
+                                            </span>
+                                            {podeEscrever && st !== 'DONE' && (
+                                                <button
+                                                    onClick={handleConferirPix}
+                                                    disabled={conferindoPix}
+                                                    title="Consultar a Asaas agora (o CRM também confere sozinho a cada 10 minutos)"
+                                                    style={{ ...botaoBase, border: '1.5px solid #cbd5e1', background: '#fff', color: '#475569', cursor: conferindoPix ? 'wait' : 'pointer' }}
+                                                >
+                                                    {conferindoPix ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+                                                    {conferindoPix ? 'Consultando...' : 'Atualizar'}
+                                                </button>
+                                            )}
+                                        </div>
                                     );
                                 }
                                 // Pagar a conta da concessionaria move dinheiro e grava em

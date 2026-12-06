@@ -51,6 +51,10 @@ verify_jwt = true
 [functions.pagar-conta-pix]
 verify_jwt = true
 
+# Concilia o Pix da concessionaria com a Asaas. Cron (x-conciliador-token) ou requireAdmin.
+[functions.conciliar-pix-concessionaria]
+verify_jwt = true
+
 [functions.cancel-autentique-document]
 verify_jwt = true
 

@@ -249,6 +249,19 @@ serve(async (req) => {
         }).eq('id', invoiceId)
         travou = false
 
+        // Pix que já sai concluído (sem autorização pendente) é conciliado
+        // na hora: conta paga e baixa no razão. Os demais ficam para o cron
+        // conciliar-pix-concessionaria.
+        if (t.id && t.status === 'DONE') {
+            const { error: concErr } = await supabase.rpc('fn_conciliar_pix_concessionaria', {
+                p_invoice_id: invoiceId,
+                p_transacao_id: t.id,
+                p_status: 'DONE',
+                p_valor: Number(t.value),
+            })
+            if (concErr) console.error('pagar-conta-pix: conciliação', concErr.message)
+        }
+
         return resposta({
             success: true,
             modo,

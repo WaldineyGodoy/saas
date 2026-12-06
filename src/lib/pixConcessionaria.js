@@ -51,7 +51,6 @@ export async function extrairPixDaConta(supabase, pdfPath) {
 
 const dinheiro = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-const ESTADOS_SEM_CONCLUSAO = ['AWAITING_CRITICAL_ACTION_AUTHORIZATION'];
 const ESTADOS_RECUSADOS = ['REFUSED', 'CANCELLED'];
 
 /**
@@ -102,7 +101,9 @@ export async function pagarContaPorPix({ supabase, invoice, showConfirm }) {
     if (ESTADOS_RECUSADOS.includes(t.status)) {
         throw new Error(`A Asaas recusou o Pix${t.refusalReason ? `: ${t.refusalReason}` : '.'}`);
     }
-    if (ESTADOS_SEM_CONCLUSAO.includes(t.status)) {
+    // Só DONE é pago: é o único estado que a Edge Function concilia na hora.
+    // Qualquer outro fica com o cron conciliar-pix-concessionaria.
+    if (t.status !== 'DONE') {
         return { pago: false, pendente: true, transacao: t, valor: r.valor };
     }
     return { pago: true, transacao: t, valor: r.valor };
