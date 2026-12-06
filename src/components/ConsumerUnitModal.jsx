@@ -2744,7 +2744,7 @@ Qualquer dúvida, é só responder esta mensagem.`;
                             {/* Tab Content: Técnico */}
                             {activeTab === 'tecnico' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '1.25rem' }}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.25rem' }}>
                                         <div>
                                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.4rem', color: '#64748b', fontWeight: 500 }}>Status</label>
                                             <select
@@ -2774,27 +2774,6 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                             />
                                         </div>
                                         
-                                        {/* UC que nunca gera cobranca ao assinante -- caso da
-                                            conta saldo da propria associacao, onde emitir boleto
-                                            seria a B2W cobrando de si mesma. Vira bloqueio em
-                                            fn_auditar_fatura, entao a emissao automatica respeita
-                                            sem depender de alguem lembrar. */}
-                                        <div>
-                                            <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.4rem', color: '#64748b', fontWeight: 500 }}>Faturamento</label>
-                                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', padding: '0.55rem 0.7rem', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', background: formData.nao_faturavel ? '#fef2f2' : 'white' }}>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={!!formData.nao_faturavel}
-                                                    onChange={e => setFormData({ ...formData, nao_faturavel: e.target.checked })}
-                                                    style={{ marginTop: '0.15rem', cursor: 'pointer' }}
-                                                />
-                                                <span style={{ fontSize: '0.78rem', color: '#475569', lineHeight: 1.3 }}>
-                                                    <strong>Não faturável</strong>
-                                                    <br />
-                                                    <span style={{ color: '#94a3b8' }}>Nunca gera cobrança ao assinante.</span>
-                                                </span>
-                                            </label>
-                                        </div>
                                         <div>
                                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.4rem', color: '#64748b', fontWeight: 500 }}>Tipo de Ligação</label>
                                             <select
@@ -3058,6 +3037,56 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                                     <Ban size={15} /> Sem Faturamento
                                                 </button>
                                             </div>
+
+                                            {/* Cobranca ao assinante. UC nao faturavel sai da fila de
+                                                emissao (fn_fila_emissao_faturas) e toda fatura dela e
+                                                barrada em fn_auditar_fatura -- a emissao automatica
+                                                respeita sem depender de alguem lembrar. A conta da
+                                                concessionaria continua sendo lida e devida. */}
+                                            {(() => {
+                                                const naoFaturavel = !!formData.nao_faturavel;
+                                                const alterado = naoFaturavel !== !!consumerUnit?.nao_faturavel;
+                                                return (
+                                                    <div className="cu-cobranca" data-off={naoFaturavel || undefined}>
+                                                        <div className="cu-cobranca__linha">
+                                                            <div className="cu-cobranca__texto">
+                                                                <span id="cu-cobranca-titulo" className="cu-cobranca__titulo">
+                                                                    {naoFaturavel ? 'Não faturável' : 'Cobrança ao assinante'}
+                                                                </span>
+                                                                <span className="cu-cobranca__desc">
+                                                                    {naoFaturavel
+                                                                        ? 'Esta UC não gera fatura nem boleto ao assinante.'
+                                                                        : 'As contas desta UC são faturadas ao assinante a cada ciclo.'}
+                                                                </span>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                role="switch"
+                                                                aria-checked={!naoFaturavel}
+                                                                aria-labelledby="cu-cobranca-titulo"
+                                                                className="cu-cobranca__switch"
+                                                                onClick={() => setFormData({ ...formData, nao_faturavel: !naoFaturavel })}
+                                                            >
+                                                                <span className="cu-cobranca__trilho" aria-hidden="true"><span className="cu-cobranca__botao" /></span>
+                                                                <span className="cu-cobranca__estado">{naoFaturavel ? 'Desligada' : 'Ligada'}</span>
+                                                            </button>
+                                                        </div>
+                                                        {naoFaturavel && (
+                                                            <ul className="cu-cobranca__efeitos">
+                                                                <li>Sai da fila de emissão: nenhuma conta entra em boleto, nem no consolidado.</li>
+                                                                <li>Qualquer fatura dela é barrada pela auditoria.</li>
+                                                                <li>A conta da concessionária continua sendo lida e paga pela B2W.</li>
+                                                                <li>Faturas já emitidas não são canceladas: cancele-as à parte.</li>
+                                                            </ul>
+                                                        )}
+                                                        {alterado && (
+                                                            <p className="cu-cobranca__pendente" role="status">
+                                                                <AlertCircle size={14} aria-hidden="true" /> Alteração pendente: clique em Salvar Unidade para aplicar.
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
                                         </div>
                                     )}
 
