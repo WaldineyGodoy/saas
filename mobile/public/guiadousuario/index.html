@@ -136,8 +136,8 @@ b,strong{font-weight:600;color:var(--ink)}
 
 /* celular */
 .phone{position:relative;border-radius:34px;padding:8px;background:linear-gradient(160deg,#3a362f,#141310 55%);box-shadow:0 30px 60px -28px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.06),inset 0 1px 0 rgba(255,255,255,.1)}
-.scr{position:relative;border-radius:27px;overflow:hidden;background:#0e1225;aspect-ratio:585/1266}
-.scr img{width:100%;height:100%;object-fit:cover}
+.scr{position:relative;border-radius:27px;overflow:hidden;background:#0e1225}
+.scr img{width:100%;height:auto}
 .tap{position:absolute;left:var(--x);top:var(--y);width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;border:3px solid var(--flame-500);box-shadow:0 4px 14px rgba(238,74,34,.35);pointer-events:none}
 .tap::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:3px solid var(--flame-500);animation:pulse 1.9s var(--ease) infinite}
 @keyframes pulse{from{transform:scale(1);opacity:.9}to{transform:scale(1.75);opacity:0}}
@@ -197,6 +197,26 @@ b,strong{font-weight:600;color:var(--ink)}
   .fan{height:320px}
   .fan .phone:nth-child(2){width:min(230px,66vw)}
   .help .btn{width:100%}
+}
+/* impressão / Salvar como PDF */
+@media print{
+  @page{size:A4;margin:0}
+  html,body{-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#0D0D0D}
+  html{scroll-behavior:auto}
+  .toc,.skip,.top-link{display:none!important}
+  .tap::after{animation:none!important}
+  .hero{padding-top:28px}.hero-copy{padding-bottom:20px}
+  .hero h1{font-size:52px}.lead{font-size:16px;margin-top:12px}
+  .fan{height:250px}.fan .phone{width:115px;margin-top:40px}.fan .phone:nth-child(2){width:135px}
+  .profiles{padding-top:28px;padding-bottom:10px}.who div{padding:12px 0}
+  .cap{break-before:page;padding-top:40px;padding-bottom:10px}
+  .cap>.wrap>header{break-after:avoid}
+  .step{display:flex!important;gap:40px;align-items:center;padding:22px 0;break-inside:avoid}
+  .step>.phone{flex:none;width:175px!important;order:0!important;margin:0!important}
+  .step>.pair{flex:none;display:flex;gap:12px;width:auto!important;order:0!important;margin:0!important}
+  .step>.pair .phone{width:175px}
+  .phone,.tip,.help,.footer{break-inside:avoid}
+  .help{padding:36px var(--gutter)}.footer{padding-top:24px}
 }
 </style>
 </head>
@@ -274,13 +294,13 @@ b,strong{font-weight:600;color:var(--ink)}
     </div>
 
     <div class="step">
-      <div class="phone"><div class="scr"><img src="assets/telas/04-plano.webp" alt="Escolha do plano do cliente" width="585" height="1266" loading="lazy"><span class="tap" style="--x:50%;--y:54.6%"></span></div></div>
+      <div class="phone"><div class="scr"><img src="assets/telas/04-plano.webp" alt="Escolha do plano do cliente" width="585" height="853" loading="lazy"><span class="tap" style="--x:50%;--y:54.6%"></span></div></div>
       <div class="txt"><h3><span class="num">3</span>Confira a UC e escolha o plano</h3>
         <p>No topo aparecem o número da UC, o titular e a média de consumo lidos da conta. Abaixo ficam só os planos que valem para a distribuidora do cliente, com o desconto de cada um. Marque um e toque em <span class="k o">Continuar</span>.</p></div>
     </div>
 
     <div class="step">
-      <div class="phone"><div class="scr"><img src="assets/telas/05-documentos.webp" alt="Envio do documento do cliente" width="585" height="1266" loading="lazy"><span class="tap" style="--x:50%;--y:65%"></span></div></div>
+      <div class="phone"><div class="scr"><img src="assets/telas/05-documentos.webp" alt="Envio do documento do cliente" width="585" height="1001" loading="lazy"><span class="tap" style="--x:50%;--y:65%"></span></div></div>
       <div class="txt"><h3><span class="num">4</span>Envie o documento do cliente</h3>
         <p>Escolha se a adesão é de <b>Pessoa física (CPF)</b> ou <b>Empresa (CNPJ)</b>.</p>
         <ul><li>Pessoa física: CNH ou RG, frente e verso legíveis. A CNH já tem tudo em um lado só.</li>
@@ -296,7 +316,7 @@ b,strong{font-weight:600;color:var(--ink)}
     </div>
 
     <div class="step">
-      <div class="phone"><div class="scr"><img src="assets/telas/07-contrato.webp" alt="Contrato enviado ao cliente" width="585" height="1266" loading="lazy"><span class="tap" style="--x:50%;--y:62.9%"></span></div></div>
+      <div class="phone"><div class="scr"><img src="assets/telas/07-contrato.webp" alt="Contrato enviado ao cliente" width="585" height="780" loading="lazy"><span class="tap" style="--x:50%;--y:62.9%"></span></div></div>
       <div class="txt"><h3><span class="num">6</span>O contrato vai para o cliente assinar</h3>
         <p>Toque em <b>Gerar e enviar contrato</b>. O link de assinatura segue para o WhatsApp e o e-mail do cliente. <b>Só ele assina</b>; depois disso a adesão vai para a ativação com a distribuidora.</p>
         <p>Se o cliente não achar a mensagem, use <span class="k o">Enviar pelo WhatsApp</span> ou <span class="k">Compartilhar link</span>. Toque em <b>Atualizar situação</b> para ver se ele já assinou.</p>
@@ -370,14 +390,14 @@ b,strong{font-weight:600;color:var(--ink)}
     </div>
 
     <div class="step">
-      <div class="phone"><div class="scr"><img src="assets/telas/14-nova-uc.webp" alt="Opções para enviar a conta de luz" width="585" height="1266" loading="lazy"><span class="tap" style="--x:50%;--y:73.6%"></span></div></div>
+      <div class="phone"><div class="scr"><img src="assets/telas/14-nova-uc.webp" alt="Opções para enviar a conta de luz" width="585" height="747" loading="lazy"><span class="tap" style="--x:50%;--y:73.6%"></span></div></div>
       <div class="txt"><h3><span class="num">2</span>Envie a conta de luz do imóvel novo</h3>
         <p>Use <span class="k o">Fotografar a conta</span>, <span class="k">Escolher foto da galeria</span> ou <span class="k">Enviar PDF da conta</span>. Em seguida escolha o plano, como no cadastro de um indicado.</p>
         <div class="tip"><b>Distribuidora:</b> por enquanto o app lê contas da Neoenergia Cosern.</div></div>
     </div>
 
     <div class="step">
-      <div class="phone"><div class="scr"><img src="assets/telas/15-nova-uc-confira.webp" alt="Resumo da nova UC antes de assinar" width="585" height="1266" loading="lazy"><span class="tap" style="--x:50%;--y:84.7%"></span></div></div>
+      <div class="phone"><div class="scr"><img src="assets/telas/15-nova-uc-confira.webp" alt="Resumo da nova UC antes de assinar" width="585" height="944" loading="lazy"><span class="tap" style="--x:50%;--y:84.7%"></span></div></div>
       <div class="txt"><h3><span class="num">3</span>Confira e assine o termo aditivo</h3>
         <p>Confira número da UC, titular, ligação, consumo médio, plano, desconto e endereço. Toque em <span class="k o">Gerar termo e assinar</span>: o termo inclui a UC na sua assinatura e você assina ali mesmo.</p>
         <p>Até a assinatura, a UC aparece em <b>Novas UCs em andamento</b>, com o botão <b>Assinar termo</b>. Depois de assinada, ela entra na sua lista de unidades consumidoras.</p></div>
@@ -418,7 +438,7 @@ b,strong{font-weight:600;color:var(--ink)}
     </div>
 
     <div class="step">
-      <div class="phone"><div class="scr"><img src="assets/telas/17-notificacoes.webp" alt="Notificações de novo assinante, recompensa e bônus" width="585" height="1266" loading="lazy"></div></div>
+      <div class="phone"><div class="scr"><img src="assets/telas/17-notificacoes.webp" alt="Notificações de novo assinante, recompensa e bônus" width="585" height="838" loading="lazy"></div></div>
       <div class="txt"><h3>Cada recebimento chega no sino</h3>
         <p>Toque no sino, no alto da tela. O app avisa quando:</p>
         <ul><li>um novo assinante entra na sua rede;</li>
