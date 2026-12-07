@@ -10,6 +10,7 @@ import { FAQ_COTAS } from './bases/cotas-faq.ts'
 import { FAQ_RECEPCAO } from './bases/recepcao-faq.ts'
 import { FAQ_GESTORA } from './bases/gestora-faq.ts'
 import { FAQ_CONSTRUCAO } from './bases/construcao-faq.ts'
+import { FAQ_PARCEIROS } from './bases/parceiros-faq.ts'
 
 /**
  * Bases de conhecimento dos agentes Investidor, Assinatura e Cotas no DeskcommCRM
@@ -32,6 +33,8 @@ import { FAQ_CONSTRUCAO } from './bases/construcao-faq.ts'
  *   - "Gestora — Perguntas e respostas" (faq): texto de bases/gestora-faq.ts (Helena).
  *   - "Gestora: planos vigentes" (documento): gerado de planos_usina ativos por
  *     ponte_deskcomm_gestora_planos (spec 2026-10-25-base-helena-gestora-design.md §5).
+ *   - "Parceiros — Perguntas e respostas" (faq): texto de bases/parceiros-faq.ts (Paula; spec
+ *     2026-12-07-paula-parceiros-design.md).
  *   - "Construção — Perguntas e respostas" (faq): texto de bases/construcao-faq.ts (Leo; spec
  *     2026-10-25-base-leo-construcao-design.md §4).
  * Mudar um FAQ = editar o arquivo e publicar esta funcao de novo.
@@ -67,8 +70,8 @@ type Supa = ReturnType<typeof createClient>
 
 interface Conteudo {
     chave: 'investidor_faq' | 'usinas_a_venda' | 'assinatura_faq' | 'assinatura_cobertura' | 'cotas_faq' | 'usinas_cotas'
-        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'gestora_planos' | 'construcao_faq'
-    categoria: 'usina_investimento' | 'energia_assinatura' | 'cotas' | 'triagem' | 'comercializadora'
+        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'gestora_planos' | 'construcao_faq' | 'parceiros_faq'
+    categoria: 'usina_investimento' | 'energia_assinatura' | 'cotas' | 'triagem' | 'comercializadora' | 'parceiros'
     tipo: 'faq' | 'documento'
     nome: string
     texto: string
@@ -99,7 +102,8 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
     const paresRec = lerFaq(FAQ_RECEPCAO)
     const paresGes = lerFaq(FAQ_GESTORA)
     const paresCon = lerFaq(FAQ_CONSTRUCAO)
-    if (paresInv.length === 0 || paresAss.length === 0 || paresCot.length === 0 || paresRec.length === 0 || paresGes.length === 0 || paresCon.length === 0) throw new Error('faq_vazio')
+    const paresPar = lerFaq(FAQ_PARCEIROS)
+    if (paresInv.length === 0 || paresAss.length === 0 || paresCot.length === 0 || paresRec.length === 0 || paresGes.length === 0 || paresCon.length === 0 || paresPar.length === 0) throw new Error('faq_vazio')
 
     const { data: usinas, error } = await supabase.rpc('ponte_deskcomm_usinas_a_venda')
     if (error) throw new Error(`usinas_ilegiveis: ${error.message}`)
@@ -124,6 +128,7 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
         { chave: 'gestora_faq', categoria: 'comercializadora', tipo: 'faq', nome: 'Gestora — Perguntas e respostas', texto: JSON.stringify(paresGes), pares: paresGes },
         { chave: 'gestora_planos', categoria: 'comercializadora', tipo: 'documento', nome: 'Gestora: planos vigentes', texto: montarGestoraPlanos((planosGes ?? []) as PlanoGestora[]) },
         { chave: 'construcao_faq', categoria: 'usina_investimento', tipo: 'faq', nome: 'Construção — Perguntas e respostas', texto: JSON.stringify(paresCon), pares: paresCon },
+        { chave: 'parceiros_faq', categoria: 'parceiros', tipo: 'faq', nome: 'Parceiros — Perguntas e respostas', texto: JSON.stringify(paresPar), pares: paresPar },
     ]
 }
 
@@ -211,7 +216,8 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
         const script = c.categoria === 'energia_assinatura' ? 'base_assinatura.sql'
             : c.categoria === 'cotas' ? 'base_cotas.sql'
             : c.categoria === 'triagem' ? 'base_bel.sql'
-            : c.categoria === 'comercializadora' ? 'base_helena.sql' : 'base_investidor.sql'
+            : c.categoria === 'comercializadora' ? 'base_helena.sql'
+            : c.categoria === 'parceiros' ? 'base_paula.sql' : 'base_investidor.sql'
         await supabase.rpc('ponte_deskcomm_erro_base', {
             p_onde: 'deskcomm-base', p_mensagem: `fonte ${c.chave} recriada (${fonte.id}): rode scripts/deskcomm/${script}`,
         })

@@ -18,6 +18,7 @@
  */
 
 import { chamarCentral, FERRAMENTAS_CENTRAL, NOMES_CENTRAL, type DependenciasCentral } from './central.ts'
+import { chamarParceiro, FERRAMENTAS_PARCEIRO, NOMES_PARCEIRO, type DependenciasParceiro } from './parceiro.ts'
 
 export interface Concessionaria {
     encontrada: boolean
@@ -40,6 +41,8 @@ export interface Concessionaria {
 export interface Identificacao {
     tipo: 'cliente_ativo' | 'lead_retorno' | 'novo'
     primeiro_nome: string | null
+    /** O telefone é de um parceiro (originador) ativo: assunto do programa vai para a Paula. */
+    parceiro?: boolean
 }
 
 export interface Simulacao {
@@ -71,6 +74,8 @@ export interface StatusAdesao {
 export interface Dependencias {
     /** Ferramentas central_* (agente da central de atendimento). Ausente = indisponível. */
     central?: DependenciasCentral
+    /** Ferramentas da Paula · Parceiros. Ausente = indisponível. */
+    parceiro?: DependenciasParceiro
     concessionaria(cidadeNormalizada: string, uf: string | null): Promise<Concessionaria>
     identificar(telefone: string): Promise<Identificacao>
     simular(cidade: string, uf: string, consumoKwh: number | null, valorReais: number | null,
@@ -178,7 +183,8 @@ export const FERRAMENTAS = [
         title: 'Quem é este contato',
         description:
             'Diz se o contato desta conversa já é cliente ativo da B2W Energia, se é um lead que voltou ' +
-            'ou se é novo, e o primeiro nome cadastrado. Não recebe argumentos: usa o telefone da conversa.',
+            'ou se é novo, o primeiro nome cadastrado e se é parceiro (originador) ativo da B2W (parceiro=true). ' +
+            'Não recebe argumentos: usa o telefone da conversa.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -214,6 +220,7 @@ export const FERRAMENTAS = [
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
     },
+    ...FERRAMENTAS_PARCEIRO,
     ...FERRAMENTAS_CENTRAL,
 ] as const
 
@@ -231,6 +238,10 @@ const resultadoDeFerramenta = (dados: unknown, erro = false) => ({
 })
 
 async function chamarFerramenta(nome: string, args: any, ctx: Contexto, deps: Dependencias) {
+    if (NOMES_PARCEIRO.has(nome)) {
+        const r = await chamarParceiro(nome, normalizarTelefone(ctx.telefone), deps.parceiro)
+        return resultadoDeFerramenta(r.dados, r.erro)
+    }
     if (NOMES_CENTRAL.has(nome)) {
         const r = await chamarCentral(nome, args, normalizarTelefone(ctx.telefone), deps.central)
         return resultadoDeFerramenta(r.dados, r.erro)
@@ -250,7 +261,7 @@ async function chamarFerramenta(nome: string, args: any, ctx: Contexto, deps: De
     }
     if (nome === 'b2w_identificar_contato') {
         const telefone = normalizarTelefone(ctx.telefone)
-        if (!telefone) return resultadoDeFerramenta({ tipo: 'novo', primeiro_nome: null })
+        if (!telefone) return resultadoDeFerramenta({ tipo: 'novo', primeiro_nome: null, parceiro: false })
         return resultadoDeFerramenta(await deps.identificar(telefone))
     }
     if (nome === 'b2w_simular_assinatura') {
