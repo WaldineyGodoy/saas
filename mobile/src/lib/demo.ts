@@ -148,11 +148,11 @@ export const demoRpc = (fn: string, args?: Record<string, unknown>): unknown => 
         clientes: { interessado: 0, adesao: 0, assinatura: 0, ativacao: 0, ativo: 0 }, comissao: 3.1 },
     ];
     case 'app_equipe_clientes': return [
-      { id: '00000000-0000-4000-8000-0000000000f1', tipo: 'assinante', nome: 'Rita Gomes', etapa: 'ativo', numero_uc: '7012340001', cidade: 'Natal', uf: 'RN', consumo_kwh: 540, comissao: 7.2, criado_em: '2025-04-05T12:00:00Z' },
-      { id: '00000000-0000-4000-8000-0000000000f2', tipo: 'assinante', nome: 'Sérgio Melo', etapa: 'ativo', numero_uc: '7012340002', cidade: 'Natal', uf: 'RN', consumo_kwh: 410, comissao: 5.2, criado_em: '2025-04-04T12:00:00Z' },
-      { id: '00000000-0000-4000-8000-0000000000f3', tipo: 'assinante', nome: 'Tânia Rocha', etapa: 'assinatura', numero_uc: '7012340003', cidade: 'Parnamirim', uf: 'RN', consumo_kwh: 300, comissao: 0, criado_em: '2025-04-09T12:00:00Z' },
-      { id: '00000000-0000-4000-8000-0000000000f4', tipo: 'assinante', nome: 'Ulisses Dias', etapa: 'adesao', numero_uc: null, cidade: 'Natal', uf: 'RN', consumo_kwh: null, comissao: 0, criado_em: '2025-04-10T12:00:00Z' },
-      { id: '00000000-0000-4000-8000-0000000000f5', tipo: 'lead', nome: 'Vera Lopes', etapa: 'interessado', numero_uc: null, cidade: 'Mossoró', uf: 'RN', consumo_kwh: 260, comissao: 0, criado_em: '2025-04-11T12:00:00Z' },
+      { id: '00000000-0000-4000-8000-0000000000f1', tipo: 'assinante', nome: 'Rita Gomes', etapa: 'ativo', numero_uc: '7012340001', cidade: 'Natal', uf: 'RN', consumo_kwh: 540, comissao: 7.2, criado_em: '2025-04-05T12:00:00Z', telefone: '84999990011', email: 'rita@example.com' },
+      { id: '00000000-0000-4000-8000-0000000000f2', tipo: 'assinante', nome: 'Sérgio Melo', etapa: 'ativo', numero_uc: '7012340002', cidade: 'Natal', uf: 'RN', consumo_kwh: 410, comissao: 5.2, criado_em: '2025-04-04T12:00:00Z', telefone: '84999990012', email: 'sergio@example.com' },
+      { id: '00000000-0000-4000-8000-0000000000f3', tipo: 'assinante', nome: 'Tânia Rocha', etapa: 'assinatura', numero_uc: '7012340003', cidade: 'Parnamirim', uf: 'RN', consumo_kwh: 300, comissao: 0, criado_em: '2025-04-09T12:00:00Z', telefone: '84999990013', email: 'tania@example.com' },
+      { id: '00000000-0000-4000-8000-0000000000f4', tipo: 'assinante', nome: 'Ulisses Dias', etapa: 'adesao', numero_uc: null, cidade: 'Natal', uf: 'RN', consumo_kwh: null, comissao: 0, criado_em: '2025-04-10T12:00:00Z', telefone: '84999990014', email: null },
+      { id: '00000000-0000-4000-8000-0000000000f5', tipo: 'lead', nome: 'Vera Lopes', etapa: 'interessado', numero_uc: null, cidade: 'Mossoró', uf: 'RN', consumo_kwh: 260, comissao: 0, criado_em: '2025-04-11T12:00:00Z', telefone: '84999990015', email: 'vera@example.com' },
     ];
     default: return null;
   }

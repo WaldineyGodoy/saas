@@ -11,9 +11,11 @@
 --                                     clientes por etapa e a comissao que o
 --                                     Lider ja recebeu sobre a carteira deles.
 --   app_equipe_clientes(parceiro)  -> clientes de UM parceiro da equipe:
---                                     nome, etapa, UC, cidade, consumo e a
---                                     comissao do Lider. SEM CPF/CNPJ, telefone
---                                     ou e-mail do cliente final.
+--                                     nome, etapa, UC, cidade, consumo, a
+--                                     comissao do Lider, telefone e e-mail.
+--                                     SEM CPF/CNPJ nem documentos (dono,
+--                                     08/12/2026: "pode mostrar somente
+--                                     telefone e email ao lider").
 --
 -- Comissao do Lider = beneficiario papel 'lider' com id = Lider nas
 -- recompensas aplicadas das faturas (motor do split, 20260928b/e).
@@ -57,9 +59,11 @@ GRANT EXECUTE ON FUNCTION public.fn_comissao_lider_assinante(uuid, uuid) TO serv
 
 -- --------------------------------------------------------------- clientes de um parceiro
 -- Interna: sem checagem de quem chama (as RPCs do app checam).
-CREATE OR REPLACE FUNCTION public.fn_clientes_parceiro_lider(p_parceiro uuid, p_lider uuid)
+DROP FUNCTION IF EXISTS public.fn_clientes_parceiro_lider(uuid, uuid);
+CREATE FUNCTION public.fn_clientes_parceiro_lider(p_parceiro uuid, p_lider uuid)
 RETURNS TABLE(id uuid, tipo text, nome text, etapa text, numero_uc text, cidade text, uf text,
-              consumo_kwh numeric, comissao numeric, criado_em timestamptz)
+              consumo_kwh numeric, comissao numeric, criado_em timestamptz,
+              telefone text, email text)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $$
@@ -68,7 +72,8 @@ AS $$
          u.numero_uc, s.cidade, s.uf,
          CASE WHEN u.franquia ~ '^[0-9]+(\.[0-9]+)?$' THEN u.franquia::numeric END,
          public.fn_comissao_lider_assinante(s.id, p_lider),
-         s.created_at
+         s.created_at,
+         s.phone::text, nullif(lower(btrim(s.email)), '')
     FROM public.subscribers s
     LEFT JOIN LATERAL (
           SELECT c.numero_uc, c.franquia::text AS franquia FROM public.consumer_units c
@@ -78,7 +83,8 @@ AS $$
   UNION ALL
   SELECT l.id, 'lead', l.name, 'interessado', NULL, l.cidade, l.uf,
          CASE WHEN l.consumo_kwh::text ~ '^[0-9]+(\.[0-9]+)?$' THEN l.consumo_kwh::text::numeric END,
-         0, l.created_at
+         0, l.created_at,
+         l.phone::text, nullif(lower(btrim(l.email)), '')
     FROM public.leads l
    WHERE l.originator_id = p_parceiro
      AND l.arquivado_em IS NULL
@@ -158,7 +164,8 @@ BEGIN
     SELECT coalesce(jsonb_agg(jsonb_build_object(
              'id', c.id, 'tipo', c.tipo, 'nome', c.nome, 'etapa', c.etapa,
              'numero_uc', c.numero_uc, 'cidade', c.cidade, 'uf', c.uf,
-             'consumo_kwh', c.consumo_kwh, 'comissao', c.comissao, 'criado_em', c.criado_em)
+             'consumo_kwh', c.consumo_kwh, 'comissao', c.comissao, 'criado_em', c.criado_em,
+             'telefone', public.fn_telefone_br(c.telefone), 'email', c.email)
              ORDER BY c.criado_em DESC), '[]'::jsonb)
       FROM public.fn_clientes_parceiro_lider(p_parceiro, v_uid) c
   );

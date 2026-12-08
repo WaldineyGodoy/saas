@@ -16,11 +16,12 @@ export type ParceiroEquipe = {
   comissao: number;
 };
 
-/** Cliente de um parceiro da equipe, sem CPF/CNPJ, telefone ou e-mail. */
+/** Cliente de um parceiro da equipe: telefone e e-mail sim, CPF/CNPJ não (dono, 08/12/2026). */
 export type ClienteEquipe = {
   id: string; tipo: 'assinante' | 'lead'; nome: string; etapa: string;
   numero_uc: string | null; cidade: string | null; uf: string | null;
   consumo_kwh: number | null; comissao: number; criado_em: string;
+  telefone?: string | null; email?: string | null;
 };
 
 export type FiltroEquipe = 'todos' | 'ativos' | 'inativos';

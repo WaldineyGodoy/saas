@@ -1,7 +1,10 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-import { Badge, Card, Chip, Divider, Empty, ErrorState, Hero, Loading, Metric, Row, Screen } from '../../components/ui';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { WhatsAppIcon } from '../../components/WhatsAppIcon';
+import { Badge, Card, Chip, Divider, Empty, ErrorState, Hero, Icon, Loading, Metric, Row, Screen } from '../../components/ui';
+import { foneConvite } from '../../lib/convites';
+import { whatsappPara } from '../../lib/links';
 import { useClientesEquipe } from '../../lib/api';
 import { fmtBRL, fmtKwh, iniciais } from '../../lib/format';
 import { grupoParceiro, ROTULO_PARCEIRO, type GrupoParceiro } from '../../lib/status';
@@ -19,8 +22,8 @@ const ABAS: { key: GrupoParceiro | 'todos'; label: string }[] = [
 
 /**
  * Clientes de um parceiro da equipe (Líder, 08/12/2026). Mostra etapa, UC,
- * cidade e a comissão do Líder; não mostra CPF, telefone nem e-mail do
- * cliente final (a RPC não devolve).
+ * cidade, a comissão do Líder, telefone e e-mail; não mostra CPF/CNPJ nem
+ * documentos (decisão do dono: "pode mostrar somente telefone e email ao lider").
  */
 export default function ClientesDoParceiro() {
   const { parceiroId, nome } = useLocalSearchParams<{ parceiroId: string; nome?: string }>();
@@ -78,11 +81,36 @@ export default function ClientesDoParceiro() {
                     <Text style={[type.bodySm, { color: c.comissao > 0 ? colors.statusVerified : colors.inkSecondary }]}>{`Sua comissão: ${fmtBRL(c.comissao)}`}</Text>
                   )}
                 </Row>
+                {c.telefone || c.email ? <Contato telefone={c.telefone} email={c.email} /> : null}
               </Card>
             );
           })}
         </>
       )}
     </Screen>
+  );
+}
+
+/** Telefone (abre o WhatsApp) e e-mail (abre o app de e-mail) do cliente. */
+function Contato({ telefone, email }: { telefone?: string | null; email?: string | null }) {
+  return (
+    <View style={{ gap: 6 }}>
+      {telefone ? (
+        <Pressable accessibilityRole="link" accessibilityLabel={`WhatsApp ${foneConvite(telefone)}`}
+          onPress={() => Linking.openURL(whatsappPara(telefone, ''))}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 }}>
+          <WhatsAppIcon size={16} color={colors.statusVerified} />
+          <Text style={[type.bodySm, { color: colors.onSurface }]}>{foneConvite(telefone)}</Text>
+        </Pressable>
+      ) : null}
+      {email ? (
+        <Pressable accessibilityRole="link" accessibilityLabel={`E-mail ${email}`}
+          onPress={() => Linking.openURL(`mailto:${email}`)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 }}>
+          <Icon name="mail-outline" size={16} color={colors.inkSecondary} />
+          <Text style={[type.bodySm, { color: colors.onSurface, flexShrink: 1 }]} numberOfLines={1}>{email}</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
