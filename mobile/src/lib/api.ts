@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { ClienteEquipe, ParceiroEquipe } from './equipe';
 import { bytesDoBase64 } from './captura';
 import { DEMO, demoRpc } from './demo';
 import { supabase } from './supabase';
@@ -333,6 +334,14 @@ export const convidarParceiro = (dados: { nome: string; email: string; telefone:
     { p_nome: dados.nome, p_email: dados.email, p_telefone: dados.telefone });
 
 export const cancelarConviteParceiro = (id: string) => rpc<void>('app_cancelar_convite_parceiro', { p_id: id });
+
+/** Minha equipe do Líder (08/12/2026): parceiros por convite ou por link. */
+export const useMinhaEquipe = (enabled = true) =>
+  useQuery({ queryKey: ['minha-equipe'], queryFn: () => rpc<ParceiroEquipe[]>('app_minha_equipe'), enabled });
+
+/** Clientes de um parceiro da equipe (sem CPF, telefone ou e-mail). */
+export const useClientesEquipe = (parceiroId: string | undefined) =>
+  useQuery({ queryKey: ['equipe-clientes', parceiroId], queryFn: () => rpc<ClienteEquipe[]>('app_equipe_clientes', { p_parceiro: parceiroId }), enabled: Boolean(parceiroId) });
 
 // ---------------------------------------------------------------------------
 // Adesão assistida: o Parceiro Power cadastra um novo assinante para a rede

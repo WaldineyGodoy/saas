@@ -61,6 +61,7 @@ export default function HomeConnect() {
       ) : null}
       {ehParceiro ? <CadastrarAssinante /> : null}
       {linkRecruta ? <ConvidarParceiro /> : null}
+      {linkRecruta ? <MinhaEquipe /> : null}
       {sub && pode ? <LinkIndicacao link={link} texto={textoIndicacao(sub.name, link)} bonus={linkPar ? 'Cashback na sua fatura' : undefined} /> : null}
       {linkPar ? (
         <LinkIndicacao titulo="Seu link de Parceiro Power" bonus="Comissão por cliente" link={linkPar} texto={textoConviteParceiro(parceiro.data?.name, linkPar)} />
@@ -102,6 +103,22 @@ function ConvidarParceiro() {
       <View style={{ flex: 1 }}>
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Cadastrar Parceiro Power</Text>
         <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Novo parceiro para minha equipe</Text>
+      </View>
+      <Icon name="chevron-right" color={colors.secondary} />
+    </Card>
+  );
+}
+
+/** Líder: parceiros da equipe (convite ou link) e os clientes deles (08/12/2026). */
+function MinhaEquipe() {
+  return (
+    <Card onPress={() => router.push('/minha-equipe')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.secondary, borderWidth: 1 }}>
+      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.secondary, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="groups" size={24} color={colors.onPrimary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[type.headlineSm, { color: colors.onSurface }]}>Minha equipe</Text>
+        <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Parceiros da equipe e seus clientes</Text>
       </View>
       <Icon name="chevron-right" color={colors.secondary} />
     </Card>

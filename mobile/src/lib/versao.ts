@@ -12,6 +12,6 @@
  * aceita versão menor que a já aprovada. A cada versão: subir VERSAO_APP,
  * NOVIDADES_DA_VERSAO e também expo.version (o Y da loja para melhorias, o Z para correções).
  */
-export const VERSAO_APP = '1.91.0';
+export const VERSAO_APP = '1.92.0';
 
-export const NOVIDADES_DA_VERSAO = 'Novo: ao registrar o convite de um Parceiro Power, botões para copiar o link, enviar pelo WhatsApp, compartilhar e mostrar o QR Code. O convite do Líder agora fica só em Cadastrar Parceiro Power, e os botões de WhatsApp usam o ícone oficial.';
+export const NOVIDADES_DA_VERSAO = 'Novo para o Líder: Minha equipe, no Home Connect. Mostra todos os Parceiros Power da equipe, por convite ou pelo seu link, com clientes por etapa e a sua comissão. Toque no parceiro para ver os clientes dele.';
