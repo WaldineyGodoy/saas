@@ -13,6 +13,8 @@
 create or replace function public.fn_consumer_units_plano_ativo()
 returns trigger
 language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
 as $$
 DECLARE
     v_plano record;
