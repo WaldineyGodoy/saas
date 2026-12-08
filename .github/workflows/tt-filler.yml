@@ -65,6 +65,20 @@ jobs:
           SLOW_MO: '0'
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" node tt_filler.js --auto-enviar
 
+      # Reconferência diária (pg_cron `tt-reconferir` dispara com o motivo
+      # "reconferencia diaria"): TTs protocoladas cuja UC ainda não constava na
+      # lista da UG. Só lê a lista; nenhum clique de envio. Roda mesmo se o passo
+      # anterior falhar, porque não depende dele.
+      - name: Reconferir TTs protocoladas (só leitura)
+        if: (success() || failure()) && contains(github.event.inputs.reason, 'reconferencia')
+        working-directory: scraper
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          HEADLESS: 'false'
+          SLOW_MO: '0'
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" node tt_filler.js --reconferir
+
       - name: Upload Debug Screenshots
         if: always()
         uses: actions/upload-artifact@v4
