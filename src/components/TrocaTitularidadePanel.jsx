@@ -35,7 +35,9 @@ const EVENTOS = {
     recusada: 'TT recusada pela concessionária',
     concluida: 'TT concluída',
     auditoria_aberta: 'Auditoria aberta: o CRM não tinha conta em atraso',
-    auditoria_resolvida: 'Auditoria concluída'
+    auditoria_resolvida: 'Auditoria concluída',
+    reconferencia_alerta: 'Reconferência: conferir no portal',
+    reconferencia_erro: 'Reconferência do robô falhou'
 };
 
 const label = { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: '0.4rem' };
@@ -289,6 +291,20 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
                     {tt.auditoria_resolvida_em && (
                         <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.6rem 0.8rem', fontSize: '0.8rem', color: '#475569' }}>
                             <b>Auditoria concluída em {fmtData(tt.auditoria_resolvida_em)}:</b> {tt.auditoria_nota}
+                        </div>
+                    )}
+
+                    {['protocolada', 'em_analise'].includes(tt.status) && tt.reconferencia_alerta_em && (
+                        <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.8rem', fontSize: '0.82rem', color: '#92400e', lineHeight: 1.5 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}>
+                                <AlertCircle size={15} /> Conferir no portal desde {fmtData(tt.reconferencia_alerta_em)}
+                            </div>
+                            <div>{tt.reconferencia_alerta}</div>
+                        </div>
+                    )}
+                    {['protocolada', 'em_analise'].includes(tt.status) && tt.reconferida_em && (
+                        <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                            O robô procura a UC na lista da UG uma vez por dia. Última procura: {fmtData(tt.reconferida_em)} ({tt.reconferencias} até agora). Quando a UC aparecer, a TT é concluída sozinha.
                         </div>
                     )}
 

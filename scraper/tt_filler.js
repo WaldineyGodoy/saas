@@ -35,6 +35,7 @@
  *   node tt_filler.js --tt <uuid>     # só uma
  *   node tt_filler.js --auto-enviar   # sem confirmação humana, só se as conferências passarem
  *   node tt_filler.js --tt <uuid> --ate-resumo   # ensaio: para no passo 4, não envia
+ *   node tt_filler.js --reconferir    # só lê: TTs 'protocolada' cuja UC já consta na lista da UG viram concluídas
  */
 
 const { chromium } = require('playwright');
@@ -54,6 +55,7 @@ const args = process.argv.slice(2);
 const argTt = args.includes('--tt') ? args[args.indexOf('--tt') + 1] : null;
 const ATE_RESUMO = args.includes('--ate-resumo');
 const AUTO_ENVIAR = args.includes('--auto-enviar');
+const RECONFERIR = args.includes('--reconferir');
 
 // ------------------------------------------------------------------ utilidades
 
@@ -292,13 +294,13 @@ async function rpc(nome, params) {
     return data;
 }
 
-async function carregarTTs() {
+async function carregarTTs(statusFila = ['a_iniciar']) {
     let q = supabase.from('uc_transferencias_titularidade')
-        .select(`id, status, numero_uc_origem, cessionario_id,
+        .select(`id, status, protocolo, numero_uc_origem, cessionario_id,
                  uc:consumer_units!uc_transferencias_titularidade_uc_id_fkey (id, numero_uc, address, titular_conta),
                  ug:consumer_units!uc_transferencias_titularidade_ug_id_fkey (id, numero_uc, concessionaria, address, titular_fatura_id, subscriber_id),
                  cessionario:subscribers!uc_transferencias_titularidade_cessionario_id_fkey (id, name, cpf_cnpj)`);
-    q = argTt ? q.eq('id', argTt) : q.eq('status', 'a_iniciar');
+    q = argTt ? q.eq('id', argTt) : q.in('status', statusFila);
     const { data, error } = await q.order('criado_em');
     if (error) throw new Error(`Leitura das TTs: ${error.message}`);
     return data || [];
@@ -690,7 +692,98 @@ async function conferir(browser, tt, protocolo) {
     }
 }
 
+// ------------------------------------------------------------------ reconferência diária
+
+/**
+ * --reconferir: TTs já protocoladas cuja UC ainda não constava na lista da UG
+ * (07/12/2026: duas da Bom Jesus II ficaram assim). Uma vez por dia o banco
+ * dispara o workflow com o motivo "reconferencia diaria"; o robô entra com a
+ * credencial de cada UG e SÓ LÊ a lista. Nenhum clique de envio.
+ *
+ * Função pura: agrupa por UG (um login por UG) e decide o que fazer com cada TT.
+ * Número antigo (9–10 dígitos) muda na TT e só a diferença entre as listas
+ * "antes/depois" do envio o revela — sem o "antes", vai para conferência humana.
+ */
+function planejarReconferencia(tts) {
+    const grupos = new Map();
+    for (const tt of tts) {
+        const chave = tt.ug?.id || `sem-ug:${tt.id}`;
+        if (!grupos.has(chave)) grupos.set(chave, { ug: tt.ug, procurar: [], numeroAntigo: [] });
+        const g = grupos.get(chave);
+        (numeroMudaNaTT(tt.numero_uc_origem) ? g.numeroAntigo : g.procurar).push(tt);
+    }
+    return [...grupos.values()];
+}
+
+async function registrarReconferencia(tt, motivo, detalhe = null) {
+    await rpc('fn_tt_registrar_reconferencia', { p_tt_id: tt.id, p_motivo: motivo, p_detalhe: detalhe })
+        .catch((e) => console.error(`   [TT] Não registrei a reconferência da TT ${tt.id}: ${e.message}`));
+}
+
+async function reconferirUG(browser, grupo) {
+    for (const tt of grupo.numeroAntigo) {
+        console.log(`   [TT] UC ${tt.numero_uc_origem}: número antigo, o novo não é detectável depois do envio — conferência humana.`);
+        await registrarReconferencia(tt, 'numero_antigo');
+    }
+    if (!grupo.procurar.length) return;
+
+    const [primeira] = grupo.procurar;
+    console.log(`\n=== Reconferência — UG ${grupo.ug?.numero_uc} (${grupo.procurar.length} TT) ===`);
+    const context = await browser.newContext(neoenergia.contextOptions());
+    const page = await context.newPage();
+    const ctx = { log: (m) => console.log(m), screenshot: (n) => print(page, n), downloadDir: './downloads' };
+    try {
+        await neoenergia.login(page, await credencialDaUG(primeira), ctx);
+        await neoenergia.selecionarEscopo(page, neoenergia.resolverEscopo({ uf: grupo.ug?.address?.uf, concessionaria: grupo.ug?.concessionaria }), ctx);
+    } catch (e) {
+        await print(page, `tt_reconferir_${so(grupo.ug?.numero_uc)}_login`);
+        console.log(`   [TT] Não entrei no portal da UG: ${e.message}`);
+        for (const tt of grupo.procurar) await registrarReconferencia(tt, 'erro', `Login na UG: ${e.message}`);
+        await context.close().catch(() => {});
+        return;
+    }
+    try {
+        for (const tt of grupo.procurar) {
+            const numeroUC = so(tt.numero_uc_origem);
+            try {
+                if (tt.cessionario_id !== primeira.cessionario_id) {
+                    throw new ParadaTT('Cessionário diferente das outras TTs da mesma UG; confira o cadastro.');
+                }
+                const achou = await ucNaLista(page, numeroUC);
+                await print(page, `tt_${numeroUC}_reconferencia`);
+                if (achou) {
+                    await rpc('fn_concluir_tt', { p_tt_id: tt.id, p_numero_uc_novo: null });
+                    console.log(`   [TT] Concluída: UC ${numeroUC} consta na lista da UG (protocolo ${tt.protocolo || '-'}).`);
+                } else {
+                    console.log(`   [TT] UC ${numeroUC} ainda não consta na lista da UG (protocolo ${tt.protocolo || '-'}).`);
+                    await registrarReconferencia(tt, 'nao_consta');
+                }
+            } catch (e) {
+                console.log(`   [TT] Reconferência da UC ${numeroUC} falhou: ${e.message}`);
+                await registrarReconferencia(tt, 'erro', e.message);
+            }
+        }
+    } finally {
+        await context.close().catch(() => {});
+    }
+}
+
+async function reconferir() {
+    const tts = await carregarTTs(['protocolada', 'em_analise']);
+    if (!tts.length) { console.log('Nenhuma TT protocolada a reconferir.'); return; }
+    const grupos = planejarReconferencia(tts);
+    console.log(`${tts.length} TT(s) protocolada(s) a reconferir em ${grupos.length} UG(s).`);
+    const precisaPortal = grupos.some((g) => g.procurar.length);
+    const browser = precisaPortal ? await chromium.launch(neoenergia.launchOptions()) : null;
+    try {
+        for (const g of grupos) await reconferirUG(browser, g);
+    } finally {
+        if (browser) await browser.close().catch(() => {});
+    }
+}
+
 async function main() {
+    if (RECONFERIR) { await reconferir(); return; }
     if (args.includes('--conferir')) {
         const protocolo = args[args.indexOf('--conferir') + 1];
         if (!argTt || !protocolo) throw new Error('Uso: --tt <uuid> --conferir <protocolo>');
@@ -717,4 +810,4 @@ if (require.main === module) {
     main().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { conferirEndereco, vencimentoPreferido, valorDoDebito, numeroMudaNaTT, avaliarEnvioAutomatico };
+module.exports = { conferirEndereco, vencimentoPreferido, valorDoDebito, numeroMudaNaTT, avaliarEnvioAutomatico, planejarReconferencia };

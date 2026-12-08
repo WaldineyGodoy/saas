@@ -1,7 +1,7 @@
 // node --test scraper/tt_filler.test.js  (precisa de playwright, dotenv e supabase-js instalados)
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { avaliarEnvioAutomatico } = require('./tt_filler');
+const { avaliarEnvioAutomatico, planejarReconferencia } = require('./tt_filler');
 
 const ok = () => ({
     endereco: { ok: true, achados: [] },
@@ -32,4 +32,35 @@ test('sem vencimento escolhido barra o envio', () => {
 test('dados ausentes nunca liberam: na dúvida, não envia', () => {
     assert.equal(avaliarEnvioAutomatico(undefined).length, 4);
     assert.equal(avaliarEnvioAutomatico({}).length, 4);
+});
+
+// ------------------------------------------------------------------ reconferência
+
+const tt = (id, ug, numero, cessionario = 'c1') =>
+    ({ id, numero_uc_origem: numero, cessionario_id: cessionario, ug: { id: ug, numero_uc: `ug-${ug}` } });
+
+test('reconferência: um grupo por UG, para logar uma vez só', () => {
+    const grupos = planejarReconferencia([
+        tt('a', 'ug1', '53958003208'),
+        tt('b', 'ug1', '137114503299'),
+        tt('c', 'ug2', '228989503269'),
+    ]);
+    assert.equal(grupos.length, 2);
+    assert.deepEqual(grupos[0].procurar.map((t) => t.id), ['a', 'b']);
+    assert.deepEqual(grupos[1].procurar.map((t) => t.id), ['c']);
+});
+
+test('reconferência: número antigo (9-10 dígitos) não é procurado, vai para conferência humana', () => {
+    const [g] = planejarReconferencia([tt('a', 'ug1', '7012345678'), tt('b', 'ug1', '0070123456'), tt('c', 'ug1', '53958003208')]);
+    assert.deepEqual(g.numeroAntigo.map((t) => t.id), ['a', 'b']);
+    assert.deepEqual(g.procurar.map((t) => t.id), ['c']);
+});
+
+test('reconferência: TT sem UG não se mistura com outra', () => {
+    const grupos = planejarReconferencia([{ id: 'x', numero_uc_origem: '53958003208' }, { id: 'y', numero_uc_origem: '53958003208' }]);
+    assert.equal(grupos.length, 2);
+});
+
+test('reconferência: fila vazia não abre portal', () => {
+    assert.deepEqual(planejarReconferencia([]), []);
 });
