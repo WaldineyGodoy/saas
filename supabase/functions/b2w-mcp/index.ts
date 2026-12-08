@@ -1,11 +1,16 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
+import { criarDependenciasCentral } from './central-io.ts'
+import type { PlanoCru } from './parceiro.ts'
 import { responder, tokenConfere, type Concessionaria, type Identificacao, type Simulacao, type StatusAdesao } from './logica.ts'
 
 /**
  * b2w-mcp — servidor MCP (Streamable HTTP, resposta em JSON) cadastrado no
- * DeskcommCRM como servidor externo. Ferramentas so de leitura:
+ * DeskcommCRM como servidor externo. Ferramentas de leitura:
  * b2w_concessionaria, b2w_identificar_contato, b2w_simular_assinatura e
- * b2w_status_adesao (logica.ts).
+ * b2w_status_adesao (logica.ts); b2w_parceiro e b2w_programa_parceiros da Paula
+ * (parceiro.ts); e as central_* do agente da central de
+ * atendimento (central.ts / central-io.ts), que so valem na conversa com a
+ * distribuidora.
  *
  * Autenticacao: Authorization: Bearer <B2W_MCP_TOKEN> (Secrets da funcao; a
  * mesma chave cadastrada no Deskcomm). Publicada com verify_jwt = false porque
@@ -34,6 +39,19 @@ Deno.serve(async (req) => {
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const deps = {
+        central: criarDependenciasCentral(supabase),
+        parceiro: {
+            async parceiro(telefone: string) {
+                const { data, error } = await supabase.rpc('b2w_mcp_parceiro', { p_telefone: telefone })
+                if (error) throw error
+                return data as Record<string, unknown>
+            },
+            async programa() {
+                const { data, error } = await supabase.rpc('b2w_mcp_programa_parceiros')
+                if (error) throw error
+                return data as { planos: PlanoCru[] }
+            },
+        },
         async concessionaria(cidade: string, uf: string | null): Promise<Concessionaria> {
             const { data, error } = await supabase.rpc('b2w_mcp_concessionaria', { p_cidade: cidade, p_uf: uf })
             if (error) throw error
