@@ -12,6 +12,8 @@ export default function Invest() {
   const perfil = usePerfil();
   const usinas = useMinhasUsinas();
   const [busca, setBusca] = useState('');
+  const receita = (usinas.data ?? []).reduce((t, u) => t + (Number(u.receita_mes) || 0), 0);
+  const geracao = (usinas.data ?? []).reduce((t, u) => t + (Number(u.geracao_mes_kwh) || 0), 0);
   const lista = (usinas.data ?? []).filter((u) => {
     const q = busca.trim().toLowerCase();
     return !q || `${u.name} ${enderecoCurto(u.address)}`.toLowerCase().includes(q);
@@ -20,6 +22,13 @@ export default function Invest() {
   return (
     <Screen refreshing={usinas.isRefetching} onRefresh={() => usinas.refetch()}>
       <Hero kicker={`Olá, ${primeiroNome(perfil.data?.name)}`} title="Usina de investimento" subtitle="Rentabilize o seu capital gerando energia limpa e renovável." />
+      {/* Receita das usinas (saiu da Tela Inicial, dono 08/12/2026). */}
+      {(usinas.data?.length ?? 0) > 0 ? (
+        <Row>
+          <Metric label="Receita usinas" value={fmtBRL(receita)} icon="payments" iconColor={colors.accentSolar} foot={`${usinas.data?.length ?? 0} usinas`} footIcon="solar-power" />
+          <Metric label="Geração do mês" value={fmtKwh(geracao)} unit="kWh" icon="bolt" iconColor={colors.accentEnergy} foot="Todas as usinas" />
+        </Row>
+      ) : null}
       <SearchInput value={busca} onChangeText={setBusca} placeholder="Buscar usina" />
       <SectionLabel title="Portfólio de usinas" aside={`${usinas.data?.length ?? 0} cadastradas`} />
       {usinas.isLoading ? <Loading /> : usinas.error ? <ErrorState error={usinas.error} onRetry={() => usinas.refetch()} /> : lista.length === 0 ? (

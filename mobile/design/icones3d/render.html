@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Icones 3D B2W</title>
+<style>
+  body { margin: 0; background: #0b1124; color: #e2e8f0; font: 14px system-ui; }
+  #grade { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; }
+  .cel { background: #141830; border-radius: 16px; padding: 8px; text-align: center; }
+  .cel.claro { background: #f4f4f4; color: #222; }
+  canvas { display: block; width: 160px; height: 160px; }
+  #status { padding: 0 16px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="status">renderizando…</div>
+<div id="grade"></div>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const TAM = 192;          // pixels por quadro
+const QUADROS = 32;       // quadros do loop
+const COLS = 8;           // folha 8 x 4
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(TAM, TAM);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.setClearColor(0x000000, 0);
+const pmrem = new THREE.PMREMGenerator(renderer);
+const ambiente = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+// ------------------------------------------------------------ materiais
+const brilho = (cor, extra = {}) => new THREE.MeshPhysicalMaterial({
+  color: cor, metalness: 0.15, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.1, ...extra,
+});
+const vidro = (cor) => new THREE.MeshPhysicalMaterial({
+  color: cor, metalness: 0, roughness: 0.08, transmission: 0.55, thickness: 1.2, ior: 1.4,
+  clearcoat: 1, transparent: true, opacity: 0.92, envMapIntensity: 1.2,
+});
+const emissivo = (cor, k = 1.4) => new THREE.MeshStandardMaterial({ color: cor, emissive: cor, emissiveIntensity: k, roughness: 0.4 });
+
+// Degrade azul dos icones do menu (#002244 -> #0A58CA) como textura vertical.
+function texturaDegrade(c1, c2) {
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
+  const g = cv.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, c2); gr.addColorStop(1, c1); g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const AZUL = texturaDegrade('#002244', '#0A58CA');
+const brilhoAzul = () => brilho(0xffffff, { map: AZUL });
+
+const extrudar = (shape, prof = 0.28, bevel = 0.06) => {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: prof, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 6, curveSegments: 24 });
+  g.center(); g.computeVertexNormals();
+  // UV vertical para o degrade seguir a altura da peca
+  g.computeBoundingBox(); const bb = g.boundingBox; const pos = g.attributes.position; const uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, 0.5, (pos.getY(i) - bb.min.y) / (bb.max.y - bb.min.y));
+  return g;
+};
+
+function formaRaio(e = 1) {
+  const s = new THREE.Shape();
+  const p = [[0.18, 1], [-0.55, -0.08], [-0.06, -0.08], [-0.22, -1], [0.55, 0.12], [0.06, 0.12], [0.18, 1]];
+  p.forEach(([x, y], i) => (i ? s.lineTo(x * e, y * e) : s.moveTo(x * e, y * e)));
+  return s;
+}
+
+// ------------------------------------------------------------ cenas
+function luzes(cena) {
+  cena.environment = ambiente;
+  const k = new THREE.DirectionalLight(0xffffff, 2.2); k.position.set(2.5, 3, 4); cena.add(k);
+  const r = new THREE.DirectionalLight(0x9cc8ff, 1.6); r.position.set(-3, 1.5, -2); cena.add(r);
+  cena.add(new THREE.AmbientLight(0xffffff, 0.25));
+}
+
+const CENAS = {
+  // Energia por assinatura: raio dourado diante de uma esfera de vidro azul.
+  energia() {
+    const cena = new THREE.Scene(); luzes(cena);
+    // disco azul em degrade atras (mesma escala dos icones do menu) e o raio na frente
+    const orbe = new THREE.Mesh(new THREE.SphereGeometry(0.82, 64, 48), brilhoAzul()); orbe.position.z = -0.9; cena.add(orbe);
+    const raio = new THREE.Mesh(extrudar(formaRaio(1.0), 0.3, 0.08), brilho(0xffc21a, { metalness: 0.35, roughness: 0.18 })); raio.position.z = 0.35; cena.add(raio);
+    const anel = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.04, 16, 96), emissivo(0x7cc4ff, 1.0)); anel.rotation.x = 1.25; anel.position.z = -0.2; cena.add(anel);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); raio.rotation.y = a * 0.55; raio.position.y = a * 0.05; anel.rotation.z = t * Math.PI * 2; orbe.rotation.y = t * Math.PI * 2; } };
+  },
+  // Home Connect: casa azul com tres pessoas (esferas) orbitando, ligadas por um anel.
+  home() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const s = new THREE.Shape();
+    s.moveTo(-0.8, -0.75); s.lineTo(0.8, -0.75); s.lineTo(0.8, 0.2); s.lineTo(0, 0.92); s.lineTo(-0.8, 0.2); s.lineTo(-0.8, -0.75);
+    const porta = new THREE.Path(); porta.moveTo(-0.2, -0.75); porta.lineTo(0.2, -0.75); porta.lineTo(0.2, -0.2); porta.absarc(0, -0.2, 0.2, 0, Math.PI, false); porta.lineTo(-0.2, -0.75);
+    s.holes.push(porta);
+    const casa = new THREE.Mesh(extrudar(s, 0.42, 0.07), brilhoAzul()); casa.scale.setScalar(0.92); cena.add(casa);
+    const grupo = new THREE.Group(); cena.add(grupo);
+    const cores = [0xf26b00, 0x10b981, 0xffc21a];
+    const pess = cores.map((c, i) => {
+      const p = new THREE.Group();
+      const cab = new THREE.Mesh(new THREE.SphereGeometry(0.15, 32, 24), brilho(c)); cab.position.y = 0.16;
+      const corpo = new THREE.Mesh(new THREE.SphereGeometry(0.2, 32, 24, 0, Math.PI * 2, 0, Math.PI / 2), brilho(c)); corpo.position.y = -0.12;
+      p.add(cab, corpo); grupo.add(p); return { p, fase: (i / 3) * Math.PI * 2 };
+    });
+    const anel = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.022, 12, 96), emissivo(0x7cc4ff, 0.9)); anel.rotation.x = Math.PI / 2; grupo.add(anel);
+    grupo.rotation.x = 0.35;
+    return { cena, anima(t) {
+      const w = t * Math.PI * 2; casa.rotation.y = Math.sin(w) * 0.4;
+      pess.forEach(({ p, fase }) => { p.position.set(Math.cos(w + fase) * 1.12, 0, Math.sin(w + fase) * 1.12); });
+    } };
+  },
+  // Usinas: painel solar inclinado e o sol atras.
+  usinas() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const sol = new THREE.Mesh(new THREE.SphereGeometry(0.55, 48, 32), new THREE.MeshStandardMaterial({ color: 0xffa000, emissive: 0xff7a00, emissiveIntensity: 0.55, roughness: 0.5 })); sol.position.set(0.55, 0.62, -0.9); cena.add(sol);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192; const g = cv.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 192); gr.addColorStop(0, '#0A58CA'); gr.addColorStop(1, '#002244'); g.fillStyle = gr; g.fillRect(0, 0, 256, 192);
+    g.strokeStyle = 'rgba(190,225,255,0.85)'; g.lineWidth = 4;
+    for (let x = 0; x <= 256; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 192); g.stroke(); }
+    for (let y = 0; y <= 192; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    const placa = new THREE.Mesh(new RoundedBoxGeometry(1.7, 1.2, 0.1, 4, 0.04),
+      [brilho(0xc9d3e6), brilho(0xc9d3e6), brilho(0xc9d3e6), brilho(0xc9d3e6), brilho(0xffffff, { map: tx, roughness: 0.12 }), brilho(0x8ea0bf)]);
+    const pe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.7, 24), brilho(0xb8c2d6)); pe.position.y = -0.72;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.08, 32), brilho(0x9aa7c0)); base.position.y = -1.06;
+    const painel = new THREE.Group(); placa.rotation.x = -0.55; painel.add(placa, pe, base); painel.position.y = 0.12; cena.add(painel);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); painel.rotation.y = a * 0.5; sol.scale.setScalar(1 + 0.06 * Math.sin(t * Math.PI * 4)); } };
+  },
+  // Eletropostos: totem de recarga com tela e cabo.
+  eletroposto() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const totem = new THREE.Group(); cena.add(totem);
+    const corpo = new THREE.Mesh(new RoundedBoxGeometry(0.95, 1.75, 0.5, 6, 0.16), brilhoAzul()); totem.add(corpo);
+    const tela = new THREE.Mesh(new RoundedBoxGeometry(0.66, 0.6, 0.04, 4, 0.05), emissivo(0x38bdf8, 0.9)); tela.position.set(0, 0.42, 0.26); totem.add(tela);
+    const raio = new THREE.Mesh(extrudar(formaRaio(0.24), 0.05, 0.015), emissivo(0xffffff, 1.2)); raio.position.set(0, 0.42, 0.31); totem.add(raio);
+    const base = new THREE.Mesh(new RoundedBoxGeometry(1.15, 0.12, 0.7, 4, 0.05), brilho(0xb8c2d6)); base.position.y = -0.93; totem.add(base);
+    const cabo = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 16, 64, Math.PI * 1.1), brilho(0x1f2937, { clearcoat: 0.6 }));
+    cabo.position.set(0.5, -0.15, 0.1); cabo.rotation.z = -Math.PI / 2; totem.add(cabo);
+    const plug = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.3, 0.18, 3, 0.05), brilho(0xf26b00)); plug.position.set(0.5, -0.62, 0.1); totem.add(plug);
+    totem.position.y = 0.05;
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); totem.rotation.y = a * 0.55; tela.material.emissiveIntensity = 0.7 + 0.35 * (0.5 + 0.5 * Math.sin(t * Math.PI * 4)); } };
+  },
+  // Drive Connect: carro eletrico estilizado com raio flutuando.
+  drive() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const s = new THREE.Shape();
+    s.moveTo(-1.1, -0.25); s.lineTo(1.1, -0.25); s.quadraticCurveTo(1.18, 0.05, 0.95, 0.12); s.lineTo(0.55, 0.18);
+    s.quadraticCurveTo(0.3, 0.55, -0.1, 0.55); s.quadraticCurveTo(-0.55, 0.55, -0.72, 0.18); s.lineTo(-1.0, 0.12); s.quadraticCurveTo(-1.18, 0.02, -1.1, -0.25);
+    const carro = new THREE.Group(); cena.add(carro);
+    const lat = new THREE.Mesh(extrudar(s, 0.75, 0.1), brilho(0x2dd4bf, { metalness: 0.3 })); carro.add(lat);
+    const vid = new THREE.Shape(); vid.moveTo(-0.6, 0.2); vid.quadraticCurveTo(-0.45, 0.48, -0.1, 0.48); vid.quadraticCurveTo(0.22, 0.48, 0.45, 0.2); vid.lineTo(-0.6, 0.2);
+    const janela = new THREE.Mesh(extrudar(vid, 0.8, 0.02), brilho(0x0b1f3a, { roughness: 0.05 })); janela.position.y = 0.27; carro.add(janela);
+    [-0.62, 0.62].forEach((x) => [-0.42, 0.42].forEach((z) => {
+      const r = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 32), brilho(0x1f2937)); r.rotation.x = Math.PI / 2; r.position.set(x, -0.32, z); carro.add(r);
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.17, 24), brilho(0xd1d9e6, { metalness: 0.8 })); c.rotation.x = Math.PI / 2; c.position.set(x, -0.32, z); carro.add(c);
+    }));
+    carro.scale.setScalar(0.92); carro.rotation.x = 0.18;
+    const raio = new THREE.Mesh(extrudar(formaRaio(0.36), 0.12, 0.04), brilho(0xffc21a, { metalness: 0.35 })); raio.position.set(0.15, 0.95, 0); cena.add(raio);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); carro.rotation.y = -0.6 + a * 0.45; raio.position.y = 0.95 + a * 0.07; raio.rotation.y = t * Math.PI * 2; } };
+  },
+};
+
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
+camera.position.set(0, 0.35, 5.4); camera.lookAt(0, 0, 0);
+
+async function gerar(nome) {
+  const { cena, anima } = CENAS[nome]();
+  const linhas = Math.ceil(QUADROS / COLS);
+  const folha = document.createElement('canvas'); folha.width = COLS * TAM; folha.height = linhas * TAM;
+  const ctx = folha.getContext('2d');
+  for (let i = 0; i < QUADROS; i++) {
+    anima(i / QUADROS);
+    renderer.render(cena, camera);
+    ctx.drawImage(renderer.domElement, (i % COLS) * TAM, Math.floor(i / COLS) * TAM);
+  }
+  // amostra para conferir
+  for (const claro of [false, true]) {
+    const cel = document.createElement('div'); cel.className = 'cel' + (claro ? ' claro' : '');
+    const c = document.createElement('canvas'); c.width = TAM; c.height = TAM; c.getContext('2d').drawImage(folha, 0, 0, TAM, TAM, 0, 0, TAM, TAM);
+    cel.append(c, nome); document.getElementById('grade').append(cel);
+  }
+  const blob = await new Promise((r) => folha.toBlob(r, 'image/png'));
+  await fetch(`/save?name=${nome}.png`, { method: 'POST', body: blob });
+}
+
+for (const n of Object.keys(CENAS)) await gerar(n);
+document.getElementById('status').textContent = 'pronto';
+window.PRONTO = true;
+</script>
+</body>
+</html>

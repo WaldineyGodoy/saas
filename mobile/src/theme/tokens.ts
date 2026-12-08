@@ -33,7 +33,8 @@ type Paleta = {
 const blue: Paleta = {
   background: '#070A1E',
   surface: '#0F1226',
-  surfaceLowest: '#090D21',
+  // Translúcido: deixa o degradê do fundo (FUNDO_BLUE) aparecer nos cartões.
+  surfaceLowest: 'rgba(7, 12, 34, 0.74)',
   surfaceLow: '#141830',
   surfaceContainer: '#1B203B',
   surfaceHigh: '#242A4A',
@@ -60,7 +61,7 @@ const blue: Paleta = {
   iconBoxBorder: null,
   outline: '#64748B',
   outlineVariant: '#334155',
-  borderSubtle: '#1E2646',
+  borderSubtle: 'rgba(120, 160, 255, 0.16)',
   borderStrong: '#333D66',
   primary: '#F26B00',
   primaryLight: '#FF9B52',
@@ -308,6 +309,20 @@ export function configurarTipografia(plataforma: PlataformaTipografica, interCar
 export const fonts: MapaFontes = new Proxy({} as MapaFontes, {
   get: (_alvo, chave: string) => fontesAtuais[chave as keyof MapaFontes],
 });
+
+/**
+ * Degradê azul dos ícones do menu inferior (#002244 -> #0A58CA), aplicado
+ * também aos botões e destaques azuis (temas Light e Dark) e ao fundo do
+ * tema Blue (dono, 08/12/2026). Mesmo ângulo da pastilha das abas.
+ */
+export const DEGRADE_AZUL = ['#002244', '#0A58CA'] as const;
+export const DEGRADE_INICIO = { x: 0.15, y: 0.1 } as const;
+export const DEGRADE_FIM = { x: 0.85, y: 0.95 } as const;
+/** Fundo do tema Blue: navy no topo, emendando no cabeçalho, até o azul royal no pé. */
+export const FUNDO_BLUE = ['#070A1E', '#002244', '#0A58CA'] as const;
+export const FUNDO_BLUE_PARADAS = [0, 0.55, 1] as const;
+/** Botões e destaques em degradê quando a cor de ação é o azul (Light e Dark). */
+export const acaoEmDegrade = () => esquemaAtual !== 'blue';
 
 export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32, gutter: 16, gutterMobile: 12 } as const;
 export const radius = { sm: 2, base: 4, md: 6, lg: 8, xl: 12, full: 9999 } as const;

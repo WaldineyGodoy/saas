@@ -20,7 +20,8 @@ describe('tokens (3 variações de visualização)', () => {
     expect(tokens.esquemaAtual).toBe('blue');
     expect(colors.background).toBe('#070A1E');
     expect(colors.surface).toBe('#0F1226');
-    expect(colors.surfaceLowest).toBe('#090D21');
+    // translúcido sobre o degradê do fundo (dono, 08/12/2026)
+    expect(colors.surfaceLowest).toBe('rgba(7, 12, 34, 0.74)');
     expect(colors.primary).toBe('#F26B00');
   });
 
@@ -92,5 +93,17 @@ describe('tokens (3 variações de visualização)', () => {
     expect(web.display).toContain('SF Pro Display');
     expect(web.body).toContain('SF Pro Text');
     expect(web.body).toContain('Roboto');
+  });
+
+  it('degradê azul dos ícones do menu: botões em Light/Dark, fundo no Blue', () => {
+    expect(tokens.DEGRADE_AZUL).toEqual(['#002244', '#0A58CA']);
+    expect(tokens.FUNDO_BLUE.at(-1)).toBe('#0A58CA');
+    aplicarEsquema('blue');
+    expect(tokens.acaoEmDegrade()).toBe(false);
+    aplicarEsquema('light');
+    expect(tokens.acaoEmDegrade()).toBe(true);
+    aplicarEsquema('dark');
+    expect(tokens.acaoEmDegrade()).toBe(true);
+    aplicarEsquema('blue');
   });
 });
