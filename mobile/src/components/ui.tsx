@@ -1,4 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import type { ComponentProps, ReactNode } from 'react';
 import {
   ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
@@ -7,8 +8,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { toneColor, type Tone } from '../lib/status';
 import {
-  alternarEsquema, colors, definirEsquema, ESQUEMAS, esquemaAtual, fonts, radius, space, type, type Esquema,
+  acaoEmDegrade, alternarEsquema, colors, DEGRADE_AZUL, DEGRADE_FIM, DEGRADE_INICIO, definirEsquema, ESQUEMAS, esquemaAtual,
+  fonts, FUNDO_BLUE, FUNDO_BLUE_PARADAS, radius, space, type, type Esquema,
 } from '../theme/tokens';
+
+/** Preenche o pai com o degradê azul dos ícones do menu. */
+const FundoDegrade = () => (
+  <LinearGradient colors={DEGRADE_AZUL} start={DEGRADE_INICIO} end={DEGRADE_FIM} style={StyleSheet.absoluteFill} pointerEvents="none" />
+);
 
 export type IconName = ComponentProps<typeof MaterialIcons>['name'];
 
@@ -24,9 +31,10 @@ export function Screen({
   onRefresh?: () => void;
   contentStyle?: StyleProp<ViewStyle>;
 }) {
-  return (
+  const degrade = esquemaAtual === 'blue';
+  const rolagem = (
     <ScrollView
-      style={{ flex: 1, backgroundColor: colors.surface }}
+      style={{ flex: 1, backgroundColor: degrade ? 'transparent' : colors.surface }}
       contentContainerStyle={[{ padding: space.gutterMobile, paddingBottom: space.xl, gap: space.md }, contentStyle]}
       refreshControl={
         onRefresh ? (
@@ -36,6 +44,13 @@ export function Screen({
     >
       {children}
     </ScrollView>
+  );
+  if (!degrade) return rolagem;
+  // Tema Blue: fundo em degradê na escala dos ícones do menu (dono, 08/12/2026).
+  return (
+    <LinearGradient colors={FUNDO_BLUE} locations={FUNDO_BLUE_PARADAS} start={DEGRADE_INICIO} end={DEGRADE_FIM} style={{ flex: 1 }}>
+      {rolagem}
+    </LinearGradient>
   );
 }
 
@@ -285,18 +300,21 @@ export function Button({
         ? colors.inkSecondary
         : colors.onSurface;
   const off = disabled || loading;
+  const degrade = variant === 'primary' && acaoEmDegrade();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={off ? undefined : onPress}
       style={({ pressed }) => [
         s.btn,
-        { backgroundColor: bg, opacity: off ? 0.5 : pressed ? 0.82 : 1 },
+        { backgroundColor: degrade ? 'transparent' : bg, opacity: off ? 0.5 : pressed ? 0.82 : 1 },
+        degrade && { overflow: 'hidden' },
         variant === 'secondary' && { borderWidth: 1, borderColor: colors.borderSubtle },
         variant === 'danger' && { borderWidth: 1, borderColor: `${colors.statusProvisional}4D` },
         style,
       ]}
     >
+      {degrade ? <FundoDegrade /> : null}
       {loading ? <ActivityIndicator color={fg} /> : iconeCustom ? iconeCustom(fg) : icon ? <Icon name={icon} size={19} color={fg} /> : null}
       <Text style={[type.headlineSm, { color: fg, fontSize: 15 }]}>{label}</Text>
     </Pressable>
@@ -307,12 +325,15 @@ export function Chip({ label, active, onPress }: { label: string; active?: boole
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(active) }}
       style={{
-        paddingHorizontal: 13, paddingVertical: 7, borderRadius: radius.full,
-        backgroundColor: active ? colors.primary : colors.surfaceLowest,
+        paddingHorizontal: 13, paddingVertical: 7, borderRadius: radius.full, overflow: 'hidden',
+        backgroundColor: active ? (acaoEmDegrade() ? 'transparent' : colors.primary) : colors.surfaceLowest,
         borderWidth: 1, borderColor: active ? colors.primary : colors.borderSubtle,
       }}
     >
+      {active && acaoEmDegrade() ? <FundoDegrade /> : null}
       <Text style={[type.bodySm, { color: active ? colors.onPrimary : colors.inkSecondary, fontFamily: fonts.bodySemi }]}>{label}</Text>
     </Pressable>
   );

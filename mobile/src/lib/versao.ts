@@ -14,4 +14,4 @@
  */
 export const VERSAO_APP = '1.92.0';
 
-export const NOVIDADES_DA_VERSAO = 'Novo para o Líder: Minha equipe, no Home Connect. Mostra todos os Parceiros Power da equipe, por convite ou pelo seu link, com clientes por etapa e a sua comissão. Toque no parceiro para ver os clientes dele.';
+export const NOVIDADES_DA_VERSAO = 'Nova Tela Inicial: Energia por assinatura e Home Connect em blocos com ícones 3D animados, e os demais produtos em "Mais produtos". A economia do mês fica em Energia e a receita das usinas em Usinas. Botões e fundo no degradê azul da B2W. Para o Líder: Minha equipe no Home Connect, com os parceiros da equipe, os clientes de cada um (com telefone e e-mail) e a sua comissão.';
