@@ -86,10 +86,24 @@ export default function UsinaDetalhe() {
             <Text style={[type.labelSm, { color: colors.secondary }]}>CICLO {fmtCiclo(atual.mes_referencia)}</Text>
           </Row>
           <KeyValue k={`Geração total (${fmtKwh(atual.geracao_mensal_kwh)} kWh)`} v={precoKwh === null ? '—' : `${fmtBRL(precoKwh)} / kWh`} />
-          <KeyValue k="Faturamento bruto" v={fmtBRL(atual.faturamento_mensal)} />
-          <KeyValue k="Despesas (O&M, gestão, encargos)" v={`- ${fmtBRL(atual.total_despesas)}`} vColor={colors.statusProvisional} />
-          <Divider />
-          <KeyValue k="Receita líquida" v={fmtBRL(atual.saldo_receber)} bold vColor={colors.primaryLight} />
+          {atual.metodo === 'kwh_pago' ? (
+            <>
+              <KeyValue k={`Energia paga (${fmtKwh(atual.kwh_pago)} kWh)`} v={fmtBRL(atual.receita_fornecedor)} />
+              <KeyValue k="Custos fixos (arrendamento, energia, O&M)" v={`- ${fmtBRL(atual.custos_fixos?.total)}`} vColor={colors.statusProvisional} />
+              <Divider />
+              <KeyValue k="Repasse ao fornecedor" v={fmtBRL(atual.saldo_receber)} bold vColor={colors.primaryLight} />
+              <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: 4 }]}>
+                Entram só as faturas já pagas pelos assinantes. A gestão B2W já sai do valor da energia.
+              </Text>
+            </>
+          ) : (
+            <>
+              <KeyValue k="Faturamento bruto" v={fmtBRL(atual.faturamento_mensal)} />
+              <KeyValue k="Despesas (O&M, gestão, encargos)" v={`- ${fmtBRL(atual.total_despesas)}`} vColor={colors.statusProvisional} />
+              <Divider />
+              <KeyValue k="Receita líquida" v={fmtBRL(atual.saldo_receber)} bold vColor={colors.primaryLight} />
+            </>
+          )}
           {atual.repasse_status ? <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: 4 }]}>Repasse: {atual.repasse_status.replace(/_/g, ' ')}</Text> : null}
         </Card>
       ) : (

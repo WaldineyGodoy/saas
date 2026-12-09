@@ -84,6 +84,12 @@ export type Producao = {
   saldo_receber: number | null;
   status: string | null;
   repasse_status: string | null;
+  // Repasse pelo kWh pago (20261209a). 'fechado' = mes ja fechado no CRM.
+  metodo?: 'kwh_pago' | 'fechado' | null;
+  kwh_pago?: number | null;
+  faturas_pagas?: number | null;
+  receita_fornecedor?: number | null;
+  custos_fixos?: { total: number | null } | null;
 };
 
 export type UsinaDetalhe = {
