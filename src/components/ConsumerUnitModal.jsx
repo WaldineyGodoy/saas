@@ -444,7 +444,9 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
             : !titularTermo
                 ? 'Informe o titular da conta (Titular da Fatura, na aba Geral) antes de gerar o termo.'
                 : !assinanteTermo
-                    ? 'Vincule o assinante à UC antes de gerar o termo.'
+                    ? (formData.tipo_unidade === 'geradora'
+                        ? `UG sem assinante: o termo de transferência não se aplica. A Procuração da UG sai no cadastro do titular (${titularTermo.name}), aba Contratos.`
+                        : 'Vincule o assinante à UC antes de gerar o termo.')
                     : titularTermo.id === assinanteTermo.id
                         ? 'O titular da conta já é o próprio assinante: não há transferência a autorizar.'
                         : '';

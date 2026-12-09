@@ -68,6 +68,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const { profile } = useAuth();
     const [originators, setOriginators] = useState([]);
     const [consumerUnits, setConsumerUnits] = useState([]);
+    const [ugsTitular, setUgsTitular] = useState([]);
     const [generating, setGenerating] = useState(false);
     const [showUcModal, setShowUcModal] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
@@ -234,11 +235,21 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     }, []);
 
     const fetchConsumerUnits = useCallback(async (subscriberId) => {
-        const { data } = await supabase
-            .from('consumer_units')
-            .select('*, planos_assinatura_energia(id, nome, desconto_assinante)')
-            .eq('subscriber_id', subscriberId);
+        const [{ data }, { data: ugs }] = await Promise.all([
+            supabase
+                .from('consumer_units')
+                .select('*, planos_assinatura_energia(id, nome, desconto_assinante)')
+                .eq('subscriber_id', subscriberId),
+            // UGs de que este cadastro e o titular da conta (o fornecedor dono
+            // da usina). Nao sao UCs de assinante: entram so na procuracao.
+            supabase
+                .from('consumer_units')
+                .select('*')
+                .eq('titular_fatura_id', subscriberId)
+                .eq('tipo_unidade', 'geradora')
+        ]);
         setConsumerUnits(data || []);
+        setUgsTitular((ugs || []).filter(u => u.subscriber_id !== subscriberId));
     }, []);
 
     const fetchConsolidatedInvoices = useCallback(async (subscriberId) => {
@@ -320,6 +331,57 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     };
 
     /**
+     * Só a Procuração: titular de UG que não é assinante (o fornecedor dono
+     * da usina). Não há Contrato de Adesão a assinar, então nada dele é
+     * gerado nem enviado; o status do cadastro não muda (só o contrato
+     * promove).
+     */
+    const handleSendProcuracao = async () => {
+        if (!subscriber?.id) return;
+        setIsCreatingContract(true);
+        try {
+            const carimbo = new Date().getTime();
+            const nomeBase = formData.name.replace(/\s+/g, '_');
+            const pdfProcuracao = await gerarPdfProcuracaoBase64();
+            const procuracaoFileName = `Procuracao_${nomeBase}_${carimbo}.pdf`;
+            const procuracao = await criarDocumentoAutentique({
+                fileName: procuracaoFileName,
+                pdfBase64: pdfProcuracao,
+                positions: [{ x: 50, y: ASSINATURA_Y_PROCURACAO, z: paginasProcuracao(ucsProcuracao) }],
+                documentType: 'procuracao',
+                keyword: `procuracao-${subscriber.id.substring(0, 5)}-${carimbo.toString().slice(-4)}`,
+                tituloLink: `Procuração - ${formData.name}`
+            });
+
+            const envio = await enviarLinkAssinatura(
+                textoLinkProcuracaoCrm(formData.name, procuracao.link),
+                'Procuração - B2W Energia'
+            );
+            showAlert(
+                algumCanalFalhou(envio)
+                    ? `Procuração criada, mas houve falha no envio. ${resumoEnvio(envio)}`
+                    : `Procuração enviada. ${resumoEnvio(envio)}`,
+                algumCanalFalhou(envio) ? 'warning' : 'success'
+            );
+            fetchSignatures(subscriber.id);
+            addHistory('subscriber', subscriber.id, 'envio_procuracao',
+                {
+                    procuracao_document_name: procuracaoFileName,
+                    procuracao_autentique_doc_id: procuracao.documentId,
+                    procuracao_url: procuracao.link,
+                    ucs: ucsProcuracao.map(u => u.numero_uc),
+                    envio
+                },
+                `Procuração enviada para assinatura (sem Contrato de Adesão: titular de UG). ${resumoEnvio(envio)}`);
+        } catch (error) {
+            console.error('Error sending procuracao:', error);
+            showAlert('Erro ao enviar a procuração: ' + error.message, 'error');
+        } finally {
+            setIsCreatingContract(false);
+        }
+    };
+
+    /**
      * Envio pelo CRM: DOIS documentos na Autentique, cada um com o seu link —
      * o Contrato de Adesão e a Procuração. Até 30/11/2026 a procuração era a
      * última folha do contrato. A adesão pública (onboarding-finalizar)
@@ -331,6 +393,10 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
         // porta (o estado pode mudar entre o clique e a execucao).
         if (envioBloqueado) {
             showAlert(avisosContrato.find(a => a.gravidade === 'bloqueia')?.mensagem || 'Corrija as UCs antes de enviar o contrato.', 'warning');
+            return;
+        }
+        if (soProcuracao) {
+            await handleSendProcuracao();
             return;
         }
         setIsCreatingContract(true);
@@ -347,7 +413,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
             // Folhas do termo: o carimbo vai no fim do texto. Mesmos argumentos
             // do <ContratoAdesao> renderizado abaixo, agora sem a procuração.
             const paginasDoTermo = paginasTermoAdesao(formData, ucsContrato, { texto: contractDraft });
-            const paginasDaProcuracao = paginasProcuracao(ucsContrato);
+            const paginasDaProcuracao = paginasProcuracao(ucsProcuracao);
 
             const fileName = `Contrato_${nomeBase}_${carimbo}.pdf`;
             const contrato = await criarDocumentoAutentique({
@@ -544,9 +610,27 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     // a consulta das UCs nao tem ordem, e `consumerUnits[0]` dava um desconto
     // diferente conforme a ordem em que o banco devolvia as linhas.
     const ucsContrato = useMemo(() => ucsParaContrato(consumerUnits), [consumerUnits]);
-    const avisosContrato = useMemo(
+    const avisosAdesao = useMemo(
         () => avisosDoContrato(consumerUnits, representanteParaContrato(subscriber, formData)),
         [consumerUnits, subscriber, formData]
+    );
+
+    // UCs da procuração: as do assinante e as UGs de que ele é o titular da
+    // conta. Um fornecedor dono de usina é titular da UG sem ser assinante
+    // dela: precisa da procuração para a Associação cadastrar o rateio, mas
+    // não assina o Contrato de Adesão.
+    const ucsProcuracao = useMemo(() => {
+        const proprias = new Set(consumerUnits.map(u => u.id));
+        return ucsParaContrato([...consumerUnits, ...ugsTitular.filter(u => !proprias.has(u.id))]);
+    }, [consumerUnits, ugsTitular]);
+    const soProcuracao = ucsContrato.length === 0 && ucsProcuracao.length > 0;
+
+    // Só procuração: dos avisos do termo vale apenas o do representante legal
+    // (a procuração qualifica a empresa por ele); desconto e UC de assinante
+    // não se aplicam.
+    const avisosContrato = useMemo(
+        () => soProcuracao ? avisosAdesao.filter(a => a.codigo === 'sem_representante') : avisosAdesao,
+        [soProcuracao, avisosAdesao]
     );
 
     const textoGeradoAssinante = useMemo(() => {
@@ -574,7 +658,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     // Sem UC ou sem desconto definido o termo sairia com o padrao de 20%, que
     // ninguem escolheu. Uma minuta editada a mao e responsabilidade de quem
     // editou: nesse caso os avisos aparecem, mas o envio nao trava.
-    const envioBloqueado = contratoBloqueado(avisosContrato) && !minutaEditada;
+    const envioBloqueado = contratoBloqueado(avisosContrato) && (soProcuracao || !minutaEditada);
 
     const handleResendContractLink = async (sig) => {
         const ehProcuracao = sig.document_type === 'procuracao';
@@ -3898,7 +3982,11 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                     <div style={{ marginBottom: '1.15rem', padding: '0.8rem 1rem', background: '#f0f9ff', borderRadius: '10px', border: '1px solid #bae6fd' }}>
                                         <p style={{ margin: 0, fontSize: '0.8rem', color: '#0369a1', lineHeight: 1.45 }}>
                                             <Info size={14} style={{ marginRight: '0.4rem', verticalAlign: 'middle' }} />
-                                            O envio gera <strong>dois documentos</strong>, cada um com o seu link de assinatura: o <strong>Contrato de Adesão</strong> e a <strong>Procuração</strong> para representação na concessionária, com todas as UCs vigentes deste assinante. Os dois seguem juntos por WhatsApp e e-mail.
+                                            {soProcuracao ? (
+                                                <>Este cadastro é <strong>titular de UG</strong> ({ucsProcuracao.map(u => u.numero_uc).join(', ')}) e não tem UC como assinante. O envio gera <strong>só a Procuração</strong> para representação na concessionária; o Contrato de Adesão não se aplica e não é enviado.</>
+                                            ) : (
+                                                <>O envio gera <strong>dois documentos</strong>, cada um com o seu link de assinatura: o <strong>Contrato de Adesão</strong> e a <strong>Procuração</strong> para representação na concessionária, com todas as UCs vigentes deste assinante{ugsTitular.length > 0 ? ' e as UGs de que ele é titular' : ''}. Os dois seguem juntos por WhatsApp e e-mail.</>
+                                            )}
                                         </p>
                                     </div>
 
@@ -3947,6 +4035,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                         </div>
                                     )}
 
+                                    {!soProcuracao && (<>
                                     <div style={{ marginBottom: '1.15rem' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.45rem' }}>
                                             <label style={{ ...subLabelStyle, marginBottom: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -4027,6 +4116,8 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                         </div>
                                     </div>
 
+                                    </>)}
+
                                     <div style={{ marginBottom: '1.25rem' }}>
                                         <label style={subLabelStyle}>Link de Assinatura — Procuração</label>
                                         <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -4070,7 +4161,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                         type="button"
                                         onClick={handleSendContract}
                                         disabled={isCreatingContract || !subscriber?.id || envioBloqueado}
-                                        title={envioBloqueado ? 'Corrija as UCs deste assinante antes de enviar o contrato.' : undefined}
+                                        title={envioBloqueado ? (soProcuracao ? 'Informe o representante legal antes de enviar a procuração.' : 'Corrija as UCs deste assinante antes de enviar o contrato.') : undefined}
                                         style={{
                                             width: '100%',
                                             padding: '0.75rem 1rem',
@@ -4089,7 +4180,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                         }}
                                     >
                                         {isCreatingContract ? <Loader2 size={18} className="spin-animation" /> : <Send size={18} />}
-                                        {isCreatingContract ? 'Gerando e Enviando...' : 'Gerar e Enviar Contrato e Procuração'}
+                                        {isCreatingContract ? 'Gerando e Enviando...' : (soProcuracao ? 'Gerar e Enviar Procuração' : 'Gerar e Enviar Contrato e Procuração')}
                                     </button>
                                 </div>
 
@@ -4465,7 +4556,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                     />
                     <ProcuracaoAssinante
                         subscriber={representanteParaContrato(subscriber, formData)}
-                        consumerUnits={ucsContrato}
+                        consumerUnits={ucsProcuracao}
                         branding={branding}
                     />
                 </div>
