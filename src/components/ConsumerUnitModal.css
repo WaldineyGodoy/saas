@@ -539,3 +539,154 @@
 @media (prefers-reduced-motion: reduce) {
     .cu-cobranca, .cu-cobranca__trilho, .cu-cobranca__botao { transition: none; }
 }
+
+/* ── Procuração da UG sem assinante (aba Contrato) ── */
+.ug-procuracao {
+    background: #ffffff;
+    padding: 1.5rem;
+    border-radius: 16px;
+    border: 1px solid #f1f5f9;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+    margin-bottom: 1.5rem;
+    display: grid;
+    gap: 1rem;
+}
+.ug-procuracao__head h4 {
+    margin: 0 0 0.4rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #1e293b;
+}
+.ug-procuracao__head p {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: #64748b;
+    max-width: 75ch;
+}
+.ug-procuracao__dados {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0.75rem;
+}
+.ug-procuracao__dados > div {
+    padding: 0.8rem 1rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    min-width: 0;
+}
+.ug-procuracao__dados dt {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.ug-procuracao__dados dd {
+    margin: 0.2rem 0 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #0f172a;
+    overflow-wrap: anywhere;
+}
+.ug-procuracao__dados dd.ug-procuracao__sub {
+    margin-top: 0;
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: #94a3b8;
+}
+.ug-procuracao__ucs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.ug-procuracao__ucs span {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.82rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+}
+.ug-procuracao__ucs span.is-atual {
+    border-color: var(--color-blue);
+    color: var(--color-blue);
+}
+.ug-procuracao__alerta {
+    display: flex;
+    gap: 0.55rem;
+    align-items: flex-start;
+    padding: 0.7rem 0.9rem;
+    border-radius: 10px;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+}
+.ug-procuracao__alerta svg { flex-shrink: 0; margin-top: 0.1rem; }
+.ug-procuracao__historico {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+}
+.ug-procuracao__historico li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.8rem;
+    color: #475569;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #f1f5f9;
+    border-radius: 10px;
+}
+.ug-procuracao__historico button {
+    margin-left: auto;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #334155;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.ug-procuracao__data { font-variant-numeric: tabular-nums; color: #94a3b8; }
+.ug-procuracao__status {
+    font-weight: 700;
+    font-size: 0.72rem;
+    padding: 0.12rem 0.55rem;
+    border-radius: 999px;
+}
+.ug-procuracao__status.is-pendente { background: #fffbeb; color: #92400e; }
+.ug-procuracao__status.is-assinada { background: #f0fdf4; color: #166534; }
+.ug-procuracao__status.is-cancelada { background: #f1f5f9; color: #64748b; }
+.ug-procuracao__enviar {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 1.1rem;
+    border: none;
+    border-radius: 10px;
+    background: var(--color-blue);
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.86rem;
+    cursor: pointer;
+}
+.ug-procuracao__enviar:disabled {
+    background: #f1f5f9;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+.ug-procuracao__enviar:focus-visible,
+.ug-procuracao__historico button:focus-visible {
+    outline: 2px solid var(--color-blue);
+    outline-offset: 2px;
+}

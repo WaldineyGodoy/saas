@@ -30,6 +30,11 @@ import HistoricoConsumo from './HistoricoConsumo';
 import { sendWhatsapp } from '../lib/api';
 import { useBranding } from '../contexts/BrandingContext';
 import ContratoTransferencia from './ContratoTransferencia';
+import ProcuracaoAssinante from './ProcuracaoAssinante';
+import { gerarPdfProcuracaoBase64 } from '../lib/procuracaoAssinante';
+import { enviarProcuracao, resumoEnvio, algumCanalFalhou } from '../lib/enviarProcuracao';
+import { ucsParaContrato } from '../lib/contratoUcs';
+import { representanteParaContrato } from '../lib/representanteLegal';
 import { dividirEmPaginasTransferencia, gerarPdfTransferenciaBase64, montarTermoTransferencia } from '../lib/contratoTransferencia';
 import SubscriberModal from './SubscriberModal';
 import PowerPlantModal from './PowerPlantModal';
@@ -112,6 +117,10 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
     const [gerandoTermo, setGerandoTermo] = useState(false);
     const [assinaturasTermo, setAssinaturasTermo] = useState([]);
     const [carregandoTermos, setCarregandoTermos] = useState(false);
+    // Procuração da UG sem assinante (titular = fornecedor dono da usina).
+    const [ugsDoTitular, setUgsDoTitular] = useState([]);
+    const [procuracoesTitular, setProcuracoesTitular] = useState([]);
+    const [enviandoProcuracao, setEnviandoProcuracao] = useState(false);
     const [cancelandoTermo, setCancelandoTermo] = useState(null);
     const [manualMessage, setManualMessage] = useState('');
     const [manualFile, setManualFile] = useState(null);
@@ -450,6 +459,74 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
                     : titularTermo.id === assinanteTermo.id
                         ? 'O titular da conta já é o próprio assinante: não há transferência a autorizar.'
                         : '';
+
+    // UG sem assinante: o termo de TT não se aplica; o que o titular assina
+    // é a Procuração (a mesma do cadastro dele, aba Contratos), com todas
+    // as UGs de que ele é titular.
+    const ugSemAssinante = !!consumerUnit?.id && formData.tipo_unidade === 'geradora' && !assinanteTermo && !!titularTermo && !formData.titular_fornecedor_id;
+    const ucsProcuracaoUg = ucsParaContrato(ugsDoTitular);
+    const titularProcuracao = titularTermo ? representanteParaContrato(titularTermo) : null;
+    const pendenciaProcuracao = !ugSemAssinante
+        ? ''
+        : (String(titularTermo.cpf_cnpj || '').replace(/\D/g, '').length === 14 && !titularProcuracao?.representante_nome)
+            ? `Informe o representante legal no cadastro de ${titularTermo.name} antes de enviar a procuração.`
+            : (!titularTermo.phone && !titularTermo.email)
+                ? `${titularTermo.name} não tem telefone nem e-mail cadastrado para receber o link.`
+                : ucsProcuracaoUg.length === 0
+                    ? 'Nenhuma UG vigente deste titular para incluir na procuração.'
+                    : '';
+
+    const carregarProcuracaoUg = async () => {
+        if (!ugSemAssinante) return;
+        const [{ data: ugs }, { data: sigs }] = await Promise.all([
+            supabase.from('consumer_units').select('*')
+                .eq('titular_fatura_id', titularTermo.id).eq('tipo_unidade', 'geradora'),
+            supabase.from('signatures').select('*')
+                .eq('signer_type', 'subscriber').eq('signer_id', titularTermo.id)
+                .eq('document_type', 'procuracao')
+                .order('created_at', { ascending: false })
+        ]);
+        setUgsDoTitular(ugs || []);
+        setProcuracoesTitular(sigs || []);
+    };
+
+    useEffect(() => {
+        if (activeTab === 'contrato') carregarProcuracaoUg();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab, ugSemAssinante, titularTermo?.id]);
+
+    const enviarProcuracaoUg = async () => {
+        if (pendenciaProcuracao) { showAlert(pendenciaProcuracao, 'warning'); return; }
+        const ok = await showConfirm(
+            `Enviar a Procuração para ${titularTermo.name} assinar? Vai por WhatsApp e e-mail, com as UGs ${ucsProcuracaoUg.map(u => u.numero_uc).join(', ')}. O Contrato de Adesão não é enviado.`,
+            'Enviar Procuração'
+        );
+        if (!ok) return;
+        setEnviandoProcuracao(true);
+        try {
+            // Espera a procuração escondida montar no DOM antes da captura.
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const pdfBase64 = await gerarPdfProcuracaoBase64();
+            const { envio } = await enviarProcuracao({
+                titular: titularTermo,
+                ucs: ucsProcuracaoUg,
+                pdfBase64,
+                criadoPor: profile?.id
+            });
+            showAlert(
+                algumCanalFalhou(envio)
+                    ? `Procuração criada, mas houve falha no envio. ${resumoEnvio(envio)}`
+                    : `Procuração enviada. ${resumoEnvio(envio)}`,
+                algumCanalFalhou(envio) ? 'warning' : 'success'
+            );
+            carregarProcuracaoUg();
+        } catch (e) {
+            console.error('Erro ao enviar a procuração da UG:', e);
+            showAlert('Erro ao enviar a procuração: ' + e.message, 'error');
+        } finally {
+            setEnviandoProcuracao(false);
+        }
+    };
 
     const carregarTermos = async () => {
         if (!consumerUnit?.id) return;
@@ -3311,6 +3388,78 @@ Qualquer dúvida, é só responder esta mensagem.`;
                             {/* Tab Content: Comunicados */}
                             {activeTab === 'contrato' && (
                                 <div>
+                                    {ugSemAssinante && (
+                                        <div className="ug-procuracao">
+                                            <div className="ug-procuracao__head">
+                                                <h4><FileSignature size={18} /> Procuração da UG</h4>
+                                                <p>
+                                                    UG sem assinante: o titular da conta é o fornecedor dono da usina. Ele assina só a <strong>Procuração</strong>, que autoriza a Associação a representá-lo na distribuidora para o cadastro do rateio. O Contrato de Adesão e o termo de transferência não se aplicam.
+                                                </p>
+                                            </div>
+                                            <dl className="ug-procuracao__dados">
+                                                <div>
+                                                    <dt>Outorgante (assina)</dt>
+                                                    <dd>{titularTermo.name}</dd>
+                                                    <dd className="ug-procuracao__sub">
+                                                        {titularProcuracao?.representante_nome ? `por ${titularProcuracao.representante_nome}` : (titularTermo.cpf_cnpj || '')}
+                                                    </dd>
+                                                </div>
+                                                <div>
+                                                    <dt>Envio para</dt>
+                                                    <dd>{titularTermo.phone || 'sem telefone'}</dd>
+                                                    <dd className="ug-procuracao__sub">{titularTermo.email || 'sem e-mail'}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>UGs na procuração</dt>
+                                                    <dd className="ug-procuracao__ucs">
+                                                        {ucsProcuracaoUg.length ? ucsProcuracaoUg.map(u => (
+                                                            <span key={u.id} className={u.id === consumerUnit.id ? 'is-atual' : undefined}>{u.numero_uc}</span>
+                                                        )) : '—'}
+                                                    </dd>
+                                                </div>
+                                            </dl>
+
+                                            {pendenciaProcuracao && (
+                                                <div role="alert" className="ug-procuracao__alerta">
+                                                    <AlertCircle size={16} /> {pendenciaProcuracao}
+                                                </div>
+                                            )}
+
+                                            {procuracoesTitular.length > 0 && (
+                                                <ul className="ug-procuracao__historico">
+                                                    {procuracoesTitular.slice(0, 3).map(sig => (
+                                                        <li key={sig.id}>
+                                                            <span className={`ug-procuracao__status is-${sig.status === 'signed' ? 'assinada' : sig.status === 'canceled' ? 'cancelada' : 'pendente'}`}>
+                                                                {sig.status === 'signed' ? 'Assinada' : sig.status === 'canceled' ? 'Cancelada' : 'Aguardando assinatura'}
+                                                            </span>
+                                                            <span className="ug-procuracao__data">{new Date(sig.created_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                                                            {(sig.short_url || sig.autentique_url) && sig.status !== 'canceled' && (
+                                                                <button type="button" onClick={() => { navigator.clipboard.writeText(sig.short_url || sig.autentique_url); showAlert('Link copiado!', 'success'); }}>
+                                                                    Copiar link
+                                                                </button>
+                                                            )}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+
+                                            <button
+                                                type="button"
+                                                className="ug-procuracao__enviar"
+                                                onClick={enviarProcuracaoUg}
+                                                disabled={enviandoProcuracao || !!pendenciaProcuracao}
+                                            >
+                                                {enviandoProcuracao ? <Loader2 size={16} className="spin-animation" /> : <Send size={16} />}
+                                                {enviandoProcuracao ? 'Gerando e enviando...' : (procuracoesTitular.some(p => p.status !== 'canceled') ? 'Gerar e enviar nova Procuração' : 'Gerar e enviar Procuração')}
+                                            </button>
+
+                                            {enviandoProcuracao && titularProcuracao && (
+                                                <ProcuracaoAssinante subscriber={titularProcuracao} consumerUnits={ucsProcuracaoUg} branding={branding} />
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {!ugSemAssinante && (<>
                                     <div style={{ background: 'white', padding: '1.5rem', borderRadius: '16px', border: '1px solid #f1f5f9', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)', marginBottom: '1.5rem' }}>
                                         <h4 style={{ margin: '0 0 0.4rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#1e293b' }}>
                                             <FileSignature size={18} /> Termo de transferência de titularidade
@@ -3379,6 +3528,8 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                             style={{ width: '100%', minHeight: '420px', padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '10px', fontFamily: 'Georgia, serif', fontSize: '0.85rem', lineHeight: 1.5, boxSizing: 'border-box', resize: 'vertical' }}
                                         />
                                     </div>
+
+                                    </>)}
 
                                     <div style={{ background: 'white', padding: '1.5rem', borderRadius: '16px', border: '1px solid #f1f5f9', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
                                         <h4 style={{ margin: '0 0 1rem 0', color: '#1e293b' }}>Termos desta UC</h4>
