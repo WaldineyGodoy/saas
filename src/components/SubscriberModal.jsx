@@ -21,6 +21,7 @@ import { CreditCard, Plus, Trash2, History, User, Home, Zap, X, Eye, EyeOff, Key
 import ConsumerUnitModal from './ConsumerUnitModal';
 import ContratoAdesao from './ContratoAdesao';
 import ProcuracaoAssinante from './ProcuracaoAssinante';
+import { enviarProcuracao, resumoEnvio, algumCanalFalhou } from '../lib/enviarProcuracao';
 import DocumentosAssinante from './subscriber/DocumentosAssinante';
 import LerDocumentoIdentidade from './subscriber/LerDocumentoIdentidade';
 import { statusParaGravar } from '../lib/statusAssinanteGravacao';
@@ -340,23 +341,13 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
         if (!subscriber?.id) return;
         setIsCreatingContract(true);
         try {
-            const carimbo = new Date().getTime();
-            const nomeBase = formData.name.replace(/\s+/g, '_');
-            const pdfProcuracao = await gerarPdfProcuracaoBase64();
-            const procuracaoFileName = `Procuracao_${nomeBase}_${carimbo}.pdf`;
-            const procuracao = await criarDocumentoAutentique({
-                fileName: procuracaoFileName,
-                pdfBase64: pdfProcuracao,
-                positions: [{ x: 50, y: ASSINATURA_Y_PROCURACAO, z: paginasProcuracao(ucsProcuracao) }],
-                documentType: 'procuracao',
-                keyword: `procuracao-${subscriber.id.substring(0, 5)}-${carimbo.toString().slice(-4)}`,
-                tituloLink: `Procuração - ${formData.name}`
+            const pdfBase64 = await gerarPdfProcuracaoBase64();
+            const { envio } = await enviarProcuracao({
+                titular: { ...subscriber, ...formData, id: subscriber.id },
+                ucs: ucsProcuracao,
+                pdfBase64,
+                criadoPor: profile?.id
             });
-
-            const envio = await enviarLinkAssinatura(
-                textoLinkProcuracaoCrm(formData.name, procuracao.link),
-                'Procuração - B2W Energia'
-            );
             showAlert(
                 algumCanalFalhou(envio)
                     ? `Procuração criada, mas houve falha no envio. ${resumoEnvio(envio)}`
@@ -364,15 +355,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                 algumCanalFalhou(envio) ? 'warning' : 'success'
             );
             fetchSignatures(subscriber.id);
-            addHistory('subscriber', subscriber.id, 'envio_procuracao',
-                {
-                    procuracao_document_name: procuracaoFileName,
-                    procuracao_autentique_doc_id: procuracao.documentId,
-                    procuracao_url: procuracao.link,
-                    ucs: ucsProcuracao.map(u => u.numero_uc),
-                    envio
-                },
-                `Procuração enviada para assinatura (sem Contrato de Adesão: titular de UG). ${resumoEnvio(envio)}`);
+            setHistoryRefreshKey(prev => prev + 1);
         } catch (error) {
             console.error('Error sending procuracao:', error);
             showAlert('Erro ao enviar a procuração: ' + error.message, 'error');
@@ -558,10 +541,6 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
         return resultado;
     };
 
-    const resumoEnvio = (envio) => `WhatsApp: ${envio.whatsapp} · E-mail: ${envio.email}`;
-
-    const algumCanalFalhou = (envio) =>
-        String(envio.whatsapp).startsWith('falhou') || String(envio.email).startsWith('falhou');
 
     /**
      * Cancela o contrato na Autentique e marca a assinatura como cancelada.
