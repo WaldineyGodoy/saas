@@ -221,9 +221,11 @@ export default function CapacidadeUsinaChart({ resumo, usina, ucs, geracaoMensal
 
             <div className="cap-rolagem" style={{ marginTop: '0.75rem' }}>
                 <div className="cap-area">
-                    <div style={{ position: 'relative', height: '440px', width: '100%' }} onMouseLeave={sairDoPonto}>
+                    {/* overflow-x clip: o Recharts arredonda a largura para cima (1313 px numa área de
+                        1312,67) e essa fração ligava a barra de rolagem à toa. clip não corta na vertical. */}
+                    <div style={{ position: 'relative', height: '440px', width: '100%', overflowX: 'clip' }} onMouseLeave={sairDoPonto}>
                         <ResponsiveContainer width="100%" height="100%" onResize={(w) => setLargura(w)}>
-                            <ComposedChart data={serie} margin={{ top: 12, right: CALHA_DIR, left: CALHA_ESQ - LARGURA_EIXO_Y, bottom: 0 }}>
+                            <ComposedChart data={serie} margin={{ top: 28, right: CALHA_DIR, left: CALHA_ESQ - LARGURA_EIXO_Y, bottom: 0 }}>
                                 <defs>
                                     <linearGradient id="capGeracao" x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="0%" stopColor={COR.geracao} stopOpacity={0.18} />
@@ -239,7 +241,7 @@ export default function CapacidadeUsinaChart({ resumo, usina, ucs, geracaoMensal
                                 <YAxis
                                     axisLine={false} tickLine={false} width={LARGURA_EIXO_Y}
                                     tick={{ fill: COR.eixo, fontSize: 12 }} tickFormatter={num}
-                                    label={{ value: 'kWh', position: 'insideTopLeft', offset: 0, dy: -4, fill: COR.eixo, fontSize: 11 }}
+                                    label={{ value: 'kWh', position: 'top', offset: 14, fill: COR.eixo, fontSize: 11 }}
                                 />
                                 <Tooltip content={<DicaMes serie={serie} pontoAtivo={pontoAtivo} />} cursor={{ stroke: '#cbd5e1', strokeDasharray: '3 3' }} />
                                 <ReferenceLine x={mesAtual} stroke="#94a3b8" strokeDasharray="2 4"
