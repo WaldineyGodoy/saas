@@ -273,7 +273,9 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             { label: 'manutencao', key: 'manutencao' },
             { label: 'total_despesas', key: 'total_despesas' },
             { label: 'linha_ajuste', key: 'linha_ajuste' },
-            { label: 'saldo', key: 'saldo' }
+            { label: 'saldo', key: 'saldo' },
+            { label: 'pix_tipo', key: 'pix_tipo' },
+            { label: 'pix_chave', key: 'pix_chave' }
         ]
     };
 
