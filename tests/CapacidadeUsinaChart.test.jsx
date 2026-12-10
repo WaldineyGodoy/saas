@@ -27,6 +27,8 @@ describe('CapacidadeUsinaChart (aba Técnico do modal da usina)', () => {
     expect(html).toContain('50 kWh');
     expect(html).toContain('nenhum mês');
     expect(html).toContain('Nenhuma. As franquias das 2 UC(s) cabem');
+    expect((html.match(/>\+50</g) || []).length).toBe(12); // sobra positiva em todos os meses
+    expect(html).toContain('+600 kWh'); // saldo do ano
   });
 
   it('com overbook: lista a UC do fim da prioridade com o descoberto do ano', () => {
@@ -38,7 +40,9 @@ describe('CapacidadeUsinaChart (aba Técnico do modal da usina)', () => {
     expect(html).toContain('203');
     expect(html).toContain('prior. 4');
     expect(html).toContain('Casa C');
-    expect((html.match(/>150</g) || []).length).toBe(24); // 150 kWh na linha da UC e no excedente, nos 12 meses
+    expect((html.match(/>150</g) || []).length).toBe(12); // 150 kWh descobertos na linha da UC, nos 12 meses
+    expect((html.match(/>−150</g) || []).length).toBe(12); // saldo negativo (overbook) nos 12 meses
+    expect(html).toContain('−1.800 kWh'); // saldo do ano
     expect(html).toContain('1.800 kWh'); // total do ano, depois de dezembro
     expect(html).not.toContain('Loja B');
     expect(html).toContain('Como ler:');
