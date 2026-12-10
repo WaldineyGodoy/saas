@@ -32,3 +32,16 @@ test('sem geração não há impacto e sem prioridade mantém a ordem recebida n
     const ord = ordenarPorPrioridade([{ id: 1 }, { id: 2, prioridade: 1 }, { id: 3 }]);
     assert.deepEqual(ord.map((u) => u.id), [2, 1, 3]);
 });
+
+test('ucsImpactadas vem na ordem de prioridade, com o descoberto de cada mês', () => {
+    const lista = [
+        ...ucs.filter((u) => u.id !== 'c'),
+        { id: 'c', numero_uc: '3', tipo_unidade: 'beneficiaria', status: 'ativo', franquia: 200, prioridade: 3 },
+        { id: 'd', numero_uc: '4', tipo_unidade: 'beneficiaria', status: 'ativo', franquia: 50, prioridade: 5 },
+    ];
+    const imp = ucsImpactadas(pontosDispersao(usina, lista));
+    assert.deepEqual(imp.map((u) => u.ucId), ['c', 'd']); // c tem prioridade menor, vem antes mesmo com descoberto maior
+    assert.equal(imp[0].porMes['01'], 100);
+    assert.equal(imp[1].porMes['12'], 50);
+    assert.equal(imp[0].prioridade, 3);
+});
