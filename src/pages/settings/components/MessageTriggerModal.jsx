@@ -37,7 +37,8 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
         { id: 'invoice', label: 'Fatura' },
         { id: 'supplier', label: 'Fornecedor' },
         { id: 'power_plant', label: 'Usina' },
-        { id: 'financial_transfer', label: 'Resgate de Saldo' }
+        { id: 'financial_transfer', label: 'Resgate de Saldo' },
+        { id: 'informe_repasse', label: 'Repasse ao fornecedor (informe)' }
     ];
 
     const entityStatusOptions = {
@@ -109,6 +110,9 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             { id: 'pending', label: 'Pendente / Solicitado' },
             { id: 'completed', label: 'Concluído / Pago' },
             { id: 'failed', label: 'Falhou / Cancelado' }
+        ],
+        informe_repasse: [
+            { id: 'manual', label: 'Envio manual (botão na usina)' }
         ]
     };
 
@@ -240,6 +244,36 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             { label: 'Nome da Usina', key: 'Nome da Usina' },
             { label: 'Status', key: 'Status da Usina' },
             { label: 'Concessionária', key: 'Concessionária' }
+        ],
+        // fn_informe_repasse preenche estas. {{linha_ajuste}} some (com a linha
+        // em branco) quando o PIX bate com o saldo calculado.
+        informe_repasse: [
+            { label: 'usina', key: 'usina' },
+            { label: 'ref', key: 'ref' },
+            { label: 'pagamento', key: 'pagamento' },
+            { label: 'fornecedor', key: 'fornecedor' },
+            { label: 'injetado', key: 'injetado' },
+            { label: 'leitura_ini', key: 'leitura_ini' },
+            { label: 'leitura_fim', key: 'leitura_fim' },
+            { label: 'tarifa', key: 'tarifa' },
+            { label: 'fio_b', key: 'fio_b' },
+            { label: 'bruta', key: 'bruta' },
+            { label: 'desconto_pct', key: 'desconto_pct' },
+            { label: 'desconto', key: 'desconto' },
+            { label: 'apos_desconto', key: 'apos_desconto' },
+            { label: 'fio_b_total', key: 'fio_b_total' },
+            { label: 'apos_fio_b', key: 'apos_fio_b' },
+            { label: 'honorarios_pct', key: 'honorarios_pct' },
+            { label: 'honorarios', key: 'honorarios' },
+            { label: 'subtotal', key: 'subtotal' },
+            { label: 'arrendamento', key: 'arrendamento' },
+            { label: 'energia', key: 'energia' },
+            { label: 'internet', key: 'internet' },
+            { label: 'agua', key: 'agua' },
+            { label: 'manutencao', key: 'manutencao' },
+            { label: 'total_despesas', key: 'total_despesas' },
+            { label: 'linha_ajuste', key: 'linha_ajuste' },
+            { label: 'saldo', key: 'saldo' }
         ]
     };
 

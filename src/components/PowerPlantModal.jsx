@@ -8,6 +8,7 @@ import OcupacaoMensalUsina from './OcupacaoMensalUsina';
 import { useGeracaoMensal } from '../hooks/useGeracaoMensal';
 import CronogramaObraUsina from './CronogramaObraUsina';
 import AlertasWhatsappUsina from './AlertasWhatsappUsina';
+import InformeRepasseUsina from './InformeRepasseUsina';
 import { alertasParaGravar, inversoresParaGravar, ehSnDatalogger } from '../lib/alertasUsina';
 import { etapasParaPagina } from '../lib/cronogramaObra';
 import { fetchAddressByCep, fetchOfferData, sendWhatsapp, shortenLink, salvarSenhaPortal, semSenha, createAutentiqueDocument, cancelAutentiqueDocument } from '../lib/api';
@@ -6305,6 +6306,8 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                     {activeTab === 'comunicacao' && (
                         <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem', maxWidth: '1100px', margin: '0 auto' }}>
+                                {usina?.id && <InformeRepasseUsina usinaId={usina.id} />}
+
                                 {/* Send New Communication Section */}
                                 <div style={{ 
                                     background: 'white', 
