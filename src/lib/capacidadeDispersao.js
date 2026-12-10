@@ -24,7 +24,8 @@ export function ordenarPorPrioridade(ucs = []) {
 }
 
 /**
- * @returns {Array<{ mes: string, x: number, rotulo: string, ucId: any, numero: string, nome: string,
+ * @returns {Array<{ mes: string, x: number, rotulo: string, ucId: any, ordem: number,
+ *   prioridade: number|null, status: string, numero: string, nome: string,
  *   kwh: number, base: number, topo: number, geracao: number|null, descoberto: number,
  *   impacto: boolean }>}
  *   Um ponto por beneficiária ativa por mês. descoberto = parte da franquia acima da
@@ -40,7 +41,7 @@ export function pontosDispersao(usina, ucs = [], geracaoMensal = null) {
     MESES.forEach((mes, i) => {
         const geracao = ano ? ano[mes] : null;
         let acumulado = ug.reduce((acc, uc) => acc + franquiaDoMes(uc, mes), 0);
-        benef.forEach((uc) => {
+        benef.forEach((uc, ordem) => {
             const kwh = franquiaDoMes(uc, mes);
             const base = acumulado;
             const topo = base + kwh;
@@ -51,6 +52,9 @@ export function pontosDispersao(usina, ucs = [], geracaoMensal = null) {
                 x: i + 1,
                 rotulo: ROTULOS_MES[i],
                 ucId: uc.id,
+                ordem,
+                prioridade: Number(uc.prioridade) > 0 ? Number(uc.prioridade) : null,
+                status: uc.status,
                 numero: String(uc.numero_uc ?? ''),
                 nome: uc.titular_conta || uc.nome || uc.apelido || '',
                 kwh,
@@ -66,16 +70,23 @@ export function pontosDispersao(usina, ucs = [], geracaoMensal = null) {
 }
 
 /**
- * UCs que ficam descobertas em algum mês, da mais afetada para a menos.
- * @returns {Array<{ ucId, numero, nome, meses: string[], descobertoTotal: number }>}
+ * UCs que ficam descobertas em algum mês, na ordem de prioridade do rateio
+ * (da primeira para a última).
+ * @returns {Array<{ ucId, ordem, prioridade, numero, nome, meses: string[],
+ *   porMes: Object<string, number>, descobertoTotal: number }>}
+ *   porMes: {'01': kWh descoberto, ...} só dos meses com overbook.
  */
 export function ucsImpactadas(pontos = []) {
     const porUc = new Map();
     (pontos || []).filter((p) => p.impacto).forEach((p) => {
-        const atual = porUc.get(p.ucId) || { ucId: p.ucId, numero: p.numero, nome: p.nome, meses: [], descobertoTotal: 0 };
+        const atual = porUc.get(p.ucId) || {
+            ucId: p.ucId, ordem: p.ordem, prioridade: p.prioridade, numero: p.numero, nome: p.nome,
+            meses: [], porMes: {}, descobertoTotal: 0,
+        };
         atual.meses.push(p.rotulo);
+        atual.porMes[p.mes] = numero(p.descoberto);
         atual.descobertoTotal += numero(p.descoberto);
         porUc.set(p.ucId, atual);
     });
-    return [...porUc.values()].sort((a, b) => b.descobertoTotal - a.descobertoTotal);
+    return [...porUc.values()].sort((a, b) => a.ordem - b.ordem);
 }
