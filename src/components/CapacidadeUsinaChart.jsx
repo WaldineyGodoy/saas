@@ -49,6 +49,9 @@ const ESTILO = `
 
 const kwh = (v) => `${Math.round(v || 0).toLocaleString('pt-BR')} kWh`;
 const num = (v) => Math.round(v || 0).toLocaleString('pt-BR');
+// Com sinal: "+1.234" / "−532" (sinal de menos tipográfico).
+const comSinal = (v) => { const r = Math.round(v || 0); return r === 0 ? '0' : `${r > 0 ? '+' : '−'}${Math.abs(r).toLocaleString('pt-BR')}`; };
+const corSaldo = (v) => (v == null ? '#cbd5e1' : v < 0 ? COR.fora : COR.dentro);
 
 // Ponto de uma UC. A área de toque (raio 9) é maior que o desenho para o mouse
 // pegar o ponto sem precisão; ao passar, o gráfico mostra o cartão daquela UC.
@@ -179,7 +182,8 @@ export default function CapacidadeUsinaChart({ resumo, usina, ucs, geracaoMensal
         .reduce((m, l) => (!m || l.livre > m.livre ? l : m), null);
     const mediaGeracao = temGeracao ? linhas.reduce((a, l) => a + (l.geracao || 0), 0) / 12 : null;
     const nBenef = new Set(pontos.map((p) => p.ucId)).size;
-    const excedenteAno = linhas.reduce((a, l) => a + (l.excedente || 0), 0);
+    // Saldo do mês = geração estimada − comprometido: negativo no overbook, positivo na sobra.
+    const saldoAno = linhas.reduce((a, l) => a + (l.livre || 0), 0);
 
     if (!temGeracao) {
         return (
@@ -299,17 +303,16 @@ export default function CapacidadeUsinaChart({ resumo, usina, ucs, geracaoMensal
                             </React.Fragment>
                         ))}
 
-                        {impactadas.length > 0 && (
-                            <>
-                                <div className="cap-total" style={{ fontWeight: 700, color: COR.texto }}>Excedente do mês</div>
-                                {linhas.map((l) => (
-                                    <div key={l.mes} className="cap-total" style={{ textAlign: 'center', fontWeight: 700, color: l.overbook ? COR.fora : '#cbd5e1' }}>
-                                        {l.overbook ? num(l.excedente) : '·'}
-                                    </div>
-                                ))}
-                                <div className="cap-total" style={{ textAlign: 'right', fontWeight: 800, color: COR.fora }}>{kwh(excedenteAno)}</div>
-                            </>
-                        )}
+                        <div className="cap-total" style={{ fontWeight: 700, color: COR.texto }}>
+                            Saldo do mês
+                            <div style={{ fontWeight: 500, color: COR.eixo, fontSize: '0.7rem' }}>sobra (+) ou overbook (−)</div>
+                        </div>
+                        {linhas.map((l) => (
+                            <div key={l.mes} className="cap-total" style={{ textAlign: 'center', fontWeight: 700, color: corSaldo(l.livre) }}>
+                                {l.livre == null ? '·' : comSinal(l.livre)}
+                            </div>
+                        ))}
+                        <div className="cap-total" style={{ textAlign: 'right', fontWeight: 800, color: corSaldo(saldoAno) }}>{comSinal(saldoAno)} kWh</div>
                     </div>
                 </div>
             </div>
@@ -321,7 +324,7 @@ export default function CapacidadeUsinaChart({ resumo, usina, ucs, geracaoMensal
                 {temCompensado && temReal && ', e a laranja cheia, a geração real.'}
                 {temCompensado && !temReal && '.'}
                 {!temCompensado && temReal && ' A linha laranja cheia é a geração real.'}
-                {' '}Na grade, os kWh sem compensar de cada UC em cada mês e o total do ano.
+                {' '}Na grade, os kWh sem compensar de cada UC em cada mês e o total do ano; na última linha, o saldo do mês (geração estimada menos comprometido): positivo é sobra, negativo é overbook.
             </p>
         </div>
     );
