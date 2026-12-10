@@ -3644,10 +3644,8 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
             <style>{modalStyles}</style>
             <div className="custom-scrollbar" style={{
                 background: '#f8fafc',
-                borderRadius: '12px',
-                width: '98%',
-                maxWidth: '1350px',
-                maxHeight: '96vh',
+                width: '100vw',
+                height: '100dvh',
                 overflowY: 'auto',
                 boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
             }}>
@@ -3658,9 +3656,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                     borderBottom: '1px solid #e2e8f0',
                     display: 'flex',
                     justifyContent: 'space-between',
-                    alignItems: 'center',
-                    borderTopLeftRadius: '12px',
-                    borderTopRightRadius: '12px'
+                    alignItems: 'center'
                 }}>
                     <div>
                         <h3 style={{ fontSize: '1.5rem', color: '#1e293b', fontWeight: 'bold' }}>
@@ -4464,12 +4460,17 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                 );
                             })()}
 
-                            <div style={{ gridColumn: '1 / -1', marginTop: '1.5rem', border: '1px solid #f1f5f9', borderRadius: '16px', padding: '1.5rem', background: '#fff' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: '#166534', fontWeight: 700, marginBottom: '1rem' }}>
-                                        <div style={{ padding: '0.5rem', background: '#f0fdf4', borderRadius: '8px' }}>
+                            <div style={{ gridColumn: '1 / -1', marginTop: '1.5rem', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '1.75rem', background: '#fff' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
+                                        <div style={{ padding: '0.5rem', background: '#f0fdf4', borderRadius: '8px', color: '#166534' }}>
                                             <BarChart size={20} />
                                         </div>
-                                        <span>Estimativa de Geração Acumulada</span>
+                                        <div>
+                                            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>Capacidade, disponibilidade e overbook</h3>
+                                            <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem' }}>
+                                                Geração estimada × consumo projetado das UCs vinculadas, mês a mês, com o realizado do ano
+                                            </div>
+                                        </div>
                                     </div>
                                     <IrradianceChart
                                         ibgeCode={formData.ibge_code}
@@ -4477,6 +4478,10 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                         usinaId={usina?.id}
                                         selectedUCs={selectedUCs}
                                         onCalculate={handleChartCalculation}
+                                        resumoCapacidade={capacidadeMensalUsina}
+                                        geracaoEstimada={formData.geracao_estimada_kwh}
+                                        ucsOcupando={ucsOcupando}
+                                        geracaoMensal={geracaoMensalUsina}
                                     />
                                 </div>
 
