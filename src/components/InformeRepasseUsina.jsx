@@ -142,7 +142,7 @@ export default function InformeRepasseUsina({ usinaId }) {
                 "Informe de rendimentos" em Configurações &gt; Central de Notificações &gt; Repasse ao fornecedor.
             </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1fr auto', gap: '1rem', alignItems: 'end' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', alignItems: 'end' }}>
                 <div>
                     <label style={rotulo}>Ciclo do pagamento</label>
                     <select value={defasagem ?? ''} onChange={e => mudarDefasagem(Number(e.target.value))} style={campo} disabled={defasagem === null}>
@@ -159,7 +159,7 @@ export default function InformeRepasseUsina({ usinaId }) {
                     <label style={rotulo}>Valor do PIX (opcional)</label>
                     <input value={valorPix} onChange={e => { setValorPix(e.target.value); setPrevia(null); }} placeholder="Ex.: 7.728,53" style={campo} />
                 </div>
-                <button type="button" onClick={gerarPrevia} disabled={carregando || !pagamento} style={botao('white', '#0284c7')}>
+                <button type="button" onClick={gerarPrevia} disabled={carregando || !pagamento} style={{ ...botao('white', '#0284c7'), justifyContent: 'center' }}>
                     <Eye size={16} /> {carregando ? 'Calculando…' : 'Gerar prévia'}
                 </button>
             </div>
@@ -175,7 +175,7 @@ export default function InformeRepasseUsina({ usinaId }) {
             )}
 
             {previa && (
-                <div style={{ marginTop: '1.5rem', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.1fr)', gap: '1.5rem' }}>
+                <div style={{ marginTop: '1.5rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem' }}>
                     <div style={{ fontSize: '0.85rem', color: '#334155' }}>
                         <div style={{ fontWeight: 800, marginBottom: '0.6rem' }}>
                             Ciclo: injeção de {mesLegivel(previa.ref_mes)} · despesas de {mesLegivel(previa.mes_despesas)}
