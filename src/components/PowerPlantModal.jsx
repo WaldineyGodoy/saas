@@ -1600,6 +1600,41 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                 }
             }
 
+            // 3b. Receita do fornecedor pelo kWh PAGO: fonte única no banco
+            // (fn_usina_apuracao_mes, a mesma do app). Soma o fornecedor_caixa das
+            // faturas pagas das beneficiárias no período, que já sai líquido de
+            // Fio B, desconto, gestão B2W, recompensas e faturas retidas.
+            let receitaFornecedor = 0;
+            let kwhPago = 0;
+            let faturasPagas = 0;
+            let apuracaoOk = true;
+            let saldoFechado = null;
+            {
+                const meses = isYear
+                    ? Array.from({ length: 12 }, (_, i) => `${yearStr}-${String(i + 1).padStart(2, '0')}-01`)
+                    : [firstDay];
+                const respostas = await Promise.all(meses.map(m =>
+                    supabase.rpc('crm_usina_apuracao_mes', { p_usina: usina.id, p_mes: m })));
+                respostas.forEach(({ data, error }) => {
+                    if (error) {
+                        apuracaoOk = false;
+                        console.error('Erro na apuração do repasse (crm_usina_apuracao_mes):', error);
+                        return;
+                    }
+                    receitaFornecedor += Number(data?.receita_fornecedor) || 0;
+                    kwhPago += Number(data?.kwh_pago) || 0;
+                    faturasPagas += Number(data?.faturas_pagas) || 0;
+                    // Mês já fechado: vale o saldo gravado, como no app.
+                    if (!isYear && data?.metodo === 'fechado') saldoFechado = Number(data.saldo_receber);
+                });
+            }
+            const apuracaoKwhPago = {
+                receita_fornecedor: apuracaoOk ? Math.round(receitaFornecedor * 100) / 100 : null,
+                kwh_pago: kwhPago,
+                faturas_pagas: faturasPagas,
+                saldo_fechado: saldoFechado
+            };
+
             // 4. Buscar registro de produção existente (generation_production)
             let prodData = null;
             let prodError = null;
@@ -1681,6 +1716,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                     faturamento_sem_faturamento: faturamentoSemFaturamento,
                     faturamento_atrasado: faturamentoAtrasado,
                     custo_disponibilidade: totalContasEnergia,
+                    ...apuracaoKwhPago,
                     ug_data_ini: ugDataIni,
                     ug_data_fim: ugDataFim,
                     uc_periodo_ini: ucPeriodoIni,
@@ -1719,6 +1755,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                     faturamento_sem_faturamento: faturamentoSemFaturamento,
                     faturamento_atrasado: faturamentoAtrasado,
                     custo_disponibilidade: totalContasEnergia,
+                    ...apuracaoKwhPago,
                     servicos: Object.values(finalDetails).reduce((acc, curr) => acc + curr, 0),
                     geracao_prevista: prediction,
                     ug_data_ini: ugDataIni,
@@ -1765,6 +1802,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                     faturamento_sem_faturamento: faturamentoSemFaturamento,
                     faturamento_atrasado: faturamentoAtrasado,
                     custo_disponibilidade: totalContasEnergia,
+                    ...apuracaoKwhPago,
                     ug_data_ini: ugDataIni,
                     ug_data_fim: ugDataFim,
                     uc_periodo_ini: ucPeriodoIni,
@@ -3561,6 +3599,10 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                         ug_data_fim,
                         uc_periodo_ini: _ucPeriodoIni,
                         uc_periodo_fim: _ucPeriodoFim,
+                        receita_fornecedor: _receitaFornecedor,
+                        kwh_pago: _kwhPago,
+                        faturas_pagas: _faturasPagas,
+                        saldo_fechado: _saldoFechado,
                         ...mainData 
                     } = monthlyDetails;
                     const upsertData = {
@@ -4843,14 +4885,20 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                             const faturamentoPago = monthlyDetails?.faturamento_pago || 0;
                                             const totalContasEnergia = monthlyDetails?.custo_disponibilidade || 0;
                                             const faturamentoRetido = monthlyDetails?.faturamento_retido || 0;
-                                            const subtotal = faturamentoPago - totalContasEnergia - faturamentoRetido;
+                                            // Repasse pelo kWh PAGO (fn_usina_apuracao_mes): a receita do
+                                            // fornecedor já vem líquida de gestão B2W, Fio B, recompensas e
+                                            // faturas retidas, então a gestão não se desconta de novo.
+                                            const receitaFornecedor = monthlyDetails?.receita_fornecedor;
+                                            const apuracaoIndisponivel = monthlyDetails && receitaFornecedor == null;
+                                            const subtotal = Number(receitaFornecedor) || 0;
                                             const gestaoPercentual = Number(formData.gestao_percentual) || 0;
-                                            const gestaoTaxa = subtotal * (gestaoPercentual / 100);
                                             const outrosServicos = (monthlyDetails?.manutencao || 0) + 
                                                                    (monthlyDetails?.arrendamento || 0) + 
                                                                    (monthlyDetails?.servicos || 0);
-                                            const totalServicos = gestaoTaxa + outrosServicos;
-                                            const saldoAReceber = subtotal - totalServicos;
+                                            const totalServicos = outrosServicos;
+                                            const saldoAReceber = monthlyDetails?.saldo_fechado != null
+                                                ? monthlyDetails.saldo_fechado
+                                                : subtotal - totalServicos;
                                             // Previsão: mês do calendário (01 ao último dia), pois a estimativa é mensal.
                                             const mesRefIni = parseISO(`${referenceMonth}-01`);
                                             const periodoHint_geracao_prevista = periodType === 'year'
@@ -4977,7 +5025,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                         <div style={{ textAlign: 'right', padding: '0.5rem 1.25rem', background: '#eff6ff', borderRadius: '14px', border: '1px solid #bfdbfe', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'center' }}>
                                                             <span style={{ fontSize: '0.72rem', color: '#1e3a8a', textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.05em' }}>Saldo a Receber</span>
                                                             <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                                                                {formatCurrency(saldoAReceber)}
+                                                                {apuracaoIndisponivel ? 'Indisponível' : formatCurrency(saldoAReceber)}
                                                             </div>
                                                         </div>
                                                     </div>
@@ -5134,9 +5182,12 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                                         <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#1e293b' }}>{formatCurrency(monthlyDetails?.faturamento_atrasado || 0)}</span>
                                                                     </div>
 
-                                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', background: '#fef2f2', borderRadius: '10px', border: '1px dashed #fca5a5' }}>
-                                                                        <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#991b1b' }}>(-) Contas de Energia no Período:</span>
-                                                                        <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#991b1b' }}>{formatCurrency(totalContasEnergia)}</span>
+                                                                    <div
+                                                                        title="Informativo: soma das contas de energia das UCs no período. Não entra no repasse, que é calculado pela energia das faturas pagas."
+                                                                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', background: '#f8fafc', borderRadius: '10px', border: '1px dashed #cbd5e1' }}
+                                                                    >
+                                                                        <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#64748b' }}>Contas de Energia no Período (informativo):</span>
+                                                                        <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#64748b' }}>{formatCurrency(totalContasEnergia)}</span>
                                                                     </div>
 
                                                                     {faturamentoRetido !== 0 && (
@@ -5145,17 +5196,27 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                                             style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', background: '#fff7ed', borderRadius: '10px', border: '1px dashed #fdba74' }}
                                                                         >
                                                                             <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#9a3412' }}>
-                                                                                (-) Faturas retidas para a Associação ({monthlyDetails?.faturas_retidas_qtd || 0}):
+                                                                                Faturas retidas para a Associação ({monthlyDetails?.faturas_retidas_qtd || 0}, fora do repasse):
                                                                             </span>
                                                                             <span style={{ fontSize: '0.95rem', fontWeight: 900, color: '#9a3412' }}>{formatCurrency(faturamentoRetido)}</span>
                                                                         </div>
                                                                     )}
                                                                 </div>
                                                                 <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '0.9rem', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                                    <span style={{ fontSize: '0.78rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }} title="Faturamento pago menos as contas de energia das UCs e as faturas retidas">
-                                                                        Subtotal das receitas
+                                                                    <span
+                                                                        style={{ fontSize: '0.78rem', color: '#64748b', textTransform: 'uppercase', fontWeight: 700 }}
+                                                                        title="Soma da parte do fornecedor nas faturas PAGAS das UCs no período: kWh compensado × (tarifa com desconto − Fio B), já sem a gestão B2W e as recompensas do plano. Faturas a vencer, atrasadas e retidas ficam fora."
+                                                                    >
+                                                                        Receita do fornecedor (kWh pago)
                                                                     </span>
-                                                                    <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#1e293b' }}>{formatCurrency(subtotal)}</span>
+                                                                    <span style={{ fontSize: '1.15rem', fontWeight: 900, color: '#1e293b' }}>
+                                                                        {apuracaoIndisponivel ? 'Indisponível' : formatCurrency(subtotal)}
+                                                                    </span>
+                                                                </div>
+                                                                <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginTop: '0.3rem', textAlign: 'right' }}>
+                                                                    {apuracaoIndisponivel
+                                                                        ? 'Não foi possível calcular a receita do fornecedor. Recarregue a aba.'
+                                                                        : `${(monthlyDetails?.kwh_pago || 0).toLocaleString('pt-BR')} kWh em ${monthlyDetails?.faturas_pagas || 0} fatura(s) paga(s) · gestão B2W (${gestaoPercentual}%) já descontada`}
                                                                 </div>
                                                             </div>
 
@@ -5165,15 +5226,6 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                                     <FileText size={16} /> Extrato Detalhado de Lançamentos
                                                                 </div>
                                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                                                                    {/* Row: Gestão */}
-                                                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                                                                <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#3b82f6' }} />
-                                                                                <span style={{ fontWeight: 700, color: '#475569', fontSize: '0.85rem' }}>Gestão B2W ({gestaoPercentual}%)</span>
-                                                                            </div>
-                                                                            <span style={{ fontSize: '0.9rem', fontWeight: 800, color: '#1e293b' }}>{formatCurrency(gestaoTaxa)}</span>
-                                                                        </div>
-
                                                                         {/* Row: Manutenção */}
                                                                         {(monthlyDetails?.manutencao > 0) && (
                                                                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.6rem 0.75rem', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
@@ -5259,9 +5311,9 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                         <div style={{ marginTop: '1.5rem', background: '#eff6ff', border: '1.5px solid #bfdbfe', borderRadius: '14px', padding: '1rem 1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                                                             <div>
                                                                 <div style={{ fontSize: '0.95rem', fontWeight: 900, color: '#1e3a8a' }}>Valor líquido do repasse ao fornecedor</div>
-                                                                <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>Subtotal das receitas − subtotal dos lançamentos</div>
+                                                                <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>Receita do fornecedor (kWh pago) − subtotal dos lançamentos</div>
                                                             </div>
-                                                            <span style={{ fontSize: '1.6rem', fontWeight: 900, color: saldoAReceber < 0 ? '#b91c1c' : '#1e3a8a' }}>{formatCurrency(saldoAReceber)}</span>
+                                                            <span style={{ fontSize: '1.6rem', fontWeight: 900, color: saldoAReceber < 0 ? '#b91c1c' : '#1e3a8a' }}>{apuracaoIndisponivel ? 'Indisponível' : formatCurrency(saldoAReceber)}</span>
                                                         </div>
                                                     </div>
 
