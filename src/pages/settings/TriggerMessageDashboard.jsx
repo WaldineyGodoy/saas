@@ -19,7 +19,10 @@ export default function TriggerMessageDashboard() {
         { id: 'consumer_unit', label: 'Unidades Consumidoras' },
         { id: 'invoice', label: 'Faturas' },
         { id: 'supplier', label: 'Fornecedores' },
-        { id: 'power_plant', label: 'Usinas' }
+        { id: 'power_plant', label: 'Usinas' },
+        // Modelo do informe de rendimentos: sai só pelo botão "Enviar informe"
+        // na aba Comunicados da usina (fn_enviar_informe_repasse).
+        { id: 'informe_repasse', label: 'Repasse ao fornecedor' }
     ];
 
     const filteredColumns = filterEntity === 'all' 
@@ -86,7 +89,9 @@ export default function TriggerMessageDashboard() {
                 <h5 style={{ margin: 0, fontSize: '0.95rem', color: '#1e293b', fontWeight: 800 }}>{trigger.name}</h5>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <button onClick={() => { setEditingTrigger(trigger); setIsModalOpen(true); }} style={{ padding: '0.4rem', background: '#f1f5f9', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#64748b' }} title="Editar"><Edit2 size={14} /></button>
-                    <button onClick={() => deleteTrigger(trigger.id)} style={{ padding: '0.4rem', background: '#fee2e2', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#ef4444' }} title="Excluir"><Trash2 size={14} /></button>
+                    {trigger.entity_type !== 'informe_repasse' && (
+                        <button onClick={() => deleteTrigger(trigger.id)} style={{ padding: '0.4rem', background: '#fee2e2', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#ef4444' }} title="Excluir"><Trash2 size={14} /></button>
+                    )}
                 </div>
             </div>
 
