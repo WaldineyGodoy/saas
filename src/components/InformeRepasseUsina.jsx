@@ -106,8 +106,13 @@ export default function InformeRepasseUsina({ usinaId }) {
         if (!previa) return;
         const pix = lerValor(valorPix);
         if (teste) {
-            if (String(telefoneTeste).replace(/\D/g, '').length < 10) {
-                showAlert('Digite o número de teste com DDD.', 'error');
+            // send-whatsapp só põe o 55 em número de 10 ou 11 dígitos; com 12
+            // dígitos sem 55 o WhatsApp lê outro país (ex.: 33 = França).
+            const digitos = String(telefoneTeste).replace(/\D/g, '');
+            const ok = digitos.length === 10 || digitos.length === 11
+                || ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55'));
+            if (!ok) {
+                showAlert('Número de teste inválido: use DDD + número (10 ou 11 dígitos), com ou sem 55 na frente.', 'error');
                 return;
             }
         } else {
