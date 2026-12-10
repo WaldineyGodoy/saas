@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { Icone3DAnimado } from '../../components/Icone3D';
 import { Badge, Card, Empty, ErrorState, Hero, Icon, Loading, Metric, Row, Screen, SearchInput, SectionLabel } from '../../components/ui';
 import { BotaoConvite, ConviteRodape } from '../../components/Convites';
 import { useMinhasUsinas, usePerfil } from '../../lib/api';
@@ -43,9 +44,7 @@ export default function Invest() {
         return (
           <Card key={u.id} onPress={abrir} style={{ gap: 12 }}>
             <Row style={{ alignItems: 'center', gap: 12 }}>
-              <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: colors.iconBoxBg ?? `${colors.accentSolar}1A`, borderWidth: 1, borderColor: colors.iconBoxBorder ?? `${colors.accentSolar}2E`, alignItems: 'center', justifyContent: 'center' }}>
-                <Icon name="solar-power" color={colors.accentSolar} size={22} />
-              </View>
+              <Icone3DAnimado nome="usinas" tamanho={48} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Row style={{ alignItems: 'center', justifyContent: 'space-between' }}>
                   <Text style={[type.headlineSm, { color: colors.onSurface, flexShrink: 1 }]} numberOfLines={1}>{u.name}</Text>

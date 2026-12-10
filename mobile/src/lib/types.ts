@@ -90,6 +90,21 @@ export type Producao = {
   faturas_pagas?: number | null;
   receita_fornecedor?: number | null;
   custos_fixos?: { total: number | null } | null;
+  // 20261210b: energia compensada nas UCs e a parte do investidor nas faturas
+  // do periodo (pagas ou nao), pela regra do razao.
+  energia_compensada?: number | null;
+  faturamento_investidor?: number | null;
+};
+
+/** Resumo do investimento (fn_usina_resumo_investidor, 20261210b). */
+export type ResumoInvestidor = {
+  valor_investido: number | null;
+  /** Pagamentos ao fornecedor no razao, rateados entre as usinas dele. */
+  pago_investidor: number | null;
+  amortizado_pct: number | null;
+  media_receita_liquida: number | null;
+  meses_media: number | null;
+  payback_anos: number | null;
 };
 
 export type UsinaDetalhe = {
@@ -100,6 +115,7 @@ export type UsinaDetalhe = {
     concessionaria?: string | null;
   };
   producao: Producao[];
+  resumo?: ResumoInvestidor | null;
 };
 
 export type Indicado = {

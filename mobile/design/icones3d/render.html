@@ -166,7 +166,111 @@ const CENAS = {
     const raio = new THREE.Mesh(extrudar(formaRaio(0.36), 0.12, 0.04), brilho(0xffc21a, { metalness: 0.35 })); raio.position.set(0.15, 0.95, 0); cena.add(raio);
     return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); carro.rotation.y = -0.6 + a * 0.45; raio.position.y = 0.95 + a * 0.07; raio.rotation.y = t * Math.PI * 2; } };
   },
+  // ---- Icones das telas Usinas, Energia e Home Connect (10/12/2026) ----
+  // Assinante (person-add): pessoa azul e um "+" laranja girando.
+  assinante() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const p = pessoa(brilhoAzul(), 1.15); p.position.set(-0.25, -0.05, 0); cena.add(p);
+    const mais = cruz(brilho(0xf26b00, { metalness: 0.25 }), 0.62); mais.position.set(0.72, 0.5, 0.35); cena.add(mais);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); p.rotation.y = a * 0.4; mais.rotation.y = t * Math.PI * 2; mais.position.y = 0.5 + a * 0.06; } };
+  },
+  // Parceiro (group-add): duas pessoas e um "+" dourado.
+  parceiro() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const g = new THREE.Group(); cena.add(g);
+    const a1 = pessoa(brilhoAzul(), 1.0); a1.position.set(-0.45, -0.08, 0); g.add(a1);
+    const a2 = pessoa(brilho(0xffc21a, { metalness: 0.3 }), 0.82); a2.position.set(0.25, -0.18, -0.35); g.add(a2);
+    const mais = cruz(brilho(0x10b981, { metalness: 0.25 }), 0.55); mais.position.set(0.78, 0.55, 0.35); cena.add(mais);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); g.rotation.y = a * 0.4; mais.rotation.y = t * Math.PI * 2; } };
+  },
+  // Equipe (groups): tres pessoas sobre um disco que gira devagar.
+  equipe() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const g = new THREE.Group(); cena.add(g);
+    const disco = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.2, 0.12, 64), brilhoAzul()); disco.position.y = -0.82; g.add(disco);
+    [[0, 0.35, brilho(0xf26b00), 1.0], [-0.72, -0.25, brilho(0x10b981), 0.85], [0.72, -0.25, brilho(0xffc21a, { metalness: 0.3 }), 0.85]].forEach(([x, z, m, e]) => {
+      const p = pessoa(m, e); p.position.set(x, -0.82 + 0.06 + 0.62 * e, z); g.add(p);
+    });
+    g.rotation.x = 0.25;
+    return { cena, anima(t) { g.rotation.y = Math.sin(t * Math.PI * 2) * 0.5; } };
+  },
+  // Dinheiro (payments): cedula verde e moeda dourada girando na frente.
+  dinheiro() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const c = cv.getContext('2d');
+    const gr = c.createLinearGradient(0, 0, 256, 128); gr.addColorStop(0, '#34d399'); gr.addColorStop(1, '#047857'); c.fillStyle = gr; c.fillRect(0, 0, 256, 128);
+    c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 6; c.strokeRect(12, 12, 232, 104);
+    c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); c.arc(128, 64, 30, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#047857'; c.font = 'bold 40px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('$', 128, 66);
+    const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+    const nota = (z, r) => { const n = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.95, 0.05, 3, 0.03), [brilho(0x059669), brilho(0x059669), brilho(0x059669), brilho(0x059669), brilho(0xffffff, { map: tx }), brilho(0x059669)]); n.position.set(-0.15, -0.05 + z * 0.4, z); n.rotation.z = r; cena.add(n); return n; };
+    nota(-0.5, 0.18); const frente = nota(-0.15, -0.06);
+    const moeda = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 48), brilho(0xffc21a, { metalness: 0.6, roughness: 0.2 })); moeda.rotation.x = Math.PI / 2; moeda.position.set(0.62, -0.42, 0.5); cena.add(moeda);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); moeda.rotation.z = t * Math.PI * 2; frente.rotation.y = a * 0.25; moeda.position.y = -0.42 + a * 0.05; } };
+  },
+  // Banco (account-balance): predio classico azul com colunas.
+  banco() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const g = new THREE.Group(); cena.add(g);
+    const base = new THREE.Mesh(new RoundedBoxGeometry(1.9, 0.18, 0.9, 3, 0.04), brilho(0xc9d3e6)); base.position.y = -0.85; g.add(base);
+    const degrau = new THREE.Mesh(new RoundedBoxGeometry(1.7, 0.12, 0.8, 3, 0.03), brilho(0xdbe3f0)); degrau.position.y = -0.7; g.add(degrau);
+    [-0.6, -0.2, 0.2, 0.6].forEach((x) => { const col = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.11, 0.95, 24), brilhoAzul()); col.position.set(x, -0.17, 0.1); g.add(col); });
+    const viga = new THREE.Mesh(new RoundedBoxGeometry(1.75, 0.16, 0.8, 3, 0.04), brilho(0xc9d3e6)); viga.position.y = 0.38; g.add(viga);
+    const tri = new THREE.Shape(); tri.moveTo(-0.95, 0); tri.lineTo(0.95, 0); tri.lineTo(0, 0.55); tri.lineTo(-0.95, 0);
+    const front = new THREE.Mesh(extrudar(tri, 0.6, 0.04), brilhoAzul()); front.position.set(0, 0.72, 0); g.add(front);
+    const moeda = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 32), brilho(0xffc21a, { metalness: 0.6 })); moeda.rotation.x = Math.PI / 2; moeda.position.set(0, 0.68, 0.38); g.add(moeda);
+    return { cena, anima(t) { g.rotation.y = Math.sin(t * Math.PI * 2) * 0.45; moeda.rotation.y = t * Math.PI * 2; } };
+  },
+  // Relogio (schedule): mostrador azul com ponteiro dando a volta.
+  relogio() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const g = new THREE.Group(); cena.add(g);
+    const aro = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.13, 24, 96), brilhoAzul()); g.add(aro);
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.08, 64), brilho(0xf1f5f9)); face.rotation.x = Math.PI / 2; face.position.z = -0.04; g.add(face);
+    for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.05, i % 3 ? 0.1 : 0.18, 0.04), brilho(0x1e3a8a)); const a = (i / 12) * Math.PI * 2; m.position.set(Math.sin(a) * 0.74, Math.cos(a) * 0.74, 0.03); m.rotation.z = -a; g.add(m); }
+    const hora = new THREE.Group(); const h = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.45, 0.05, 2, 0.02), brilho(0x0f172a)); h.position.y = 0.2; hora.add(h); hora.position.z = 0.06; g.add(hora);
+    const min = new THREE.Group(); const mm = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.66, 0.05, 2, 0.02), brilho(0xf26b00)); mm.position.y = 0.3; min.add(mm); min.position.z = 0.1; g.add(min);
+    const eixo = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 24), brilho(0xf26b00)); eixo.rotation.x = Math.PI / 2; eixo.position.z = 0.12; g.add(eixo);
+    return { cena, anima(t) { min.rotation.z = -t * Math.PI * 2; hora.rotation.z = -t * Math.PI / 6 - 1; g.rotation.y = Math.sin(t * Math.PI * 2) * 0.3; } };
+  },
+  // Cofrinho (savings): porquinho azul com moeda caindo na fenda.
+  cofrinho() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const g = new THREE.Group(); cena.add(g);
+    const mat = brilho(0xf9a8d4, { metalness: 0.05 });
+    const corpo = new THREE.Mesh(new THREE.SphereGeometry(0.78, 48, 32), mat); corpo.scale.set(1.15, 0.92, 0.92); g.add(corpo);
+    const focinho = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.2, 32), mat); focinho.rotation.z = Math.PI / 2; focinho.position.set(0.92, -0.02, 0); g.add(focinho);
+    [-0.07, 0.07].forEach((z) => { const n = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), brilho(0x9d174d)); n.position.set(1.03, -0.02, z); g.add(n); });
+    [-0.22, 0.22].forEach((z) => { const o = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.26, 24), mat); o.position.set(0.45, 0.68, z); o.rotation.z = -0.4; g.add(o); });
+    [[-0.45, -0.3], [-0.45, 0.3], [0.4, -0.3], [0.4, 0.3]].forEach(([x, z]) => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 20), mat); p.position.set(x, -0.75, z); g.add(p); });
+    const olho = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), brilho(0x1f2937)); olho.position.set(0.62, 0.22, 0.32); g.add(olho);
+    const fenda = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.05, 0.1, 2, 0.02), brilho(0x9d174d)); fenda.position.set(-0.05, 0.71, 0); g.add(fenda);
+    const moeda = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 40), brilho(0xffc21a, { metalness: 0.6, roughness: 0.2 })); moeda.rotation.x = Math.PI / 2; g.add(moeda);
+    g.scale.setScalar(0.92); g.position.y = -0.08;
+    return { cena, anima(t) { g.rotation.y = -0.55 + Math.sin(t * Math.PI * 2) * 0.3; const q = (t * 1.0) % 1; moeda.position.set(-0.05, 1.45 - q * 0.8, 0); moeda.rotation.y = q * Math.PI * 2; moeda.visible = q < 0.92; } };
+  },
+  // Raio (bolt): raio dourado sozinho, para os cards pequenos.
+  raio() {
+    const cena = new THREE.Scene(); luzes(cena);
+    const r = new THREE.Mesh(extrudar(formaRaio(1.15), 0.32, 0.08), brilho(0xffc21a, { metalness: 0.35, roughness: 0.18 })); cena.add(r);
+    return { cena, anima(t) { const a = Math.sin(t * Math.PI * 2); r.rotation.y = a * 0.6; r.position.y = a * 0.05; } };
+  },
 };
+
+// Pessoa estilizada: cabeca e busto arredondado.
+function pessoa(mat, e = 1) {
+  const p = new THREE.Group();
+  const cab = new THREE.Mesh(new THREE.SphereGeometry(0.3 * e, 40, 28), mat); cab.position.y = 0.42 * e;
+  const busto = new THREE.Mesh(new THREE.SphereGeometry(0.52 * e, 40, 28, 0, Math.PI * 2, 0, Math.PI / 2), mat); busto.position.y = -0.38 * e; busto.scale.y = 1.05;
+  p.add(cab, busto); return p;
+}
+// Sinal de "+" em volume.
+function cruz(mat, e = 0.6) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new RoundedBoxGeometry(e, e * 0.3, e * 0.3, 3, e * 0.08), mat));
+  g.add(new THREE.Mesh(new RoundedBoxGeometry(e * 0.3, e, e * 0.3, 3, e * 0.08), mat));
+  return g;
+}
 
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
 camera.position.set(0, 0.35, 5.4); camera.lookAt(0, 0, 0);
@@ -191,7 +295,9 @@ async function gerar(nome) {
   await fetch(`/save?name=${nome}.png`, { method: 'POST', body: blob });
 }
 
-for (const n of Object.keys(CENAS)) await gerar(n);
+// ?so=a,b gera so essas cenas (as demais folhas ficam como estao).
+const so = new URLSearchParams(location.search).get('so');
+for (const n of Object.keys(CENAS)) if (!so || so.split(',').includes(n)) await gerar(n);
 document.getElementById('status').textContent = 'pronto';
 window.PRONTO = true;
 </script>

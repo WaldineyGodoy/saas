@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { BotaoConvite, ConviteRodape, useDestinoAssinarEnergia } from '../../../components/Convites';
+import { Icone3DAnimado } from '../../../components/Icone3D';
 import { LinkIndicacao } from '../../../components/LinkIndicacao';
 import { RedeIndicados } from '../../../components/RedeIndicados';
 import { Card, Empty, ErrorState, Hero, Icon, Loading, Metric, Row, Screen, SectionLabel } from '../../../components/ui';
@@ -64,7 +65,7 @@ export default function HomeConnect() {
       {linkRecruta ? <MinhaEquipe /> : null}
       {sub && pode ? <LinkIndicacao link={link} texto={textoIndicacao(sub.name, link)} bonus={linkPar ? 'Cashback na sua fatura' : undefined} /> : null}
       {linkPar ? (
-        <LinkIndicacao titulo="Seu link de Parceiro Power" bonus="Comissão por cliente" link={linkPar} texto={textoConviteParceiro(parceiro.data?.name, linkPar)} />
+        <LinkIndicacao titulo="Seu link para indicar assinantes" bonus="Comissão por cliente" link={linkPar} texto={textoConviteParceiro(parceiro.data?.name, linkPar)} />
       ) : null}
       {sub && !pode ? (
         <Empty icon="hourglass-top" title="Seu link sai após a assinatura" text="Assim que seu contrato for assinado, o link de indicação aparece aqui." />
@@ -97,9 +98,7 @@ export default function HomeConnect() {
 function ConvidarParceiro() {
   return (
     <Card onPress={() => router.push('/convidar-parceiro')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.secondary, borderWidth: 1 }}>
-      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.secondary, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="group-add" size={24} color={colors.onPrimary} />
-      </View>
+      <Icone3DAnimado nome="parceiro" tamanho={52} />
       <View style={{ flex: 1 }}>
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Cadastrar Parceiro Power</Text>
         <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Novo parceiro para minha equipe</Text>
@@ -113,9 +112,7 @@ function ConvidarParceiro() {
 function MinhaEquipe() {
   return (
     <Card onPress={() => router.push('/minha-equipe')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.secondary, borderWidth: 1 }}>
-      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.secondary, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="groups" size={24} color={colors.onPrimary} />
-      </View>
+      <Icone3DAnimado nome="equipe" tamanho={52} />
       <View style={{ flex: 1 }}>
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Minha equipe</Text>
         <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Parceiros da equipe e seus clientes</Text>
@@ -128,9 +125,7 @@ function MinhaEquipe() {
 function CadastrarAssinante() {
   return (
     <Card onPress={() => router.push('/adesao-cliente')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.primary, borderWidth: 1 }}>
-      <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' }}>
-        <Icon name="person-add" size={24} color={colors.onPrimary} />
-      </View>
+      <Icone3DAnimado nome="assinante" tamanho={52} />
       <View style={{ flex: 1 }}>
         <Text style={[type.headlineSm, { color: colors.onSurface }]}>Cadastrar Novo Assinante</Text>
         <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Novo assinante para minha rede</Text>

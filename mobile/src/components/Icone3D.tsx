@@ -18,6 +18,15 @@ export const ICONES_3D = {
   usinas: require('../../assets/icones3d/usinas.png'),
   eletroposto: require('../../assets/icones3d/eletroposto.png'),
   drive: require('../../assets/icones3d/drive.png'),
+  // Telas Usinas, Energia e Home Connect (10/12/2026).
+  assinante: require('../../assets/icones3d/assinante.png'),
+  parceiro: require('../../assets/icones3d/parceiro.png'),
+  equipe: require('../../assets/icones3d/equipe.png'),
+  dinheiro: require('../../assets/icones3d/dinheiro.png'),
+  banco: require('../../assets/icones3d/banco.png'),
+  relogio: require('../../assets/icones3d/relogio.png'),
+  cofrinho: require('../../assets/icones3d/cofrinho.png'),
+  raio: require('../../assets/icones3d/raio.png'),
 } satisfies Record<string, ImageSourcePropType>;
 export type Icone3DNome = keyof typeof ICONES_3D;
 
@@ -60,3 +69,48 @@ export function Icone3D({ nome, quadro, tamanho = 64 }: { nome: Icone3DNome; qua
     </View>
   );
 }
+
+/**
+ * Relógio compartilhado para ícones soltos (cards de métrica, atalhos): um
+ * único setInterval para todos os que estão na tela em foco, em vez de um por
+ * ícone. Só o próprio ícone re-renderiza a cada quadro.
+ */
+let quadroGlobal = 0;
+let timer: ReturnType<typeof setInterval> | null = null;
+let reduzirGlobal = false;
+const ouvintes = new Set<(q: number) => void>();
+AccessibilityInfo.isReduceMotionEnabled().then((v) => { reduzirGlobal = v; }).catch(() => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => { reduzirGlobal = v; });
+
+function assinar(fn: (q: number) => void) {
+  ouvintes.add(fn);
+  if (!timer) {
+    timer = setInterval(() => {
+      if (reduzirGlobal) return;
+      quadroGlobal = (quadroGlobal + 1) % QUADROS_3D;
+      ouvintes.forEach((f) => f(quadroGlobal));
+    }, 50);
+  }
+  return () => {
+    ouvintes.delete(fn);
+    if (!ouvintes.size && timer) { clearInterval(timer); timer = null; }
+  };
+}
+
+/** Ícone 3D animado que se cuida sozinho (pausa fora de foco). */
+export function Icone3DAnimado({ nome, tamanho = 28 }: { nome: Icone3DNome; tamanho?: number }) {
+  const [quadro, setQuadro] = useState(quadroGlobal);
+  useFocusEffect(useCallback(() => assinar(setQuadro), []));
+  return <Icone3D nome={nome} quadro={quadro} tamanho={tamanho} />;
+}
+
+/** Ícones do Material que têm versão 3D nas métricas. */
+export const ICONE_3D_DA_METRICA: Partial<Record<string, Icone3DNome>> = {
+  'solar-power': 'usinas',
+  payments: 'dinheiro',
+  'account-balance': 'banco',
+  schedule: 'relogio',
+  bolt: 'raio',
+  savings: 'cofrinho',
+  groups: 'equipe',
+};

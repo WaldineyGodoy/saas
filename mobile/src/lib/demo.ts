@@ -69,7 +69,9 @@ const usinas: UsinaResumo[] = [
 const geracao = [12100, 12900, 13400, 13950, 14300, 14600, 14010, 13200, 12800, 13500, 13900, 14145];
 const producao: Producao[] = geracao.map((g, i) => {
   const d = new Date(Date.UTC(2024, 3 + i, 1)).toISOString().slice(0, 10);
-  return { id: `p${i}`, mes_referencia: d, geracao_mensal_kwh: g, geracao_prevista: 13630, faturamento_mensal: g * 0.55, total_despesas: g * 0.05, saldo_receber: g * 0.5, status: 'liquidado', repasse_status: i === geracao.length - 1 ? 'em_processamento' : 'pago' };
+  return { id: `p${i}`, mes_referencia: d, geracao_mensal_kwh: g, geracao_prevista: 13630, faturamento_mensal: g * 0.55, total_despesas: g * 0.05, saldo_receber: r2(g * 0.9 * 0.58 - g * 0.05), status: 'liquidado',
+    energia_compensada: Math.round(g * 0.93), faturamento_investidor: r2(g * 0.93 * 0.58), receita_fornecedor: r2(g * 0.9 * 0.58), kwh_pago: Math.round(g * 0.9),
+    custos_fixos: { total: r2(g * 0.05) }, metodo: 'kwh_pago' as const, repasse_status: i === geracao.length - 1 ? 'em_processamento' : 'pago' };
 }).reverse();
 
 const rede: Indicado[] = [
@@ -106,7 +108,8 @@ export const demoRpc = (fn: string, args?: Record<string, unknown>): unknown => 
     case 'app_minhas_usinas': return usinas;
     case 'app_usina_detalhe': {
       const u = usinas.find((x) => x.id === args?.p_usina);
-      return u ? { usina: { ...u, fabricante_inversor: 'Sungrow 75K' }, producao } : null;
+      return u ? { usina: { ...u, fabricante_inversor: 'Sungrow 75K' }, producao,
+        resumo: { valor_investido: u.valor_investido, pago_investidor: 61250, amortizado_pct: r2(61250 / Number(u.valor_investido) * 100), media_receita_liquida: 6700, meses_media: 10, payback_anos: r2(Number(u.valor_investido) / 6700 / 12) } } : null;
     }
     case 'app_minha_rede': return rede;
     case 'app_meus_eletropostos': return meusPostos;

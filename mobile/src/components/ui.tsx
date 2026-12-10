@@ -6,6 +6,7 @@ import {
   type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ICONE_3D_DA_METRICA, Icone3DAnimado } from './Icone3D';
 import { toneColor, type Tone } from '../lib/status';
 import {
   acaoEmDegrade, alternarEsquema, colors, DEGRADE_AZUL, DEGRADE_FIM, DEGRADE_INICIO, definirEsquema, ESQUEMAS, esquemaAtual,
@@ -218,9 +219,13 @@ export function Metric({
     <View style={[embedded ? s.metricEmbedded : s.card, { flex: 1, padding: 12, gap: 6 }]}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
         <Text style={[type.labelSm, { color: colors.onSurfaceVariant, textTransform: 'uppercase', flex: 1 }]} numberOfLines={1}>{label}</Text>
-        <View style={{ width: 26, height: 26, borderRadius: 7, backgroundColor: bgIcone, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={icon} size={15} color={corIcone} />
-        </View>
+        {ICONE_3D_DA_METRICA[icon] ? (
+          <View style={{ width: 26, height: 26, alignItems: 'center', justifyContent: 'center', overflow: 'visible' }}><Icone3DAnimado nome={ICONE_3D_DA_METRICA[icon]!} tamanho={38} /></View>
+        ) : (
+          <View style={{ width: 26, height: 26, borderRadius: 7, backgroundColor: bgIcone, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={icon} size={15} color={corIcone} />
+          </View>
+        )}
       </View>
       <Text
         style={[type.metric, { color: colors.onSurface, fontSize: tamanhoValor, lineHeight: 25 }]}

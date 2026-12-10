@@ -4,6 +4,7 @@ import { ScrollView, Text } from 'react-native';
 import { BarChart } from '../../components/BarChart';
 import { Badge, Card, Chip, Divider, Empty, ErrorState, KeyValue, Loading, Metric, Row, Screen, SectionLabel } from '../../components/ui';
 import { useUsinaDetalhe } from '../../lib/api';
+import type { Producao } from '../../lib/types';
 import { enderecoCurto, fmtBRL, fmtCiclo, fmtKwh, fmtPct, mesCurto, variacao } from '../../lib/format';
 import { usinaStatus } from '../../lib/status';
 import { colors, type } from '../../theme/tokens';
@@ -26,11 +27,16 @@ export default function UsinaDetalhe() {
   const receita = Number(atual?.saldo_receber) || 0;
   const rentab = investido > 0 && atual ? (receita / investido) * 100 : null;
   const vsPrev = variacao(atual?.geracao_mensal_kwh, atual?.geracao_prevista);
-  const acumulado = producao.reduce((a, p) => a + (Number(p.saldo_receber) || 0), 0);
-  const mediaMensal = producao.length ? acumulado / producao.length : 0;
-  const paybackAnos = mediaMensal > 0 ? investido / mediaMensal / 12 : null;
-  const hist = [...producao].reverse();
-  const precoKwh = atual && Number(atual.geracao_mensal_kwh) > 0 ? Number(atual.faturamento_mensal) / Number(atual.geracao_mensal_kwh) : null;
+  // Payback e amortizado vem do banco (fn_usina_resumo_investidor): o payback e
+  // estimado pela media dos meses ja fechados (pagamento em M+2), e o amortizado
+  // e o que ja foi pago ao investidor sobre o valor investido.
+  const resumo = q.data.resumo;
+  const paybackAnos = resumo?.payback_anos ?? null;
+  const amortizado = resumo?.amortizado_pct ?? null;
+  const hist = ultimos12Meses(producao);
+  const selNoHist = hist.findIndex((h) => h.mes === atual?.mes_referencia?.slice(0, 7));
+  const compensada = Number(atual?.energia_compensada) || 0;
+  const tarifaLiq = compensada > 0 ? Number(atual?.faturamento_investidor) / compensada : null;
 
   return (
     <Screen refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
@@ -61,21 +67,24 @@ export default function UsinaDetalhe() {
           foot={vsPrev === null ? fmtCiclo(atual?.mes_referencia) : `${vsPrev > 0 ? '+' : ''}${fmtPct(vsPrev)} vs projetado`}
           footIcon={vsPrev === null ? undefined : vsPrev >= 0 ? 'trending-up' : 'trending-down'}
           footColor={vsPrev !== null && vsPrev >= 0 ? colors.statusVerified : colors.inkSecondary} />
-        <Metric label="Receita do mês" value={fmtBRL(atual?.saldo_receber)} icon="payments" iconColor={colors.statusVerified}
+        <Metric label="Saldo a receber" value={fmtBRL(atual?.saldo_receber)} icon="payments" iconColor={colors.statusVerified}
           foot={rentab === null ? undefined : `Rentabilidade ${fmtPct(rentab)} a.m.`} footColor={colors.statusVerified} footIcon="verified" />
       </Row>
       <Row>
         <Metric label="Valor investido" value={fmtBRL(investido)} icon="account-balance" iconColor={colors.accentEnergy} />
         <Metric label="Payback estimado" value={paybackAnos === null ? '—' : `${paybackAnos.toFixed(1).replace('.', ',')} anos`} icon="schedule" iconColor={colors.secondary}
-          foot={investido > 0 ? `Amortizado: ${fmtPct(Math.min(100, (acumulado / investido) * 100))}` : undefined} />
+          foot={amortizado === null ? undefined : `Amortizado: ${fmtPct(Math.min(100, amortizado))}`} />
       </Row>
 
-      {hist.length > 0 && (
+      {producao.length > 0 && (
         <Card style={{ gap: 12 }}>
           <Text style={[type.headlineSm, { color: colors.onSurface }]}>Histórico de geração mensal (kWh)</Text>
-          <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: -8 }]}>Últimos {hist.length} meses</Text>
-          <BarChart highlightIndex={hist.length - 1 - idx} categories={hist.map((p) => mesCurto(p.mes_referencia))}
-            series={[{ label: 'Geração', values: hist.map((p) => p.geracao_mensal_kwh), color: colors.primary }]} />
+          <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: -8 }]}>Últimos 12 meses · mês sem registro fica em branco</Text>
+          <BarChart highlightIndex={selNoHist >= 0 ? selNoHist : undefined} categories={hist.map((h) => h.rotulo)}
+            series={[
+              { label: 'Geração', values: hist.map((h) => h.p ? Number(h.p.geracao_mensal_kwh) || 0 : null), color: colors.primary },
+              { label: 'Energia compensada', values: hist.map((h) => h.p ? Number(h.p.energia_compensada) || 0 : null), color: colors.statusVerified },
+            ]} />
         </Card>
       )}
 
@@ -85,25 +94,16 @@ export default function UsinaDetalhe() {
             <Text style={[type.headlineSm, { color: colors.onSurface }]}>Demonstrativo financeiro</Text>
             <Text style={[type.labelSm, { color: colors.secondary }]}>CICLO {fmtCiclo(atual.mes_referencia)}</Text>
           </Row>
-          <KeyValue k={`Geração total (${fmtKwh(atual.geracao_mensal_kwh)} kWh)`} v={precoKwh === null ? '—' : `${fmtBRL(precoKwh)} / kWh`} />
-          {atual.metodo === 'kwh_pago' ? (
-            <>
-              <KeyValue k={`Energia paga (${fmtKwh(atual.kwh_pago)} kWh)`} v={fmtBRL(atual.receita_fornecedor)} />
-              <KeyValue k="Custos fixos (arrendamento, energia, O&M)" v={`- ${fmtBRL(atual.custos_fixos?.total)}`} vColor={colors.statusProvisional} />
-              <Divider />
-              <KeyValue k="Repasse ao fornecedor" v={fmtBRL(atual.saldo_receber)} bold vColor={colors.primaryLight} />
-              <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: 4 }]}>
-                Entram só as faturas já pagas pelos assinantes. A gestão B2W já sai do valor da energia.
-              </Text>
-            </>
-          ) : (
-            <>
-              <KeyValue k="Faturamento bruto" v={fmtBRL(atual.faturamento_mensal)} />
-              <KeyValue k="Despesas (O&M, gestão, encargos)" v={`- ${fmtBRL(atual.total_despesas)}`} vColor={colors.statusProvisional} />
-              <Divider />
-              <KeyValue k="Receita líquida" v={fmtBRL(atual.saldo_receber)} bold vColor={colors.primaryLight} />
-            </>
-          )}
+          <KeyValue k="Geração total" v={`${fmtKwh(atual.geracao_mensal_kwh)} kWh`} />
+          <KeyValue k="Energia compensada" v={`${fmtKwh(atual.energia_compensada)} kWh`} />
+          <KeyValue k={tarifaLiq === null ? 'Faturamento' : `Faturamento (${fmtBRL(tarifaLiq)} / kWh)`} v={fmtBRL(atual.faturamento_investidor)} />
+          <KeyValue k={`Receita (${fmtKwh(atual.kwh_pago)} kWh pagos)`} v={fmtBRL(atual.receita_fornecedor)} />
+          <KeyValue k="Despesas (O&M, arrendamento, energia)" v={`- ${fmtBRL(atual.total_despesas)}`} vColor={colors.statusProvisional} />
+          <Divider />
+          <KeyValue k="Receita líquida do mês" v={fmtBRL(atual.saldo_receber)} bold vColor={colors.primaryLight} />
+          <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: 4 }]}>
+            Faturamento: energia compensada pela tarifa líquida do investidor, já sem a gestão B2W. Receita: só o que os assinantes já pagaram.
+          </Text>
           {atual.repasse_status ? <Text style={[type.bodySm, { color: colors.inkSecondary, marginTop: 4 }]}>Repasse: {atual.repasse_status.replace(/_/g, ' ')}</Text> : null}
         </Card>
       ) : (
@@ -125,4 +125,18 @@ export default function UsinaDetalhe() {
       )}
     </Screen>
   );
+}
+
+/** 12 meses de calendario terminando no mes mais recente com registro. Mes sem
+ *  registro volta com `p` vazio (barra em branco, nao zero). */
+function ultimos12Meses(producao: Producao[]) {
+  const porMes = new Map(producao.map((p) => [(p.mes_referencia ?? '').slice(0, 7), p]));
+  const ultimo = [...porMes.keys()].filter(Boolean).sort().pop();
+  if (!ultimo) return [];
+  const [a, m] = ultimo.split('-').map(Number);
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(Date.UTC(a, m - 12 + i, 1));
+    const mes = d.toISOString().slice(0, 7);
+    return { mes, rotulo: mesCurto(`${mes}-01`), p: porMes.get(mes) };
+  });
 }
