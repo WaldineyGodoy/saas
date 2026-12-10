@@ -10,6 +10,7 @@ import {
     Building2, Mail, ChevronDown, ChevronRight, RefreshCw
 } from 'lucide-react';
 import HistoryTimeline from './HistoryTimeline';
+import { mesReferenciaRepasse, sugerirParcelas, validarParcelas } from '../lib/repasseParcelas';
 import ConvidarAppButton from './ConvidarAppButton';
 import SubscriberModal from './SubscriberModal';
 import jsPDF from 'jspdf';
@@ -51,6 +52,11 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
     const [showPaymentModal, setShowPaymentModal] = useState(false);
     const [paymentAmount, setPaymentAmount] = useState(0);
     const [isPartial, setIsPartial] = useState(false);
+    // Parte de cada usina no PIX (repasse_usina_parcelas). Só aparece com 2+ usinas.
+    const [saldosUsinas, setSaldosUsinas] = useState([]);
+    const [parcelas, setParcelas] = useState([]);
+    const [parcelasEditadas, setParcelasEditadas] = useState(false);
+    const [parcelasCarregando, setParcelasCarregando] = useState(false);
     const [pendingBalance, setPendingBalance] = useState(0);
 
     // Adiantamento: pagamento feito antes de o faturamento existir. Vive na conta
@@ -357,7 +363,68 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
 
         setPaymentAmount(Math.abs(availableBalance));
         setIsPartial(false);
+        setParcelasEditadas(false);
+        setParcelas([]);
+        setSaldosUsinas([]);
         setShowPaymentModal(true);
+        if (usinas.length >= 2) carregarSaldosUsinas();
+    };
+
+    /**
+     * Saldo de cada usina no mês de referência (M = mês do pagamento − 2), pela
+     * mesma apuração do modal da usina. Serve só para sugerir a divisão do PIX;
+     * o operador pode ajustar antes de pagar.
+     */
+    const carregarSaldosUsinas = async () => {
+        setParcelasCarregando(true);
+        const mes = mesReferenciaRepasse();
+        try {
+            const saldos = await Promise.all(usinas.map(async (u) => {
+                const { data, error } = await supabase.rpc('crm_usina_apuracao_mes', { p_usina: u.id, p_mes: mes });
+                return { usina_id: u.id, nome: u.name, saldo: error ? null : Number(data?.saldo_receber ?? 0) };
+            }));
+            setSaldosUsinas(saldos);
+        } finally {
+            setParcelasCarregando(false);
+        }
+    };
+
+    // Enquanto o operador não mexer, a sugestão acompanha o valor do PIX.
+    useEffect(() => {
+        if (!showPaymentModal || usinas.length < 2 || parcelasEditadas || !saldosUsinas.length) return;
+        setParcelas(sugerirParcelas(Number(paymentAmount), saldosUsinas));
+    }, [showPaymentModal, paymentAmount, saldosUsinas, parcelasEditadas, usinas.length]);
+
+    const editarParcela = (usinaId, valor) => {
+        setParcelasEditadas(true);
+        setParcelas((atual) => atual.map((p) => (p.usina_id === usinaId ? { ...p, valor } : p)));
+    };
+
+    /**
+     * Grava a parte de cada usina, ligada ao PIX recém-criado. Falhar aqui não
+     * desfaz o PIX (o dinheiro já saiu): avisa, e o amortizado daquele
+     * pagamento fica no rateio pela receita líquida, como os antigos.
+     */
+    const registrarParcelas = async (asaasTransferId, valor) => {
+        if (!asaasTransferId || usinas.length === 0) return { ok: false, motivo: 'transferência sem identificador do Asaas' };
+        const { data: tr } = await supabase
+            .from('financial_transfers')
+            .select('id')
+            .eq('asaas_transfer_id', asaasTransferId)
+            .maybeSingle();
+        if (!tr?.id) return { ok: false, motivo: 'transferência não encontrada no banco' };
+
+        const unica = usinas.length === 1;
+        const lista = unica
+            ? [{ usina_id: usinas[0].id, valor }]
+            : parcelas.map((p) => ({ usina_id: p.usina_id, valor: Number(p.valor) || 0 }));
+        const { error } = await supabase.rpc('fn_registrar_parcelas_repasse', {
+            p_transfer: tr.id,
+            p_parcelas: lista,
+            p_mes_referencia: mesReferenciaRepasse(),
+            p_criterio: unica ? 'unica' : (parcelasEditadas ? 'manual' : 'saldo_mes'),
+        });
+        return error ? { ok: false, motivo: error.message } : { ok: true };
     };
 
     const confirmPixPayment = async () => {
@@ -371,6 +438,14 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
         if (amountToPay > availableBalance) {
             showAlert('O valor do pagamento não pode ser superior ao saldo disponível.', 'warning');
             return;
+        }
+
+        if (usinas.length >= 2) {
+            const conferencia = validarParcelas(amountToPay, parcelas);
+            if (!conferencia.ok) {
+                showAlert(`Parte de cada usina: ${conferencia.motivo} A soma precisa fechar com o valor do PIX.`, 'warning');
+                return;
+            }
         }
 
         setPaying(true);
@@ -395,7 +470,16 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
             if (error) throw error;
             if (data && data.success === false) throw new Error(data.error);
 
-            showAlert('Pagamento PIX solicitado com sucesso! Aguardando confirmação.', 'success');
+            const registro = await registrarParcelas(data?.transferId, amountToPay);
+            if (registro.ok) {
+                showAlert('Pagamento PIX solicitado com sucesso! Aguardando confirmação.', 'success');
+            } else {
+                showAlert(
+                    'PIX solicitado, mas a parte de cada usina não foi registrada ('
+                    + registro.motivo + '). O amortizado deste pagamento fica rateado pela receita líquida.',
+                    'warning'
+                );
+            }
             
             await addHistory('supplier', supplier.id, 'payment_requested', {
                 amount: amountToPay,
@@ -3142,6 +3226,54 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
                                 </div>
                             )}
 
+                            {usinas.length >= 2 && (() => {
+                                const conferencia = validarParcelas(Number(paymentAmount), parcelas);
+                                const mesRef = mesReferenciaRepasse();
+                                return (
+                                    <div style={{ textAlign: 'left', marginBottom: '1.25rem' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '0.15rem' }}>
+                                            <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#0f172a' }}>Parte de cada usina</span>
+                                            {parcelasEditadas && (
+                                                <button type="button" onClick={() => setParcelasEditadas(false)}
+                                                    style={{ background: 'none', border: 'none', color: '#2563eb', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer', padding: 0 }}>
+                                                    Voltar à sugestão
+                                                </button>
+                                            )}
+                                        </div>
+                                        <p style={{ fontSize: '0.74rem', color: '#64748b', margin: '0 0 0.6rem', lineHeight: 1.45 }}>
+                                            Sugerida pelo saldo de cada usina em {mesRef.slice(5, 7)}/{mesRef.slice(0, 4)}. Ajuste se precisar: a soma tem de fechar com o PIX.
+                                        </p>
+                                        {parcelasCarregando ? (
+                                            <div style={{ fontSize: '0.8rem', color: '#64748b' }}>Calculando o saldo das usinas…</div>
+                                        ) : (
+                                            <div style={{ display: 'grid', gap: '0.4rem' }}>
+                                                {parcelas.map((p) => {
+                                                    const saldo = saldosUsinas.find((x) => x.usina_id === p.usina_id)?.saldo;
+                                                    return (
+                                                        <label key={p.usina_id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 128px', alignItems: 'center', gap: '0.6rem' }}>
+                                                            <span style={{ minWidth: 0 }}>
+                                                                <span style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.nome}</span>
+                                                                <span style={{ display: 'block', fontSize: '0.7rem', color: '#64748b', fontVariantNumeric: 'tabular-nums' }}>
+                                                                    {saldo == null ? 'saldo indisponível' : `saldo do mês ${formatCurrency(saldo)}`}
+                                                                </span>
+                                                            </span>
+                                                            <input type="number" step="0.01" min="0" value={p.valor}
+                                                                onChange={(e) => editarParcela(p.usina_id, e.target.value)}
+                                                                aria-label={`Parte de ${p.nome}`}
+                                                                style={{ ...inputStyle, padding: '0.5rem 0.6rem', textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }} />
+                                                        </label>
+                                                    );
+                                                })}
+                                                <div role="status" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', fontWeight: 700, paddingTop: '0.4rem', borderTop: '1px solid #e2e8f0', fontVariantNumeric: 'tabular-nums', color: conferencia.ok ? '#16a34a' : '#dc2626' }}>
+                                                    <span>{conferencia.ok ? 'Soma fecha com o PIX' : conferencia.motivo}</span>
+                                                    <span>{formatCurrency(conferencia.soma)} de {formatCurrency(Number(paymentAmount) || 0)}</span>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+
                             <div style={{ 
                                 background: '#f8fafc', 
                                 padding: '0.85rem 1rem', 
@@ -3162,9 +3294,11 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
                                 <button 
                                     type="button"
                                     onClick={confirmPixPayment}
+                                    disabled={usinas.length >= 2 && (parcelasCarregando || !validarParcelas(Number(paymentAmount), parcelas).ok)}
                                     style={{
                                         padding: '0.75rem', background: '#16a34a', color: 'white', borderRadius: '10px',
-                                        border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '0.88rem'
+                                        border: 'none', fontWeight: 700, cursor: 'pointer', fontSize: '0.88rem',
+                                        opacity: usinas.length >= 2 && (parcelasCarregando || !validarParcelas(Number(paymentAmount), parcelas).ok) ? 0.5 : 1
                                     }}
                                 >
                                     Confirmar Pagamento PIX
