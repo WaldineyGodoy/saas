@@ -12,6 +12,6 @@
  * aceita versão menor que a já aprovada. A cada versão: subir VERSAO_APP,
  * NOVIDADES_DA_VERSAO e também expo.version (o Y da loja para melhorias, o Z para correções).
  */
-export const VERSAO_APP = '1.92.1';
+export const VERSAO_APP = '1.93.0';
 
-export const NOVIDADES_DA_VERSAO = 'Usinas: o repasse ao fornecedor passa a ser calculado pela energia já paga pelos assinantes, menos os custos fixos do mês (arrendamento, energia e manutenção). O demonstrativo financeiro da usina mostra essas linhas.';
+export const NOVIDADES_DA_VERSAO = 'Usinas: novo demonstrativo financeiro (geração, energia compensada, faturamento, receita, despesas e receita líquida), saldo a receber, payback estimado e quanto do investimento já foi amortizado. Gráfico de 12 meses com geração e energia compensada. Ícones 3D no Home Connect, nas usinas e na energia.';
