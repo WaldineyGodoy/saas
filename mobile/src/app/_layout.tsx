@@ -93,6 +93,7 @@ function RootStack() {
         <Stack.Screen name="adesao-cliente" options={comVoltar('Novo assinante', '/connect/home')} />
         <Stack.Screen name="convidar-parceiro" options={comVoltar('Convidar parceiro', '/connect/home')} />
         <Stack.Screen name="minha-equipe" options={comVoltar('Minha equipe', '/connect/home')} />
+        <Stack.Screen name="extrato" options={comVoltar('Extrato de ganhos', '/connect/home')} />
         <Stack.Screen name="equipe/[parceiroId]" options={comVoltar('Parceiro da equipe', '/minha-equipe')} />
         <Stack.Screen name="comecar" options={comVoltar('Começar', '/')} />
         <Stack.Screen name="parceiro" options={comVoltar('Parceiro Power', '/')} />

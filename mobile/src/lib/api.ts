@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ClienteEquipe, ParceiroEquipe } from './equipe';
 import { bytesDoBase64 } from './captura';
 import { DEMO, demoRpc } from './demo';
+import type { ExtratoParceiro } from './extrato';
 import { supabase } from './supabase';
 import type {
   EletropostoPublico, Indicado, MeuEletroposto, Perfil, Recarga,
@@ -375,3 +376,7 @@ export type ClienteParceiro = {
 /** Rede do Parceiro Power: clientes (com etapa e comissão) e interessados. */
 export const useRedeParceiro = (enabled = true) =>
   useQuery({ queryKey: ['rede-parceiro'], queryFn: () => rpc<ClienteParceiro[]>('app_rede_parceiro'), enabled });
+
+/** Extrato de ganhos do Parceiro Power (razão 2.1.2 + faturas pagas dos indicados), 11/12/2026. */
+export const useExtratoParceiro = (enabled = true) =>
+  useQuery({ queryKey: ['extrato-parceiro'], queryFn: () => rpc<ExtratoParceiro>('app_extrato_parceiro'), enabled });
