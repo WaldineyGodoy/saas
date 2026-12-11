@@ -5,7 +5,7 @@
 -- Dias uteis
 -- ---------------------------------------------------------------------------
 create or replace function public.fn_somar_dias_uteis(p_inicio date, p_n int)
-returns date language plpgsql immutable as $$
+returns date language plpgsql stable as $$
 declare d date := p_inicio; n int := 0;
 begin
     while n < greatest(p_n, 0) loop

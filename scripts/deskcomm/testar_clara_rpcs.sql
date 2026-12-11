@@ -11,7 +11,7 @@ begin
     insert into subscribers (name, cpf_cnpj, phone, status)
     values ('Fulana Teste Clara', '000.000.001-91', v_tel, 'ativo') returning id into v_sub;
     insert into consumer_units (subscriber_id, numero_uc, status, address, desconto_assinante, dia_vencimento, concessionaria)
-    values (v_sub, '99990001', 'ativo', '{"rua":"Rua Teste","numero":"1","cidade":"Cidade Teste"}', 15, 10, 'Concessionaria Teste')
+    values (v_sub, '99990001', 'ativacao', '{"rua":"Rua Teste","numero":"1","cidade":"Cidade Teste"}', 15, 10, 'Concessionaria Teste')
     returning id into v_uc;
     insert into invoices (uc_id, status, mes_referencia, vencimento, valor_a_pagar, asaas_boleto_url, linha_digitavel, pix_string)
     values (v_uc, 'atrasado', date '2026-10-01', date '2026-11-10', 100, 'https://exemplo.test/b1', '0001', 'pix1') returning id into v_f1;
