@@ -30,6 +30,7 @@ import { baixarPdfContratoUsina, CONTRATOS_USINA, DEFAULTS_USINA, gerarPdfContra
 import { termosContratoDoPlano, CHAVES_CONTRATO_DO_PLANO, planoAceitaUsina } from '../lib/planoUsina';
 import { paraNumero } from '../lib/contratoBase';
 import { useAuth } from '../contexts/AuthContext';
+import { normalizarPrioridade, podeDefinirPrioridade, PRIORIDADE_MIN, PRIORIDADE_MAX } from '../lib/prioridadeUsina';
 import { useBranding } from '../contexts/BrandingContext';
 import {
     DndContext,
@@ -455,6 +456,7 @@ export default function PowerPlantModal({ usina, onClose, onSave, onDelete, init
         concessionaria: '',
         unidade_geradora: '',
         cnpj_cpf: '',
+        prioridade_vinculo: '',
         dia_leitura: '',
         rateio_type: 'prioridade',
         grupo_tarifario: 'B1 Residencial',
@@ -974,6 +976,24 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
     // como a Associacao B2W.
     const [mostrarTodasUGs, setMostrarTodasUGs] = useState(false);
 
+    // Outras usinas com o mesmo número de prioridade: o vínculo automático
+    // precisa de uma fila sem empate, então a tela avisa o administrador.
+    const [mesmaPrioridade, setMesmaPrioridade] = useState([]);
+    useEffect(() => {
+        const n = normalizarPrioridade(formData.prioridade_vinculo);
+        if (!n) { setMesmaPrioridade([]); return; }
+        let cancelado = false;
+        const t = setTimeout(async () => {
+            let q = supabase.from('usinas').select('id, name')
+                .eq('prioridade_vinculo', n)
+                .neq('status', 'cancelada');
+            if (usina?.id) q = q.neq('id', usina.id);
+            const { data, error } = await q;
+            if (!cancelado) setMesmaPrioridade(error ? [] : (data || []));
+        }, 400);
+        return () => { cancelado = true; clearTimeout(t); };
+    }, [formData.prioridade_vinculo, usina?.id]);
+
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
     );
@@ -1231,6 +1251,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                 concessionaria: usina.concessionaria || '',
                 unidade_geradora: usina.unidade_geradora || '',
                 cnpj_cpf: usina.cnpj_cpf || '',
+                prioridade_vinculo: usina.prioridade_vinculo ?? '',
                 dia_leitura: usina.dia_leitura || '',
                 rateio_type: usina.rateio_type || 'prioridade',
                 grupo_tarifario: usina.grupo_tarifario || 'B1 Residencial',
@@ -3492,6 +3513,10 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
             ibge_code: formData.ibge_code,
             unidade_geradora: formData.unidade_geradora,
             cnpj_cpf: formData.cnpj_cpf,
+            // Só o administrador muda; para os demais volta o valor carregado.
+            prioridade_vinculo: podeDefinirPrioridade(profile?.role)
+                ? (normalizarPrioridade(formData.prioridade_vinculo) ?? null)
+                : (usina?.prioridade_vinculo ?? null),
             rateio_type: formData.rateio_type,
             grupo_tarifario: formData.grupo_tarifario,
             portal_credentials: semSenha(formData.portal_credentials),
@@ -3517,6 +3542,13 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        if (podeDefinirPrioridade(profile?.role) && normalizarPrioridade(formData.prioridade_vinculo) === undefined) {
+            showAlert(`A prioridade da usina tem de ser um número inteiro de ${PRIORIDADE_MIN} a ${PRIORIDADE_MAX}, ou ficar em branco.`, 'warning');
+            setActiveTab('geral');
+            return;
+        }
+
         setLoading(true);
 
         try {
@@ -4060,6 +4092,42 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                         style={{ width: '100%', padding: '0.8rem 1rem', border: '1px solid #e2e8f0', borderRadius: '10px', fontSize: '1rem', outline: 'none' }}
                                     />
                                 </div>
+
+                                {(() => {
+                                    const podeEditar = podeDefinirPrioridade(profile?.role);
+                                    const valor = normalizarPrioridade(formData.prioridade_vinculo);
+                                    const invalido = valor === undefined;
+                                    return (
+                                        <div>
+                                            <label htmlFor="usina-prioridade-vinculo" style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.5rem', color: '#475569', fontWeight: 600 }}>Prioridade</label>
+                                            <input
+                                                id="usina-prioridade-vinculo"
+                                                type="number"
+                                                inputMode="numeric"
+                                                min={PRIORIDADE_MIN}
+                                                max={PRIORIDADE_MAX}
+                                                step={1}
+                                                value={formData.prioridade_vinculo}
+                                                disabled={!podeEditar}
+                                                onChange={e => setFormData({ ...formData, prioridade_vinculo: e.target.value })}
+                                                placeholder="Sem prioridade"
+                                                aria-describedby="usina-prioridade-ajuda"
+                                                aria-invalid={invalido}
+                                                style={{ width: '100%', padding: '0.8rem 1rem', border: `1px solid ${invalido ? '#ef4444' : '#e2e8f0'}`, borderRadius: '10px', fontSize: '1rem', outline: 'none', background: podeEditar ? '#fff' : '#f8fafc', color: podeEditar ? undefined : '#64748b' }}
+                                            />
+                                            <p id="usina-prioridade-ajuda" style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: invalido ? '#b91c1c' : '#64748b', lineHeight: 1.4 }}>
+                                                {invalido
+                                                    ? `Use um número inteiro de ${PRIORIDADE_MIN} a ${PRIORIDADE_MAX}.`
+                                                    : `Ordem no vínculo automático de UCs: ${PRIORIDADE_MIN} é a primeira, ${PRIORIDADE_MAX} a última. Em branco, a usina fica fora.${podeEditar ? '' : ' Só o administrador altera.'}`}
+                                            </p>
+                                            {!invalido && mesmaPrioridade.length > 0 && (
+                                                <p role="status" style={{ margin: '0.35rem 0 0', fontSize: '0.75rem', color: '#92400e', lineHeight: 1.4 }}>
+                                                    Mesma prioridade de {mesmaPrioridade.map(u => u.name).join(', ')}. Use números diferentes para a fila não empatar.
+                                                </p>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
 
 
 
