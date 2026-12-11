@@ -13,8 +13,8 @@ alter table public.notification_triggers drop constraint if exists notification_
 alter table public.notification_triggers add constraint notification_triggers_enviar_por_check
     check (enviar_por = 'evolution'
            or (enviar_por = 'deskcomm'
-               and entity_type in ('invoice', 'consumer_unit', 'subscriber')
-               and 'self' = any(recipient_types)));
+               and coalesce(entity_type in ('invoice', 'consumer_unit', 'subscriber'), false)
+               and coalesce('self' = any(recipient_types), false)));
 
 comment on column public.notification_triggers.enviar_por is
     'evolution = API da Evolution (padrao); deskcomm = numero principal do Deskcomm, resposta cai na Clara · Assinantes.';
@@ -36,7 +36,11 @@ BEGIN
      AND coalesce(NEW.metadata ->> 'recipient_role', 'self') IN ('self', 'subscriber')
      AND EXISTS (SELECT 1 FROM public.notification_triggers t
                   WHERE t.id = NEW.trigger_id AND t.enviar_por = 'deskcomm') THEN
-    PERFORM ponte_deskcomm.fn_chamar_funcao('aviso-assinante', jsonb_build_object('log_id', NEW.id));
+    BEGIN
+      PERFORM ponte_deskcomm.fn_chamar_funcao('aviso-assinante', jsonb_build_object('log_id', NEW.id));
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'aviso-assinante: chamada falhou para o log % (%); a varredura tenta de novo', NEW.id, SQLERRM;
+    END;
     RETURN NEW;  -- fica pending; aviso-assinante marca sent/retry/failed
   END IF;
 
@@ -73,5 +77,5 @@ grant execute on function public.aviso_assinante_marcar(uuid, text, jsonb) to se
 
 -- Varredura dos avisos em retry (e pending esquecido) a cada 10 min.
 select cron.unschedule(jobid) from cron.job where jobname = 'aviso-assinante-varrer';
-select cron.schedule('aviso-assinante-varrer', '*/10 * * * *',
+select cron.schedule('aviso-assinante-varrer', '5-59/10 * * * *',
     $$select ponte_deskcomm.fn_chamar_funcao('aviso-assinante', '{"varrer": true}'::jsonb)$$);
