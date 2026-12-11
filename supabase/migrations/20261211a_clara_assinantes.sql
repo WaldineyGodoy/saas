@@ -37,7 +37,7 @@ language sql stable security definer set search_path = public, pg_temp
 as $$
     select s.* from public.subscribers s
      where p_telefone is not null
-       and s.status::text in ('ativacao', 'contrato_assinado', 'ativo', 'cancelado_inadimplente')
+       and s.status::text in ('ativacao', 'contrato_assinado', 'ativo', 'ativo_inadimplente', 'cancelado_inadimplente')
        and public.central_mesmo_telefone(s.phone, p_telefone)
 $$;
 
@@ -49,8 +49,8 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
         'mes_referencia', to_char(i.mes_referencia, 'YYYY-MM'),
         'valor', i.valor_a_pagar,
         'vencimento', i.vencimento,
-        'vencida', i.status::text = 'atrasado' or i.vencimento < (now() at time zone 'America/Sao_Paulo')::date,
-        'paga', i.status::text = 'pago' or i.asaas_status in ('RECEIVED', 'PAID'),
+        'vencida', i.status::text = 'atrasado' or (i.status::text = 'a_vencer' and i.vencimento < (now() at time zone 'America/Sao_Paulo')::date),
+        'paga', i.status::text in ('pago', 'confirmado') or i.asaas_status in ('RECEIVED', 'PAID', 'CONFIRMED', 'RECEIVED_IN_CASH'),
         'link_boleto', i.asaas_boleto_url,
         'linha_digitavel', i.linha_digitavel,
         'pix_copia_e_cola', i.pix_string,
@@ -76,7 +76,7 @@ begin
                'titular_id', s.id,
                'primeiro_nome', nullif(split_part(btrim(coalesce(s.name, '')), ' ', 1), ''),
                'status', s.status,
-               'cobranca_consolidada', s.billing_mode = 'consolidated',
+               'cobranca_consolidada', s.billing_mode = 'consolidada',
                'ucs', (select coalesce(jsonb_agg(jsonb_build_object(
                            'uc_id', u.id,
                            'numero_uc', u.numero_uc,
@@ -103,7 +103,7 @@ begin
                                          from (select * from public.invoices i
                                                 where i.uc_id = u.id
                                                   and not coalesce(i.is_placeholder, false)
-                                                  and i.status::text not in ('cancelado', 'sem_faturamento')
+                                                  and i.status::text not in ('cancelado', 'cancelada', 'sem_faturamento', 'erro')
                                                 order by i.mes_referencia desc limit 6) i))
                            order by u.created_at), '[]'::jsonb)
                          from public.consumer_units u
