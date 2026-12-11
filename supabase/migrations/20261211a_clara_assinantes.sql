@@ -8,12 +8,16 @@ create or replace function public.fn_somar_dias_uteis(p_inicio date, p_n int)
 returns date language plpgsql stable as $$
 declare d date := p_inicio; n int := 0;
 begin
+    if p_inicio is null then return null; end if;
     while n < greatest(p_n, 0) loop
         d := d + 1;
         if public.fn_eh_dia_util(d) then n := n + 1; end if;
     end loop;
     return d;
 end $$;
+
+revoke all on function public.fn_somar_dias_uteis(date, int) from public, anon, authenticated;
+grant execute on function public.fn_somar_dias_uteis(date, int) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Tentativas de segunda via por CPF/CNPJ + UC (bloqueio: 3 recusas por hora)
@@ -215,7 +219,7 @@ declare
     v_texto  text;
     v_meta   jsonb;
 begin
-    if p_tipo not in ('contestacao', 'parcelamento', 'alteracao_vencimento', 'cancelamento',
+    if p_tipo is null or p_tipo not in ('contestacao', 'parcelamento', 'alteracao_vencimento', 'cancelamento',
                       'pagamento_nao_compensado', 'outro') then
         return jsonb_build_object('ok', false, 'motivo', 'tipo_invalido');
     end if;
@@ -243,6 +247,8 @@ begin
         else 'Atendimento ao assinante' end
         || ' - UC ' || coalesce(u.numero_uc, '?');
 
+    perform pg_advisory_xact_lock(hashtext('clara_pedido:' || coalesce(p_fatura_id, u.id)::text || ':' || p_tipo));
+
     -- Mesmo pedido aberto nas ultimas 24 h: devolve o existente (o modelo pode chamar duas vezes).
     select * into v_proto from public.protocols p
      where p.title = v_titulo and p.status in ('gerar', 'em_tratativa', 'atrasado')
@@ -262,7 +268,7 @@ begin
     insert into public.protocols (title, description, status, linked_entity_type, linked_entity_id,
                                   deadline_days, due_date, created_by)
     values (v_titulo,
-            btrim(p_resumo) || E'\n\nRegistrado pela Clara (WhatsApp)'
+            left(btrim(p_resumo), 2000) || E'\n\nRegistrado pela Clara (WhatsApp)'
                 || case when p_prioridade = 'alta' then ' - PRIORIDADE ALTA' else '' end || '.',
             'gerar',
             case when p_fatura_id is not null then 'conta_energia' else 'unidade_consumidora' end,
@@ -320,9 +326,7 @@ begin
     select exists (select 1 from public.b2w_mcp_assinantes_do_telefone(v_tel)) into v_assinante;
 
     select n into v_nome from (
-        select s.name as n from subscribers s
-         where s.status in ('contrato_assinado', 'ativo', 'ativo_inadimplente')
-           and ponte_deskcomm.fn_telefone(s.phone) = v_tel
+        select s.name as n from public.b2w_mcp_assinantes_do_telefone(v_tel) s
         union all
         select f.name from suppliers f
          where f.status in ('ativo', 'contrato_assinado') and ponte_deskcomm.fn_telefone(f.phone) = v_tel

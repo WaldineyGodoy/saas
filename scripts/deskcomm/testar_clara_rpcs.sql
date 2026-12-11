@@ -50,6 +50,13 @@ begin
     res := res || jsonb_build_object('ok_identificar', (r->>'assinante')::boolean);
     res := res || jsonb_build_object('ok_dias_uteis', fn_somar_dias_uteis(date '2026-12-11', 2) = date '2026-12-15');
 
+    update invoices set energy_bill_status = 'pago' where id = v_f2;
+    r := b2w_mcp_registrar_pedido(v_tel, 'contestacao', v_uc, v_f2, 'Conta da distribuidora veio com consumo errado', 'alta', 'concessionaria');
+    res := res || jsonb_build_object('ok_contestacao', (r->>'ok')::boolean and (r->>'prazo_dias_uteis')::int = 1
+                                     and (select energy_bill_status from invoices where id = v_f2) = 'contestada_pago');
+    r := b2w_mcp_registrar_pedido(v_tel, null, v_uc, null, 'x', 'normal', null);
+    res := res || jsonb_build_object('ok_tipo_nulo', r->>'motivo' = 'tipo_invalido');
+
     raise exception 'RESULTADO: %', res;
 end
 $t$;
