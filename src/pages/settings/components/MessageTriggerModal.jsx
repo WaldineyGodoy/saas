@@ -233,7 +233,12 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
         originator: [
             { label: 'Nome do Originador', key: 'Nome do Originador' },
             { label: 'Status', key: 'Status do Originador' },
-            { label: 'Endereço', key: 'Endereço' }
+            { label: 'Endereço', key: 'Endereço' },
+            // Só no evento "Pagamento Confirmado" (PIX ao originador):
+            { label: 'Valor do PIX', key: 'Valor' },
+            { label: 'Chave PIX', key: 'Chave PIX' },
+            { label: 'Tipo de Chave PIX', key: 'Tipo de Chave PIX' },
+            { label: 'Data do Pagamento', key: 'Data do Pagamento' }
         ],
         supplier: [
             { label: 'Nome do Fornecedor', key: 'Nome do Fornecedor' },
