@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { ROTULO_CARGO } from '../lib/planoOriginador';
 import { carregarIndicacoes, ehLider, indicacoesPorOriginador } from '../lib/redeOriginador';
 import ListaIndicacoes, { Selo } from './ListaIndicacoes';
+import ExtratoOriginador from './ExtratoOriginador';
 
 /**
  * Aba Rede do modal do originador (dono, 02/12/2026). Líder: parceiros da
@@ -71,6 +72,7 @@ export default function RedeOriginador({ originator }) {
     if (!lider) {
         return (
             <div>
+                <ExtratoOriginador originadorId={originator.id} />
                 {cabecalho('Minhas indicações', `${proprias.length} indicaç${proprias.length === 1 ? 'ão' : 'ões'} deste parceiro`)}
                 <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', overflow: 'hidden' }}>
                     <ListaIndicacoes itens={proprias} />
@@ -83,6 +85,7 @@ export default function RedeOriginador({ originator }) {
 
     return (
         <div>
+            <ExtratoOriginador originadorId={originator.id} />
             {cabecalho('Rede do Líder', `${parceiros.length} parceiro${parceiros.length === 1 ? '' : 's'} na equipe · ${totalIndicacoes} indicaç${totalIndicacoes === 1 ? 'ão' : 'ões'} da equipe`)}
 
             {parceiros.length === 0 ? (
