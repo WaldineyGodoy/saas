@@ -23,6 +23,7 @@ export default function OriginatorList() {
         try { return localStorage.getItem('originadores.view') === 'list' ? 'list' : 'kanban'; } catch { return 'kanban'; }
     });
     const [convites, setConvites] = useState([]);
+    const [saldos, setSaldos] = useState(null);
     const [filtroLider, setFiltroLider] = useState('');
     const [filtroDias, setFiltroDias] = useState(0);
     // Lista por Lider: grupos abertos (id do Lider ou 'sem-lider').
@@ -76,8 +77,16 @@ export default function OriginatorList() {
         else setConvites(data || []);
     };
 
+    // Saldo de comissoes a receber por originador (razao 2.1.2), para o card.
+    const fetchSaldos = async () => {
+        const { data, error } = await supabase.from('view_originator_balances').select('originator_id, balance');
+        if (error) { console.error('Erro ao carregar saldos dos originadores:', error); setSaldos(null); return; }
+        setSaldos(Object.fromEntries((data || []).map(r => [r.originator_id, Math.round(Number(r.balance || 0) * 100) / 100])));
+    };
+
     const fetchOriginators = async () => {
         fetchConvites();
+        fetchSaldos();
         setLoading(true);
         const { data, error } = await supabase
             .from('originators_v2')
@@ -252,7 +261,7 @@ export default function OriginatorList() {
             </div>
 
             {loading ? <p>Carregando...</p> : viewMode === 'kanban' ? (
-                <OriginadoresKanban cards={cardsFunil} onAbrir={abrirOriginador} onCadastrar={cadastrarConvite} />
+                <OriginadoresKanban cards={cardsFunil} onAbrir={abrirOriginador} onCadastrar={cadastrarConvite} saldos={saldos} />
             ) : (
                 <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
                     <div className="table-container">

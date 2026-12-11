@@ -33,3 +33,12 @@ describe('Kanban de originadores', () => {
         expect(html).not.toContain('Pessoa Aceita');
     });
 });
+
+describe('saldo no card', () => {
+    it('mostra o saldo a receber do originador', () => {
+        const cards = montarCardsFunil([{ id: 'o1', name: 'Fulano', cargo: 'ppf', active: true, cpf_cnpj: '52998224725', pix_key: 'x', licenca_status: 'isenta' }], []);
+        const html = renderToString(<OriginadoresKanban cards={cards} onAbrir={() => {}} onCadastrar={() => {}} saldos={{ o1: 1234.5 }} />);
+        expect(html).toContain('Saldo a receber');
+        expect(html).toContain('1.234,50');
+    });
+});
