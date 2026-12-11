@@ -64,3 +64,18 @@ test('reconferência: TT sem UG não se mistura com outra', () => {
 test('reconferência: fila vazia não abre portal', () => {
     assert.deepEqual(planejarReconferencia([]), []);
 });
+
+const { avisoDebitoBeneficiaria } = require('./tt_filler');
+
+test('aviso de débito da UC cedente (passo 2) é reconhecido com o valor', () => {
+    const tela = 'Passo 2 de 8 ... A Unidade Consumidora possui débito no valor total de R$ 1.402,59 Caso reconheça o débito ... Reconheço o débito ... Não reconheço';
+    assert.deepEqual(avisoDebitoBeneficiaria(tela), {
+        valor: 1402.59,
+        texto: 'Unidade Consumidora possui débito no valor total de R$ 1.402,59',
+    });
+});
+
+test('tela sem o aviso da cedente não é débito na beneficiária', () => {
+    assert.equal(avisoDebitoBeneficiaria('Troca de titularidade não permitida. Identificamos débito em aberto'), null);
+    assert.equal(avisoDebitoBeneficiaria(''), null);
+});

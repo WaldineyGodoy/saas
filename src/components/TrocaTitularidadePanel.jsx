@@ -13,6 +13,7 @@ const STATUS_TT = {
     a_iniciar: { label: 'Na fila do robô', color: '#d97706', bg: '#fffbeb', border: '#fde68a' },
     em_execucao: { label: 'Robô executando', color: '#2563eb', bg: '#eff6ff', border: '#bfdbfe' },
     bloqueada_por_debito: { label: 'Bloqueada por débito', color: '#dc2626', bg: '#fff1f2', border: '#fecaca' },
+    debito_beneficiaria: { label: 'Débito na Beneficiária', color: '#dc2626', bg: '#fff1f2', border: '#fecaca' },
     protocolada: { label: 'Protocolada', color: '#5b21b6', bg: '#f5f3ff', border: '#ddd6fe' },
     em_analise: { label: 'Em análise na concessionária', color: '#5b21b6', bg: '#f5f3ff', border: '#ddd6fe' },
     concluida: { label: 'Concluída', color: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
@@ -27,6 +28,8 @@ const EVENTOS = {
     execucao_iniciada: 'Robô iniciou a execução no portal',
     debito_reportado: 'Débito reportado pela concessionária',
     quitacao_informada: 'Quitação informada — nova tentativa solicitada',
+    debito_beneficiaria: 'Débito na Beneficiária (UC cedente) — TT suspensa',
+    quitacao_beneficiaria_informada: 'Quitação da beneficiária informada — nova tentativa solicitada',
     nova_tentativa: 'Nova tentativa solicitada',
     protocolada: 'Pedido protocolado',
     em_analise: 'Em análise na concessionária',
@@ -168,10 +171,10 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
     };
 
     const retentar = async () => {
-        const quitacao = tt.status === 'bloqueada_por_debito';
+        const quitacao = ['bloqueada_por_debito', 'debito_beneficiaria'].includes(tt.status);
         const ok = await showConfirm(
             quitacao
-                ? 'Confirma que o débito da UG foi quitado? O robô fará nova tentativa no portal.'
+                ? `Confirma que o débito ${tt.status === 'debito_beneficiaria' ? 'da UC cedente' : 'da UG'} foi quitado? O robô fará nova tentativa no portal.`
                 : 'Pedir nova tentativa ao robô?',
             quitacao ? 'Informar quitação' : 'Nova tentativa'
         );
@@ -276,6 +279,16 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
                         </div>
                     )}
 
+                    {tt.status === 'debito_beneficiaria' && (
+                        <div style={{ background: '#fff1f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '0.8rem', fontSize: '0.82rem', color: '#9f1239', lineHeight: 1.5 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}>
+                                <AlertCircle size={15} /> Débito na Beneficiária{tt.debito_valor != null ? ` de ${fmtMoeda(tt.debito_valor)}` : ''}
+                            </div>
+                            <div>A UC cedente tem dívida na concessionária. O cessionário não reconhece nem assume essa dívida, então a TT ficou suspensa e o robô não tenta de novo sozinho. Quando a cedente quitar, peça nova tentativa.</div>
+                            {tt.debito_detalhe && <div style={{ marginTop: '0.4rem', color: '#be123c' }}>{tt.debito_detalhe}</div>}
+                        </div>
+                    )}
+
                     {tt.auditoria_aberta_em && !tt.auditoria_resolvida_em && (
                         <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '0.8rem', fontSize: '0.82rem', color: '#92400e', lineHeight: 1.5 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}>
@@ -342,9 +355,9 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
 
                     {aberta && (
                         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                            {(tt.status === 'bloqueada_por_debito' || tt.status === 'erro') && (
+                            {['bloqueada_por_debito', 'debito_beneficiaria', 'erro'].includes(tt.status) && (
                                 <button type="button" disabled={agindo} onClick={retentar} style={botao('#2563eb')}>
-                                    <RefreshCcw size={14} /> {tt.status === 'bloqueada_por_debito' ? 'Informei a quitação — tentar novamente' : 'Tentar novamente'}
+                                    <RefreshCcw size={14} /> {tt.status === 'erro' ? 'Tentar novamente' : 'Informei a quitação — tentar novamente'}
                                 </button>
                             )}
                             <button type="button" disabled={agindo} onClick={() => setConcluindo(v => !v)} style={botao('#059669', false)}>

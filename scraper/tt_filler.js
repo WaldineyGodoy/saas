@@ -75,7 +75,9 @@ function perguntar(texto) {
 
 /** Erro que encerra a TT com um motivo legível para a pessoa que for revisar. */
 class ParadaTT extends Error {
-    constructor(motivo, { debito = null } = {}) { super(motivo); this.debito = debito; }
+    constructor(motivo, { debito = null, debitoBeneficiaria = null } = {}) {
+        super(motivo); this.debito = debito; this.debitoBeneficiaria = debitoBeneficiaria;
+    }
 }
 
 async function print(page, nome) {
@@ -286,6 +288,18 @@ function valorDoDebito(texto) {
     return m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : null;
 }
 
+/**
+ * Aviso do passo 2 quando a UC CEDENTE tem dívida (visto em 09/12/2026):
+ * "A Unidade Consumidora possui débito no valor total de R$ 402,59 ... Reconheço
+ * o débito ... / Não reconheço o débito ...". Devolve { valor, texto } ou null.
+ * Regra do dono (10/12/2026): não reconhecer; a TT fica em 'debito_beneficiaria'.
+ */
+function avisoDebitoBeneficiaria(texto) {
+    const m = (texto || '').match(/Unidade Consumidora possui d[ée]bito no valor total de R\$\s*[\d.]+,\d{2}/i);
+    if (!m) return null;
+    return { valor: valorDoDebito(m[0]), texto: m[0].replace(/\s+/g, ' ').trim() };
+}
+
 // ------------------------------------------------------------------ banco
 
 async function rpc(nome, params) {
@@ -402,8 +416,23 @@ async function preencherWizard(page, tt, confirmar) {
     // Rótulo com acento ("Código"); o formcontrolname é estável (visto em 19/10/2026).
     await digitarCampo(page, 'input[formcontrolname="codCliente"]', numeroUC);
     await clicarTexto(page, 'Pesquisar');
+    // O endereço chega ANTES do aviso de débito da cedente (09/12/2026): mesmo com
+    // o endereço na tela, espera mais uns segundos pelo aviso antes de seguir.
     let endereco = null;
-    for (let t = 0; t < 20 && !endereco; t++) { await espera(page, 1000); endereco = await lerCampo(page, 'Endere'); }
+    let folga = 6;
+    for (let t = 0; t < 26; t++) {
+        await espera(page, 1000);
+        const deb = avisoDebitoBeneficiaria(await textoDaTela(page));
+        if (deb) {
+            await print(page, `tt_${numeroUC}_debito_beneficiaria`);
+            // Não escolhe "Reconheço" nem "Não reconheço": só fecha o aviso.
+            await page.locator('.custom-dialog-modal__close-area__btn').first()
+                .click({ timeout: 3000 }).catch(() => {});
+            throw new ParadaTT(`Débito na beneficiária (UC ${numeroUC}).`, { debitoBeneficiaria: deb });
+        }
+        endereco = endereco || await lerCampo(page, 'Endere');
+        if (endereco && --folga <= 0) break;
+    }
     if (!endereco) {
         const tela = await textoDaTela(page);
         // Visto em 23/10/2026 (UC 201542003217): a Cosern não aceita TT no ciclo de
@@ -654,6 +683,10 @@ async function processar(browser, tt) {
         if (e.debito) {
             await rpc('fn_tt_registrar_debito', { p_tt_id: tt.id, p_valor: e.debito.valor, p_detalhe: e.debito.texto });
             console.log(`   [TT] Débito na UG reportado (${e.debito.valor ?? 'valor não lido'}). A TT espera a quitação.`);
+        } else if (e.debitoBeneficiaria) {
+            const d = e.debitoBeneficiaria;
+            await rpc('fn_tt_registrar_debito_beneficiaria', { p_tt_id: tt.id, p_valor: d.valor, p_detalhe: d.texto });
+            console.log(`   [TT] Débito na beneficiária (cedente) de R$ ${d.valor ?? '?'}: TT suspensa, nada assumido.`);
         } else {
             await rpc('fn_tt_registrar_erro', { p_tt_id: tt.id, p_erro: e.message }).catch((x) => console.error(x.message));
             console.log(`   [TT] Parada: ${e.message}`);
@@ -810,4 +843,4 @@ if (require.main === module) {
     main().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { conferirEndereco, vencimentoPreferido, valorDoDebito, numeroMudaNaTT, avaliarEnvioAutomatico, planejarReconferencia };
+module.exports = { conferirEndereco, vencimentoPreferido, valorDoDebito, avisoDebitoBeneficiaria,numeroMudaNaTT, avaliarEnvioAutomatico, planejarReconferencia };
