@@ -70,10 +70,25 @@ begin
            metadata = coalesce(metadata, '{}') || coalesce(p_meta, '{}'),
            error_message = case when p_status = 'sent' then null else coalesce(p_meta ->> 'erro', error_message) end,
            updated_at = now()
-     where id = p_log;
+     where id = p_log and status in ('pending', 'retry');
 end $$;
 revoke all on function public.aviso_assinante_marcar(uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function public.aviso_assinante_marcar(uuid, text, jsonb) to service_role;
+
+-- Reserva o log por 2 min antes de enviar (evita envio concorrente: webhook + varredura).
+create or replace function public.aviso_assinante_reservar(p_log uuid)
+returns boolean language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+    update public.notification_logs
+       set metadata = coalesce(metadata, '{}') || jsonb_build_object('reservado_em', now()),
+           updated_at = now()
+     where id = p_log
+       and status in ('pending', 'retry')
+       and coalesce((metadata ->> 'reservado_em')::timestamptz, '-infinity'::timestamptz) < now() - interval '2 minutes';
+    return found;
+end $$;
+revoke all on function public.aviso_assinante_reservar(uuid) from public, anon, authenticated;
+grant execute on function public.aviso_assinante_reservar(uuid) to service_role;
 
 -- Varredura dos avisos em retry (e pending esquecido) a cada 10 min.
 select cron.unschedule(jobid) from cron.job where jobname = 'aviso-assinante-varrer';

@@ -1,7 +1,9 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import { chamarFerramentaDeskcomm, configDeskcomm, type ConfigDeskcomm } from '../_shared/deskcomm-mcp.ts'
-import { decidirFalha, dentroDaJanela } from './logica.ts'
+import {
+    conversaLivreParaAgente, decidirFalha, dentroDaJanela, expirado, jaEnviado, telefoneParaEnvio,
+} from './logica.ts'
 
 /**
  * aviso-assinante: envia pelo número principal (Deskcomm) os avisos da régua do CRM cujo gatilho
@@ -31,22 +33,23 @@ Deno.serve(async (req) => {
     try { corpo = await req.json() } catch { /* vazio */ }
 
     const cfg = configDeskcomm()
-    if (!cfg) return json(200, { ok: false, motivo: 'deskcomm_nao_configurado' })
+    if (!cfg) return await alertaBase(supabase, 'deskcomm_nao_configurado')
 
     const clara = await agenteClara(supabase)
-    if (!clara) return json(200, { ok: false, motivo: 'clara_nao_publicada' })
+    if (!clara) return await alertaBase(supabase, 'clara_nao_publicada')
 
     let ids: string[] = []
     if (typeof corpo?.log_id === 'string') {
         ids = [corpo.log_id]
     } else if (corpo?.varrer === true) {
-        const { data } = await supabase.from('notification_logs')
-            .select('id, trigger_id, status, created_at, notification_triggers!inner(enviar_por)')
+        const { data, error } = await supabase.from('notification_logs')
+            .select('id, trigger_id, status, created_at, updated_at, notification_triggers!inner(enviar_por)')
             .eq('channel', 'whatsapp')
             .eq('notification_triggers.enviar_por', 'deskcomm')
             .or(`status.eq.retry,and(status.eq.pending,created_at.lt.${new Date(Date.now() - 10 * 60_000).toISOString()})`)
-            .order('created_at', { ascending: true })
+            .order('updated_at', { ascending: true })
             .limit(50)
+        if (error) return json(500, { ok: false, erro: error.message })
         ids = (data ?? []).map((l: any) => l.id)
     }
 
@@ -61,71 +64,132 @@ Deno.serve(async (req) => {
     return json(200, { ok: true, processados: relatorio })
 })
 
+async function alertaBase(supabase: any, motivo: string) {
+    await supabase.rpc('ponte_deskcomm_erro_base', { p_onde: 'aviso-assinante', p_mensagem: motivo })
+    return json(200, { ok: false, motivo })
+}
+
+/** Lança se a chamada ao Supabase devolveu erro. */
+function exige<T extends { error?: { message?: string } | null }>(r: T, ctx: string): T {
+    if (r?.error) throw new Error(`${ctx}: ${r.error.message ?? 'erro'}`)
+    return r
+}
+
 async function agenteClara(supabase: any): Promise<{ agente: string; canal: string } | null> {
-    const { data } = await supabase.from('ai_agents')
+    const { data, error } = await supabase.from('ai_agents')
         .select('id, published_version_id, ai_agent_versions!ai_agents_published_version_id_fkey(channel_session_id)')
         .eq('name', 'Clara · Assinantes').is('archived_at', null).maybeSingle()
+    if (error) return null
     const canal = data?.ai_agent_versions?.channel_session_id
     if (!data?.published_version_id || !canal) return null
     return { agente: data.id, canal }
 }
 
 async function processar(supabase: any, cfg: ConfigDeskcomm, clara: { agente: string; canal: string }, id: string) {
-    const { data: log } = await supabase.from('notification_logs')
-        .select('id, status, recipient, body, metadata, entity_type, entity_id, trigger_id, notification_triggers(name, start_time, end_time, allowed_days, enviar_por)')
+    const { data: log, error: eLog } = await supabase.from('notification_logs')
+        .select('id, status, created_at, recipient, body, metadata, entity_type, entity_id, trigger_id, notification_triggers(name, start_time, end_time, allowed_days, enviar_por)')
         .eq('id', id).maybeSingle()
+    if (eLog) throw new Error(`ler log: ${eLog.message}`)
     if (!log) return { log: id, pulado: 'nao_existe' }
     if (!['pending', 'retry'].includes(log.status)) return { log: id, pulado: log.status }
     const g = log.notification_triggers
     if (g?.enviar_por !== 'deskcomm') return { log: id, pulado: 'gatilho_nao_e_deskcomm' }
 
     const tentativas = Number(log.metadata?.tentativas ?? 0)
-    if (!dentroDaJanela(g, new Date())) {
-        await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'retry', p_meta: { aguardando_janela: true } })
-        return { log: id, status: 'retry', motivo: 'fora_da_janela' }
-    }
-
     try {
-        const r = await chamarFerramentaDeskcomm(cfg, 'crm_start_conversation_and_send', {
-            channel_session_id: clara.canal,
-            phone_number: String(log.recipient ?? '').replace(/\D/g, ''),
-            body: log.body,
-            idempotency_key: `aviso:${id}`,
-        })
+        if (expirado(log.created_at, new Date())) {
+            exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: 'expirado' } }), 'marcar expirado')
+            await avisarFalha(supabase, log, 'expirado')
+            return { log: id, status: 'failed', erro: 'expirado' }
+        }
+
+        if (!dentroDaJanela(g, new Date())) {
+            exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'retry', p_meta: { aguardando_janela: true } }), 'marcar janela')
+            return { log: id, status: 'retry', motivo: 'fora_da_janela' }
+        }
+
+        const telefone = telefoneParaEnvio(log.recipient)
+        if (!telefone) {
+            exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: 'telefone_invalido' } }), 'marcar telefone')
+            await avisarFalha(supabase, log, 'telefone_invalido')
+            return { log: id, status: 'failed', erro: 'telefone_invalido' }
+        }
+
+        const reservou = exige(await supabase.rpc('aviso_assinante_reservar', { p_log: id }), 'reservar')
+        if (reservou.data !== true) return { log: id, pulado: 'reservado' }
+
+        let r: any
+        try {
+            r = await chamarFerramentaDeskcomm(cfg, 'crm_start_conversation_and_send', {
+                channel_session_id: clara.canal,
+                phone_number: telefone,
+                body: log.body,
+                idempotency_key: `aviso:${id}`,
+            })
+        } catch (e) {
+            const erro = String((e as Error)?.message ?? e).slice(0, 300)
+            if (jaEnviado(erro)) {
+                exige(await supabase.rpc('aviso_assinante_marcar', {
+                    p_log: id, p_status: 'sent',
+                    p_meta: { via: 'deskcomm', conversation_id: null, marcou_clara: false, obs: 'idempotency_conflict' },
+                }), 'marcar enviado (409)')
+                return { log: id, status: 'sent', obs: 'idempotency_conflict' }
+            }
+            throw e
+        }
+
+        // A mensagem saiu: daqui em diante nada pode desfazer o 'sent'.
         const conversa: string | null = r?.conversation_id ?? null
-        if (conversa) await marcarParaClara(supabase, conversa, clara.agente)
-        await supabase.rpc('aviso_assinante_marcar', {
+        let marcou = false
+        let erroMarcar: string | undefined
+        if (conversa) {
+            try { marcou = await marcarParaClara(supabase, conversa, clara.agente) } catch (e) {
+                erroMarcar = String((e as Error)?.message ?? e).slice(0, 300)
+            }
+        }
+        exige(await supabase.rpc('aviso_assinante_marcar', {
             p_log: id, p_status: 'sent',
-            p_meta: { via: 'deskcomm', conversation_id: conversa, tentativas: tentativas + 1, aguardando_janela: false },
-        })
-        return { log: id, status: 'sent', conversa }
+            p_meta: {
+                via: 'deskcomm', conversation_id: conversa, tentativas: tentativas + 1, aguardando_janela: false,
+                marcou_clara: marcou, ...(erroMarcar ? { erro_marcar: erroMarcar } : {}),
+            },
+        }), 'marcar enviado')
+        return { log: id, status: 'sent', conversa, marcou_clara: marcou }
     } catch (e) {
         const erro = String((e as Error)?.message ?? e).slice(0, 300)
         const status = decidirFalha(tentativas + 1, erro)
-        await supabase.rpc('aviso_assinante_marcar', {
+        exige(await supabase.rpc('aviso_assinante_marcar', {
             p_log: id, p_status: status, p_meta: { erro, tentativas: tentativas + 1 },
-        })
-        if (status === 'failed') await avisarFalha(supabase, log, erro)
+        }), 'marcar falha')
+        if (status === 'failed') {
+            try { await avisarFalha(supabase, log, erro) } catch { /* já está failed no log */ }
+        }
         return { log: id, status, erro }
     }
 }
 
-/** Passagem explícita para a Clara (#4318), só se a conversa não está com a equipe. */
-async function marcarParaClara(supabase: any, conversa: string, agente: string) {
+/** Passagem explícita para a Clara (#4318), só se a conversa está livre de atendimento humano. */
+async function marcarParaClara(supabase: any, conversa: string, agente: string): Promise<boolean> {
+    const { data: c, error } = await supabase.from('conversations')
+        .select('assigned_to_user_id, assignee_kind, contato_trava_humano, bot_silenced_until')
+        .eq('id', conversa).maybeSingle()
+    if (error) throw new Error(`ler conversa: ${error.message}`)
+    if (!c || !conversaLivreParaAgente(c, new Date())) return false
     const agora = new Date().toISOString()
-    await supabase.from('conversations')
+    const { error: eUp } = await supabase.from('conversations')
         .update({ active_ai_agent_id: agente, active_intent: 'Assinantes', active_agent_set_at: agora, active_agent_transfer_at: agora })
         .eq('id', conversa)
-        .is('assigned_to_user_id', null)
-        .or(`bot_silenced_until.is.null,bot_silenced_until.lt.${agora}`)
+    if (eUp) throw new Error(`marcar conversa: ${eUp.message}`)
+    return true
 }
 
 /** Falha definitiva: registra no histórico da entidade (fatura/UC/assinante) para a equipe ver. */
 async function avisarFalha(supabase: any, log: any, erro: string) {
     const tipo = log.entity_type === 'invoice' ? 'invoice' : log.entity_type === 'consumer_unit' ? 'uc' : 'subscriber'
     const texto = `Aviso "${log.notification_triggers?.name ?? 'régua'}" não foi entregue pelo número principal: ${erro}`
-    await supabase.from('crm_history').insert({
+    const { error } = await supabase.from('crm_history').insert({
         entity_type: tipo, entity_id: log.entity_id, content: texto,
         metadata: { origem: 'aviso_assinante', notification_log_id: log.id, message: texto },
     })
+    if (error) throw new Error(`histórico: ${error.message}`)
 }

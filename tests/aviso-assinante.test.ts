@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dentroDaJanela, decidirFalha, erroPermanente, MAX_TENTATIVAS } from '../supabase/functions/aviso-assinante/logica'
+import { dentroDaJanela, decidirFalha, erroPermanente, MAX_TENTATIVAS, conversaLivreParaAgente, expirado, jaEnviado, telefoneParaEnvio } from '../supabase/functions/aviso-assinante/logica'
 
 // 2026-12-11 é sexta-feira. 13:00 UTC = 10:00 em Brasília.
 const sextaDezBrasilia = new Date('2026-12-11T13:00:00Z')
@@ -41,8 +41,48 @@ describe('decidirFalha', () => {
 
 describe('erroPermanente', () => {
     it('reconhece telefone inválido', () => {
-        expect(erroPermanente('Invalid phone_number')).toBe(true)
+        expect(erroPermanente('Invalid phone number')).toBe(true)
+        expect(erroPermanente('bad phone_number field')).toBe(false)
         expect(erroPermanente('telefone inválido')).toBe(true)
         expect(erroPermanente('mcp_http_500')).toBe(false)
+    })
+})
+
+describe('conversaLivreParaAgente', () => {
+    const agora = new Date('2026-12-11T13:00:00Z')
+    const livre = { assigned_to_user_id: null, assignee_kind: null, contato_trava_humano: null, bot_silenced_until: null }
+    it('livre', () => expect(conversaLivreParaAgente(livre, agora)).toBe(true))
+    it('atribuída a usuário', () => expect(conversaLivreParaAgente({ ...livre, assigned_to_user_id: 'u1' }, agora)).toBe(false))
+    it('assignee_kind user', () => expect(conversaLivreParaAgente({ ...livre, assignee_kind: 'user' }, agora)).toBe(false))
+    it('contato trava humano', () => expect(conversaLivreParaAgente({ ...livre, contato_trava_humano: true }, agora)).toBe(false))
+    it('silenciada para sempre', () => expect(conversaLivreParaAgente({ ...livre, bot_silenced_until: 'infinity' }, agora)).toBe(false))
+    it('silenciada até o futuro', () => expect(conversaLivreParaAgente({ ...livre, bot_silenced_until: '2026-12-11T14:00:00Z' }, agora)).toBe(false))
+    it('silêncio vencido', () => expect(conversaLivreParaAgente({ ...livre, bot_silenced_until: '2026-12-11T12:00:00Z' }, agora)).toBe(true))
+})
+
+describe('expirado', () => {
+    const agora = new Date('2026-12-11T13:00:00Z')
+    it('47 h não expirou', () => expect(expirado('2026-12-09T14:00:00Z', agora)).toBe(false))
+    it('49 h expirou', () => expect(expirado('2026-12-09T12:00:00Z', agora)).toBe(true))
+})
+
+describe('jaEnviado', () => {
+    it('409 e conflito de idempotência', () => {
+        expect(jaEnviado('mcp_http_409')).toBe(true)
+        expect(jaEnviado('tool: idempotency_conflict')).toBe(true)
+        expect(jaEnviado('mcp_http_500')).toBe(false)
+    })
+})
+
+describe('telefoneParaEnvio', () => {
+    it('acrescenta 55', () => {
+        expect(telefoneParaEnvio('84999990000')).toBe('5584999990000')
+        expect(telefoneParaEnvio('8433330000')).toBe('558433330000')
+    })
+    it('mantém quando já tem 55', () => expect(telefoneParaEnvio('5584999990000')).toBe('5584999990000'))
+    it('limpa máscara', () => expect(telefoneParaEnvio('+55 (84) 99999-0000')).toBe('5584999990000'))
+    it('inválido vira null', () => {
+        expect(telefoneParaEnvio('123')).toBeNull()
+        expect(telefoneParaEnvio(null)).toBeNull()
     })
 })

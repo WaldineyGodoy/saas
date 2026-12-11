@@ -28,10 +28,49 @@ export function dentroDaJanela(g: Janela, agora: Date): boolean {
 }
 
 export function erroPermanente(erro: string): boolean {
-    return /invalid\s*phone|phone_number|telefone inv[aá]lido|n[aã]o tem whatsapp|not.*whatsapp|not_on_whatsapp/i.test(erro)
+    return /invalid\s*phone|telefone inv[aá]lido|n[aã]o tem whatsapp|not.*whatsapp|not_on_whatsapp/i.test(erro)
 }
 
 export function decidirFalha(tentativas: number, erro: string): 'retry' | 'failed' {
     if (erroPermanente(erro)) return 'failed'
     return tentativas >= MAX_TENTATIVAS ? 'failed' : 'retry'
+}
+
+export interface ConversaEstado {
+    assigned_to_user_id: string | null
+    assignee_kind: string | null
+    contato_trava_humano: boolean | null
+    bot_silenced_until: string | null
+}
+
+/** Falso se há atendimento humano ou o bot está silenciado: aí a Clara não assume a conversa. */
+export function conversaLivreParaAgente(c: ConversaEstado, agora: Date): boolean {
+    if (c.assigned_to_user_id != null) return false
+    if (c.assignee_kind === 'user') return false
+    if (c.contato_trava_humano === true) return false
+    const s = c.bot_silenced_until
+    if (s != null) {
+        if (s === 'infinity') return false
+        const t = new Date(s).getTime()
+        if (Number.isNaN(t) || t > agora.getTime()) return false
+    }
+    return true
+}
+
+/** Aviso com mais de 48 h não é mais enviado. */
+export function expirado(criadoEm: string, agora: Date): boolean {
+    return agora.getTime() - new Date(criadoEm).getTime() > 48 * 3600_000
+}
+
+/** O Deskcomm já tem essa chave de idempotência: a mensagem saiu antes. */
+export function jaEnviado(erro: string): boolean {
+    return /mcp_http_409|idempotency_conflict/i.test(erro)
+}
+
+/** Só dígitos, com 55 na frente quando faltar; null se não parecer celular/fixo brasileiro. */
+export function telefoneParaEnvio(bruto: unknown): string | null {
+    let d = String(bruto ?? '').replace(/\D/g, '')
+    if (d.length === 10 || d.length === 11) d = '55' + d
+    if ((d.length !== 12 && d.length !== 13) || !d.startsWith('55')) return null
+    return d
 }
