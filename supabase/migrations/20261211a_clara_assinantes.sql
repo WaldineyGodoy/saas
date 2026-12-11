@@ -128,6 +128,7 @@ begin
       left join public.notification_triggers t on t.id = l.trigger_id
      where l.channel = 'whatsapp' and l.status = 'sent'
        and l.created_at > now() - interval '7 days'
+       and coalesce(l.metadata->>'recipient_role', 'self') in ('self', 'subscriber')
        and public.central_mesmo_telefone(l.recipient, p_telefone)
      order by l.created_at desc
      limit 1;
@@ -256,6 +257,12 @@ begin
        and p.created_at > now() - interval '24 hours'
      order by p.created_at desc limit 1;
     if found then
+        -- Segundo assunto no mesmo protocolo: registra no historico para nao se perder.
+        insert into public.crm_history (entity_type, entity_id, content, metadata)
+        values ('protocol', v_proto.id,
+                'Novo pedido pelo WhatsApp (Clara): ' || left(btrim(p_resumo), 2000),
+                jsonb_build_object('origem', 'clara_assinantes', 'protocol_id', v_proto.id, 'tipo', p_tipo,
+                                   'message', 'Novo pedido pelo WhatsApp (Clara): ' || left(btrim(p_resumo), 2000)));
         return jsonb_build_object('ok', true, 'ja_existia', true,
             'protocolo', upper(left(v_proto.id::text, 8)),
             'prazo_dias_uteis', v_proto.deadline_days,
@@ -302,7 +309,7 @@ end
 $$;
 
 -- ---------------------------------------------------------------------------
--- b2w_mcp_identificar: igual ao da Paula (20261207a) + assinante
+-- b2w_mcp_identificar: igual ao da Paula (20261207a) em tipo/primeiro_nome + campo novo assinante
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.b2w_mcp_identificar(p_telefone text)
  RETURNS jsonb
@@ -326,7 +333,9 @@ begin
     select exists (select 1 from public.b2w_mcp_assinantes_do_telefone(v_tel)) into v_assinante;
 
     select n into v_nome from (
-        select s.name as n from public.b2w_mcp_assinantes_do_telefone(v_tel) s
+        select s.name as n from subscribers s
+         where s.status in ('contrato_assinado', 'ativo', 'ativo_inadimplente')
+           and ponte_deskcomm.fn_telefone(s.phone) = v_tel
         union all
         select f.name from suppliers f
          where f.status in ('ativo', 'contrato_assinado') and ponte_deskcomm.fn_telefone(f.phone) = v_tel
@@ -366,3 +375,6 @@ grant execute on function public.b2w_mcp_assinante(text) to service_role;
 grant execute on function public.b2w_mcp_segunda_via(text, uuid, text, text) to service_role;
 grant execute on function public.b2w_mcp_registrar_pedido(text, text, uuid, uuid, text, text, text) to service_role;
 grant execute on function public.b2w_mcp_identificar(text) to service_role;
+
+-- Fonte da FAQ da Clara: a deskcomm-base so cria a fonte no Deskcomm se a chave existir aqui.
+insert into ponte_deskcomm.fontes_base (chave) values ('assinantes_faq') on conflict (chave) do nothing;

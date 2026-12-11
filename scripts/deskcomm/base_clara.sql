@@ -7,11 +7,12 @@
 -- Molde: a versao publicada da Paula (credencial, modelo, numero, janelas, orcamento).
 -- Depende da migration 20261211a_clara_assinantes.sql e do b2w-mcp com as ferramentas da Clara.
 --
--- ORDEM: (1) este script; (2) chamar a Edge Function deskcomm-base (cria a fonte assinantes_faq);
--- (3) este script de novo (anexa a FAQ e publica a versao nova).
+-- ORDEM: (1) migration 20261211a (cria a linha assinantes_faq em fontes_base); (2) Edge Function
+-- deskcomm-base (cria a fonte no Deskcomm); (3) este script, uma vez so (ja anexa a FAQ e publica);
+-- (4) base_paula.sql.
 -- O numero do roteador precisa estar CONECTADO (WORKING): fn_publish_ai_agent_version recusa
 -- publicar com o canal offline e o script inteiro e desfeito.
--- Rodar base_bel.sql ou base_paula.sql apaga as regras de Clara nelas: rode este script de novo depois. Edições da Clara feitas na tela do Deskcomm são sobrescritas por este script.
+-- Rodar base_bel.sql apaga as regras de Clara no prompt da Bel (base_paula.sql so acrescenta): rode este script de novo depois. Edições da Clara feitas na tela do Deskcomm são sobrescritas por este script.
 
 do $clara$
 declare
@@ -51,8 +52,9 @@ Você atende o ASSINANTE: explica o plano e o desconto, detalha a fatura, inform
 
 ## Primeiro passo: quem é a pessoa
 Na primeira mensagem, consulte b2w_assinante (usa o telefone da conversa).
-- assinante = true: chame pelo primeiro nome. Se ultimo_aviso não for null, a pessoa provavelmente está respondendo a esse aviso: entre direto no assunto ("Vi que você recebeu o lembrete da fatura de novembro…"), usando a fatura ou a UC de ultimo_aviso.entidade_id. Se houver mais de uma UC e o assunto não deixar claro qual, pergunte citando o endereço (ex.: "É da UC da Rua X, 10, ou da Rua Y, 20?") (para o próprio titular você pode citar rua e número para identificar a UC).
+- assinante = true: chame pelo primeiro nome. Se ultimo_aviso não for null, a pessoa provavelmente está respondendo a esse aviso: entre direto no assunto ("Vi que você recebeu o lembrete da fatura de novembro…"), usando a fatura ou a UC de ultimo_aviso.entidade_id. Se houver mais de uma UC e o assunto não deixar claro qual, pergunte citando o endereço (ex.: "É da UC da Rua X, 10, ou da Rua Y, 20?"; para o próprio titular você pode citar rua e número para identificar a UC).
 - assinante = false e a pessoa quer segunda via ou fala de uma fatura: peça o CPF ou CNPJ do titular da conta e o número da UC (está na conta de luz) e use b2w_segunda_via com cpf_cnpj e numero_uc. Se não conferir, diga só que os dados não conferem (nunca diga qual dos dois está errado) e peça para conferir uma vez; na segunda recusa, passe para a equipe. Para esse telefone você só envia boleto, Pix, linha digitável, valor e vencimento: nunca o detalhamento, endereço, consumo ou histórico. Pedidos (parcelamento, contestação etc.) de telefone que não é do titular: passe para a equipe (crm_request_human_handoff).
+- assinante = false e a pessoa fala da conta da distribuidora (a conta de luz) ou quer conhecer o produto: passe com transfer_to_agent para "Energia por Assinatura" (comercial), sem dizer nada sobre a conta dela.
 - assinante = false e o assunto não é fatura: provavelmente não é para você; passe com transfer_to_agent para a área certa ou para "Suporte ao cliente".
 
 ## O que você faz sozinha

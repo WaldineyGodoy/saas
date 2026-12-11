@@ -1407,11 +1407,13 @@ Aguarde ~30 s e confira
 `select knowledge_source_id from ponte_deskcomm.fontes_base where chave = 'assinantes_faq'`.
 Expected: não nulo.
 
-- [ ] **Step 3: Rodar `base_clara.sql` (duas vezes) e `base_paula.sql`**
+- [ ] **Step 3: Rodar `base_clara.sql` (uma vez) e `base_paula.sql`**
+
+Ordem: migration A (cria a linha `assinantes_faq` em `fontes_base`) -> `deskcomm-base` -> `base_clara.sql` uma vez -> `base_paula.sql`.
 
 1. `execute_sql` com `scripts/deskcomm/base_clara.sql`. Expected: a conferência mostra a Clara
    com `roteador = 'Assinantes #9'` e a Bel com a versão nova.
-2. Se a FAQ já existia antes do passo 1, rode o script de novo: ele só publica se algo mudou.
+2. Só rode o script de novo se algo mudar depois (ele só publica se mudou).
 3. `execute_sql` com `scripts/deskcomm/base_paula.sql`: ele publica a Paula com o roteiro novo.
 
 Se `fn_publish_ai_agent_version` recusar `mcp_externo:escrita:b2w_registrar_pedido`, veja a

@@ -241,3 +241,4 @@ Estes itens prevalecem sobre as seções acima.
 - **Achado: a régua de cobrança está parada.** `fn_check_invoice_due_reminders` (vence amanhã e
   vencida há 1/7/15/30 dias) não tem cron. O último aviso de fatura saiu em 02/06/2026. Ligar
   esse cron é decisão do dono e fica como último passo do plano, separado da Clara.
+- **Aviso velho e identificação.** Aviso com mais de 48 h é marcado `failed` (expirado) em vez de esperar a janela para sempre. `b2w_mcp_identificar` mantém o `tipo` e o `primeiro_nome` originais para os outros agentes; só o campo novo `assinante` usa o conjunto de status da Clara.

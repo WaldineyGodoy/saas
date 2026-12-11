@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, Save, MessageSquare, Mail, Info, Upload, Trash2, Clock, Zap, Users, Layout, Send } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useUI } from '../../../contexts/UIContext';
-import { podeEnviarPeloNumeroPrincipal, enviarPorParaSalvar } from '../../../lib/enviarPor';
+import { podeEnviarPeloNumeroPrincipal, camposEnviarPor } from '../../../lib/enviarPor';
 
 export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }) {
     const { showAlert } = useUI();
@@ -180,9 +180,10 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             const payload = {
                 ...formData,
                 created_by: user?.id,
-                channel: formData.channels.length > 1 ? 'both' : (formData.channels[0] || 'whatsapp'),
-                enviar_por: enviarPorParaSalvar(formData)
+                channel: formData.channels.length > 1 ? 'both' : (formData.channels[0] || 'whatsapp')
             };
+            delete payload.enviar_por;
+            Object.assign(payload, camposEnviarPor(formData, trigger));
 
             const { error } = trigger 
                 ? await supabase.from('notification_triggers').update(payload).eq('id', trigger.id)

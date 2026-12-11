@@ -32,12 +32,6 @@ Deno.serve(async (req) => {
     let corpo: any = {}
     try { corpo = await req.json() } catch { /* vazio */ }
 
-    const cfg = configDeskcomm()
-    if (!cfg) return await alertaBase(supabase, 'deskcomm_nao_configurado')
-
-    const clara = await agenteClara(supabase)
-    if (!clara) return await alertaBase(supabase, 'clara_nao_publicada')
-
     let ids: string[] = []
     if (typeof corpo?.log_id === 'string') {
         ids = [corpo.log_id]
@@ -48,10 +42,19 @@ Deno.serve(async (req) => {
             .eq('notification_triggers.enviar_por', 'deskcomm')
             .or(`status.eq.retry,and(status.eq.pending,created_at.lt.${new Date(Date.now() - 10 * 60_000).toISOString()})`)
             .order('updated_at', { ascending: true })
-            .limit(50)
+            .limit(20)
         if (error) return json(500, { ok: false, erro: error.message })
         ids = (data ?? []).map((l: any) => l.id)
     }
+
+    // Nada a enviar: não confere config nem Clara e não alerta a base.
+    if (ids.length === 0) return json(200, { ok: true, processados: [] })
+
+    const cfg = configDeskcomm()
+    if (!cfg) return await alertaBase(supabase, 'deskcomm_nao_configurado')
+
+    const clara = await agenteClara(supabase)
+    if (!clara) return await alertaBase(supabase, 'clara_nao_publicada')
 
     const relatorio: any[] = []
     for (const id of ids) {
@@ -93,13 +96,18 @@ async function processar(supabase: any, cfg: ConfigDeskcomm, clara: { agente: st
     if (!log) return { log: id, pulado: 'nao_existe' }
     if (!['pending', 'retry'].includes(log.status)) return { log: id, pulado: log.status }
     const g = log.notification_triggers
-    if (g?.enviar_por !== 'deskcomm') return { log: id, pulado: 'gatilho_nao_e_deskcomm' }
+    if (g?.enviar_por !== 'deskcomm') {
+        // O gatilho voltou para a Evolution: este log não será mais enviado por aqui.
+        exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: 'gatilho_voltou_para_evolution' } }), 'marcar gatilho voltou')
+        try { await avisarFalha(supabase, log, 'gatilho_voltou_para_evolution') } catch { /* já está failed no log */ }
+        return { log: id, status: 'failed', erro: 'gatilho_voltou_para_evolution' }
+    }
 
     const tentativas = Number(log.metadata?.tentativas ?? 0)
     try {
         if (expirado(log.created_at, new Date())) {
             exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: 'expirado' } }), 'marcar expirado')
-            await avisarFalha(supabase, log, 'expirado')
+            try { await avisarFalha(supabase, log, 'expirado') } catch { /* já está failed no log */ }
             return { log: id, status: 'failed', erro: 'expirado' }
         }
 
@@ -111,7 +119,7 @@ async function processar(supabase: any, cfg: ConfigDeskcomm, clara: { agente: st
         const telefone = telefoneParaEnvio(log.recipient)
         if (!telefone) {
             exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: 'telefone_invalido' } }), 'marcar telefone')
-            await avisarFalha(supabase, log, 'telefone_invalido')
+            try { await avisarFalha(supabase, log, 'telefone_invalido') } catch { /* já está failed no log */ }
             return { log: id, status: 'failed', erro: 'telefone_invalido' }
         }
 
@@ -179,6 +187,7 @@ async function marcarParaClara(supabase: any, conversa: string, agente: string):
     const { error: eUp } = await supabase.from('conversations')
         .update({ active_ai_agent_id: agente, active_intent: 'Assinantes', active_agent_set_at: agora, active_agent_transfer_at: agora })
         .eq('id', conversa)
+        .is('assigned_to_user_id', null)
     if (eUp) throw new Error(`marcar conversa: ${eUp.message}`)
     return true
 }

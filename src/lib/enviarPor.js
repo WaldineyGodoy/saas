@@ -11,3 +11,11 @@ export function enviarPorParaSalvar(formData) {
         ? 'deskcomm'
         : 'evolution';
 }
+
+// Só manda enviar_por no payload quando importa: assim salvar continua funcionando antes de a
+// coluna existir no banco. Gatilho que já tinha a coluna sempre a regrava.
+export function camposEnviarPor(formData, gatilhoOriginal) {
+    const valor = enviarPorParaSalvar(formData);
+    const jaTinha = !!gatilhoOriginal && Object.prototype.hasOwnProperty.call(gatilhoOriginal, 'enviar_por');
+    return valor === 'deskcomm' || jaTinha ? { enviar_por: valor } : {};
+}
