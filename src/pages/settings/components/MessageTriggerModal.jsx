@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, Save, MessageSquare, Mail, Info, Upload, Trash2, Clock, Zap, Users, Layout, Send } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { useUI } from '../../../contexts/UIContext';
+import { podeEnviarPeloNumeroPrincipal, enviarPorParaSalvar } from '../../../lib/enviarPor';
 
 export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }) {
     const { showAlert } = useUI();
@@ -26,7 +27,8 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
         email_subject: '',
         email_body: '',
         recipient_types: ['self'],
-        custom_recipients: ''
+        custom_recipients: '',
+        enviar_por: 'evolution'
     });
 
     const entities = [
@@ -141,7 +143,8 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
                 email_body: trigger.email_body || '',
                 attachments: trigger.attachments || [],
                 recipient_types: trigger.recipient_types || ['self'],
-                custom_recipients: trigger.custom_recipients || ''
+                custom_recipients: trigger.custom_recipients || '',
+                enviar_por: trigger.enviar_por || 'evolution'
             });
         } else {
             setFormData({
@@ -162,7 +165,8 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
                 is_active: true,
                 attachments: [],
                 recipient_types: ['self'],
-                custom_recipients: ''
+                custom_recipients: '',
+                enviar_por: 'evolution'
             });
         }
     }, [trigger, isOpen]);
@@ -176,7 +180,8 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             const payload = {
                 ...formData,
                 created_by: user?.id,
-                channel: formData.channels.length > 1 ? 'both' : (formData.channels[0] || 'whatsapp')
+                channel: formData.channels.length > 1 ? 'both' : (formData.channels[0] || 'whatsapp'),
+                enviar_por: enviarPorParaSalvar(formData)
             };
 
             const { error } = trigger 
@@ -542,6 +547,22 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
 
                             {formData.channels.includes('whatsapp') && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                                    {podeEnviarPeloNumeroPrincipal(formData.entity_type, formData.recipient_types) && (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                                            <label style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Enviar por</label>
+                                            <select
+                                                value={formData.enviar_por || 'evolution'}
+                                                onChange={e => setFormData({ ...formData, enviar_por: e.target.value })}
+                                                style={{ padding: '0.6rem 0.75rem', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '0.9rem' }}
+                                            >
+                                                <option value="evolution">Evolution (número de avisos)</option>
+                                                <option value="deskcomm">Número principal (Clara atende a resposta)</option>
+                                            </select>
+                                            <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                                                No número principal, quando o assinante responde, a Clara atende com o contexto do aviso.
+                                            </span>
+                                        </div>
+                                    )}
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                         <label style={{ fontWeight: 700, color: '#334155', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Mensagem (WhatsApp)</label>
                                         <button 
