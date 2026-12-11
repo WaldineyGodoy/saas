@@ -33,6 +33,7 @@ serve(async (req) => {
         const usinaId = body.usinaId ?? body.usina_id
         const supplierId = body.supplierId ?? body.supplier_id
         const beneficiaryId = body.beneficiaryId ?? body.beneficiary_id
+        const originatorId = body.originatorId ?? body.originator_id
         // Identificador da transferencia no nosso sistema. So' isso: nao e'
         // destino nem valor, entao nao afrouxa nada.
         const externalReference = body.externalReference ?? body.external_reference
@@ -100,8 +101,42 @@ serve(async (req) => {
                 throw new Error('Beneficiario nao recebe por PIX - confira a forma de pagamento no cadastro.')
             }
             supplierRow = data
+        } else if (originatorId) {
+            // Originador (parceiro/Lider): paga comissao da conta 2.1.2. A
+            // chave sai do cadastro e o valor nao pode passar do saldo a
+            // receber dele no razao -- pagar a mais seria adiantamento sem
+            // lastro, e isso nao e decisao de um clique.
+            destinationType = 'originator'
+            destinationId = originatorId
+            const { data } = await supabase
+                .from('originators_v2')
+                .select('pix_key, pix_key_type, active')
+                .eq('id', originatorId)
+                .single()
+            if (!data || data.active === false) {
+                throw new Error('Originador inativo ou inexistente - nao ha destino cadastrado.')
+            }
+            const { data: saldoRow } = await supabase
+                .from('view_originator_balances')
+                .select('balance')
+                .eq('originator_id', originatorId)
+                .maybeSingle()
+            // Transferencia ainda pendente na Asaas nao baixou o razao: desconta
+            // dela tambem, senao dois cliques pagariam o mesmo saldo duas vezes.
+            const { data: pendentes } = await supabase
+                .from('financial_transfers')
+                .select('amount')
+                .eq('destination_type', 'originator')
+                .eq('destination_id', originatorId)
+                .eq('status', 'pending')
+            const emAberto = (pendentes || []).reduce((t: number, p: { amount: number }) => t + Number(p.amount || 0), 0)
+            const saldo = Math.round((Number(saldoRow?.balance ?? 0) - emAberto) * 100) / 100
+            if (Number(amount) > saldo + 0.001) {
+                throw new Error(`Valor maior que o saldo disponivel do originador (R$ ${saldo.toFixed(2)}${emAberto ? ', ja descontadas transferencias pendentes' : ''}).`)
+            }
+            supplierRow = data
         } else {
-            throw new Error('Informe supplierId, usinaId ou beneficiaryId. Transferencia sem destino cadastrado nao e permitida.')
+            throw new Error('Informe supplierId, usinaId, beneficiaryId ou originatorId. Transferencia sem destino cadastrado nao e permitida.')
         }
 
         if (!supplierRow?.pix_key) {
