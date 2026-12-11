@@ -9,15 +9,16 @@ test('vazio vira null (usina fora da fila)', () => {
     assert.equal(normalizarPrioridade(undefined), null);
 });
 
-test('inteiros de 1 a 100 passam', () => {
+test('inteiros de 1 a 1000 passam', () => {
     assert.equal(normalizarPrioridade('1'), 1);
     assert.equal(normalizarPrioridade(' 42 '), 42);
     assert.equal(normalizarPrioridade(100), 100);
+    assert.equal(normalizarPrioridade('1000'), 1000);
 });
 
 test('fora da faixa ou não inteiro é inválido', () => {
     assert.equal(normalizarPrioridade('0'), undefined);
-    assert.equal(normalizarPrioridade('101'), undefined);
+    assert.equal(normalizarPrioridade('1001'), undefined);
     assert.equal(normalizarPrioridade('-1'), undefined);
     assert.equal(normalizarPrioridade('2.5'), undefined);
     assert.equal(normalizarPrioridade('abc'), undefined);

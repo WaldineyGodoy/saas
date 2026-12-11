@@ -1,6 +1,6 @@
 -- Prioridade da usina para o vínculo automático de UCs beneficiárias.
 --
--- 1 = maior prioridade, 100 = menor. Definida pelo administrador na aba
+-- 1 = maior prioridade, 1000 = menor. Definida pelo administrador na aba
 -- Geral da usina. O robô de vínculo (a construir) tenta a usina de menor
 -- número que tenha energia disponível para a UC; a usina "cheia" (overbook
 -- em mais de 3 meses) é pulada, e a seguinte passa a ser a primeira da fila.
@@ -20,10 +20,10 @@ alter table public.usinas
 
 alter table public.usinas
     add constraint usinas_prioridade_vinculo_faixa
-    check (prioridade_vinculo is null or prioridade_vinculo between 1 and 100);
+    check (prioridade_vinculo is null or prioridade_vinculo between 1 and 1000);
 
 comment on column public.usinas.prioridade_vinculo is
-    'Ordem da usina no vínculo automático de UCs (1 = maior prioridade, 100 = menor; nulo = fora da fila). Definida pelo administrador.';
+    'Ordem da usina no vínculo automático de UCs (1 = maior prioridade, 1000 = menor; nulo = fora da fila). Definida pelo administrador.';
 
 create index if not exists usinas_prioridade_vinculo_idx
     on public.usinas (prioridade_vinculo)
