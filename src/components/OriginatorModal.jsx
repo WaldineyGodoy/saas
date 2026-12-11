@@ -15,7 +15,6 @@ import ContratoOriginacao from './ContratoOriginacao';
 import LinkIndicacaoOriginador from './LinkIndicacaoOriginador';
 import LicencaOriginador from './LicencaOriginador';
 import RedeOriginador from './RedeOriginador';
-import PagamentoPixOriginador from './PagamentoPixOriginador';
 
 // `inicial` (so quando `originator` e nulo): nome, e-mail, telefone e Lider
 // de um convite do Lider, para a equipe cadastrar o parceiro pelo CRM. O
@@ -634,7 +633,6 @@ export default function OriginatorModal({ originator, inicial = null, onClose, o
                                             placeholder="Insira a chave PIX"
                                         />
                                     </div>
-                                    {originator?.id && <PagamentoPixOriginador originator={originator} />}
                                 </div>
                             </div>
                         )}
