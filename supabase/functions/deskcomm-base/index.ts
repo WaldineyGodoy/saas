@@ -218,7 +218,8 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
     // Fonte recriada fica fora da versao publicada do agente ate uma nova versao
     // (scripts/deskcomm/base_*.sql leem os ids de fontes_base).
     if (reg.knowledge_source_id && fonte.id !== reg.knowledge_source_id) {
-        const script = c.categoria === 'energia_assinatura' ? 'base_assinatura.sql'
+        const script = c.chave === 'assinantes_faq' ? 'base_clara.sql'
+            : c.categoria === 'energia_assinatura' ? 'base_assinatura.sql'
             : c.categoria === 'cotas' ? 'base_cotas.sql'
             : c.categoria === 'triagem' ? 'base_bel.sql'
             : c.categoria === 'comercializadora' ? 'base_helena.sql'
