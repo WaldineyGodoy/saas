@@ -11,13 +11,14 @@ import { FAQ_RECEPCAO } from './bases/recepcao-faq.ts'
 import { FAQ_GESTORA } from './bases/gestora-faq.ts'
 import { FAQ_CONSTRUCAO } from './bases/construcao-faq.ts'
 import { FAQ_PARCEIROS } from './bases/parceiros-faq.ts'
+import { FAQ_ASSINANTES } from './bases/assinantes-faq.ts'
 
 /**
  * Bases de conhecimento dos agentes Investidor, Assinatura e Cotas no DeskcommCRM
  * (specs docs/superpowers/specs/2026-10-19-base-agente-investidor-design.md §5.3,
  * 2026-10-20-base-agente-assinatura-design.md §6 e 2026-10-20-base-agente-cotas-design.md §5.2).
  *
- * Mantem onze fontes do Deskcomm, cada uma ligada ao agente da sua categoria:
+ * Mantem treze fontes do Deskcomm, cada uma ligada ao agente da sua categoria:
  *   - "Investidor — Perguntas e respostas" (faq): texto de bases/investidor-faq.ts.
  *   - "Usinas à venda" (documento): gerado das usinas com a_venda = true.
  *   - "Assinatura — Perguntas e respostas" (faq): texto de bases/assinatura-faq.ts.
@@ -35,6 +36,8 @@ import { FAQ_PARCEIROS } from './bases/parceiros-faq.ts'
  *     ponte_deskcomm_gestora_planos (spec 2026-10-25-base-helena-gestora-design.md §5).
  *   - "Parceiros — Perguntas e respostas" (faq): texto de bases/parceiros-faq.ts (Paula; spec
  *     2026-12-07-paula-parceiros-design.md).
+ *   - "Assinantes — Perguntas e respostas" (faq): texto de bases/assinantes-faq.ts (Clara; spec
+ *     2026-12-11-clara-assinantes-design.md).
  *   - "Construção — Perguntas e respostas" (faq): texto de bases/construcao-faq.ts (Leo; spec
  *     2026-10-25-base-leo-construcao-design.md §4).
  * Mudar um FAQ = editar o arquivo e publicar esta funcao de novo.
@@ -70,7 +73,7 @@ type Supa = ReturnType<typeof createClient>
 
 interface Conteudo {
     chave: 'investidor_faq' | 'usinas_a_venda' | 'assinatura_faq' | 'assinatura_cobertura' | 'cotas_faq' | 'usinas_cotas'
-        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'gestora_planos' | 'construcao_faq' | 'parceiros_faq'
+        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'gestora_planos' | 'construcao_faq' | 'parceiros_faq' | 'assinantes_faq'
     categoria: 'usina_investimento' | 'energia_assinatura' | 'cotas' | 'triagem' | 'comercializadora' | 'parceiros'
     tipo: 'faq' | 'documento'
     nome: string
@@ -103,7 +106,8 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
     const paresGes = lerFaq(FAQ_GESTORA)
     const paresCon = lerFaq(FAQ_CONSTRUCAO)
     const paresPar = lerFaq(FAQ_PARCEIROS)
-    if (paresInv.length === 0 || paresAss.length === 0 || paresCot.length === 0 || paresRec.length === 0 || paresGes.length === 0 || paresCon.length === 0 || paresPar.length === 0) throw new Error('faq_vazio')
+    const paresAsn = lerFaq(FAQ_ASSINANTES)
+    if (paresInv.length === 0 || paresAss.length === 0 || paresCot.length === 0 || paresRec.length === 0 || paresGes.length === 0 || paresCon.length === 0 || paresPar.length === 0 || paresAsn.length === 0) throw new Error('faq_vazio')
 
     const { data: usinas, error } = await supabase.rpc('ponte_deskcomm_usinas_a_venda')
     if (error) throw new Error(`usinas_ilegiveis: ${error.message}`)
@@ -129,6 +133,7 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
         { chave: 'gestora_planos', categoria: 'comercializadora', tipo: 'documento', nome: 'Gestora: planos vigentes', texto: montarGestoraPlanos((planosGes ?? []) as PlanoGestora[]) },
         { chave: 'construcao_faq', categoria: 'usina_investimento', tipo: 'faq', nome: 'Construção — Perguntas e respostas', texto: JSON.stringify(paresCon), pares: paresCon },
         { chave: 'parceiros_faq', categoria: 'parceiros', tipo: 'faq', nome: 'Parceiros — Perguntas e respostas', texto: JSON.stringify(paresPar), pares: paresPar },
+        { chave: 'assinantes_faq', categoria: 'triagem', tipo: 'faq', nome: 'Assinantes — Perguntas e respostas', texto: JSON.stringify(paresAsn), pares: paresAsn },
     ]
 }
 
