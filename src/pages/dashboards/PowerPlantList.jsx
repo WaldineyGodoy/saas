@@ -8,7 +8,8 @@ import { useBranding } from '../../contexts/BrandingContext';
 import PowerPlantModal from '../../components/PowerPlantModal';
 import KanbanConstrucaoUsinas from '../../components/KanbanConstrucaoUsinas';
 import PlantClosingsHistoryModal from '../../components/PlantClosingsHistoryModal';
-import { FileText } from 'lucide-react';
+import { FileText, ArrowUpDown } from 'lucide-react';
+import { ORDENACOES_USINA, ordenarUsinas, ordenacaoValida } from '../../lib/ordenacaoUsinas';
 import {
     DndContext,
     PointerSensor,
@@ -54,6 +55,16 @@ const getCommitmentStyle = (percentage) => {
     };
 };
 
+
+/** kWh livres pela regra única de capacidade (negativo = overbook); null sem geração estimada. */
+const disponivelDaUsina = (plant) => {
+    if (!(plant.geracao_estimada_kwh > 0)) return null;
+    const ucsOcupando = ucsOcupandoUsina(plant.consumer_units, plant.ucs_destino_tt);
+    return calcularCapacidade({ ucs: ucsOcupando, geracao: plant.geracao_estimada_kwh }).livre ?? null;
+};
+
+const CHAVE_ORDENACAO = 'usinas.ordenacao';
+
 function KanbanCard({ plant, onClick, onClosingsClick, isOverlay }) {
     const {
         attributes,
@@ -86,13 +97,22 @@ function KanbanCard({ plant, onClick, onClosingsClick, isOverlay }) {
             {...(!isOverlay ? listeners : {})}
             onClick={() => !isOverlay && onClick(plant)}
         >
-            <div style={{
-                display: 'inline-block', padding: '0.2rem 0.6rem', borderRadius: '4px',
-                fontSize: '0.7rem', fontWeight: 'bold', textTransform: 'uppercase',
-                background: statusConfig.bg, color: statusConfig.color,
-                marginBottom: '0.5rem'
-            }}>
-                {plant.status?.replace('_', ' ')}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                <div style={{
+                    display: 'inline-block', padding: '0.2rem 0.6rem', borderRadius: '4px',
+                    fontSize: '0.7rem', fontWeight: 'bold', textTransform: 'uppercase',
+                    background: statusConfig.bg, color: statusConfig.color
+                }}>
+                    {plant.status?.replace('_', ' ')}
+                </div>
+                {plant.prioridade_vinculo != null && (
+                    <span
+                        title="Prioridade no vínculo automático de UCs (1 = primeira da fila)"
+                        style={{ fontSize: '0.7rem', fontWeight: 700, color: '#1e3a8a', background: '#e0e7ff', padding: '0.2rem 0.5rem', borderRadius: '4px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}
+                    >
+                        Prioridade {plant.prioridade_vinculo}
+                    </span>
+                )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', alignItems: 'flex-start' }}>
@@ -238,6 +258,13 @@ export default function PowerPlantList() {
     const [searchTerm, setSearchTerm] = useState('');
     const [viewMode, setViewMode] = useState('kanban');
     const [activeId, setActiveId] = useState(null);
+    const [ordenacao, setOrdenacao] = useState(() => {
+        try { return ordenacaoValida(localStorage.getItem(CHAVE_ORDENACAO)); } catch { return ordenacaoValida(null); }
+    });
+    const mudarOrdenacao = (id) => {
+        setOrdenacao(id);
+        try { localStorage.setItem(CHAVE_ORDENACAO, id); } catch { /* sem armazenamento: vale só nesta visita */ }
+    };
 
     const sensors = useSensors(
         useSensor(PointerSensor, {
@@ -247,7 +274,7 @@ export default function PowerPlantList() {
         })
     );
 
-    const filteredUsinas = usinas.filter(u => {
+    const usinasFiltradas = usinas.filter(u => {
         if (!searchTerm) return true;
         const lower = searchTerm.toLowerCase();
         return (
@@ -258,6 +285,7 @@ export default function PowerPlantList() {
             u.address?.cidade?.toLowerCase().includes(lower)
         );
     });
+    const filteredUsinas = ordenarUsinas(usinasFiltradas, ordenacao, { disponivel: disponivelDaUsina });
 
     useEffect(() => {
         fetchUsinas();
@@ -363,6 +391,18 @@ export default function PowerPlantList() {
                         className="input"
                         style={{ maxWidth: '400px' }}
                     />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--color-text-medium)', whiteSpace: 'nowrap' }}>
+                        <ArrowUpDown size={15} aria-hidden="true" />
+                        <span>Ordenar por</span>
+                        <select
+                            value={ordenacao}
+                            onChange={e => mudarOrdenacao(e.target.value)}
+                            className="input"
+                            style={{ width: 'auto', padding: '0.45rem 0.6rem' }}
+                        >
+                            {ORDENACOES_USINA.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+                        </select>
+                    </label>
                     <div className="btn-group" style={{ display: 'flex', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
                         <button
                             onClick={() => setViewMode('list')}
@@ -400,6 +440,7 @@ export default function PowerPlantList() {
                                     <table className="table">
                                         <thead>
                                             <tr>
+                                                <th style={{ width: '1%', whiteSpace: 'nowrap' }}>Prioridade</th>
                                                 <th>Nome / Concessionária</th>
                                                 <th>Fornecedor</th>
                                                 <th>Cidade</th>
@@ -413,6 +454,9 @@ export default function PowerPlantList() {
                                                 const statusStyle = getStatusStyle(u.status);
                                                 return (
                                                     <tr key={u.id}>
+                                                        <td style={{ textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: u.prioridade_vinculo != null ? '#1e3a8a' : 'var(--color-text-light)' }} title={u.prioridade_vinculo != null ? 'Prioridade no vínculo automático de UCs' : 'Sem prioridade: fora do vínculo automático'}>
+                                                            {u.prioridade_vinculo ?? '—'}
+                                                        </td>
                                                         <td style={{ fontWeight: 'bold' }}>
                                                             <div>{u.name}</div>
                                                             <div style={{ fontSize: '0.85rem', color: 'var(--color-blue)', fontWeight: 'normal', marginTop: '4px' }}>
