@@ -207,3 +207,37 @@ entrar no ar. Ela cobre:
 
 O repositório é público: nada de nome, telefone ou valor de cliente em arquivo, teste, commit
 ou PR. Os testes usam dados fictícios.
+
+## 10. Ajustes após a leitura do código (11/12/2026)
+
+Estes itens prevalecem sobre as seções acima.
+
+- **Sem categoria da ponte.** `ponte_deskcomm.categorias` só serve a quem tem funil. A Clara não
+  tem funil, então entra só como membro do roteador, com a intenção "Assinantes" e sem
+  `pipeline_id`.
+- **Marcar a conversa para a Clara** = gravar em `conversations` `active_ai_agent_id` (Clara),
+  `active_intent = 'Assinantes'`, `active_agent_set_at` e `active_agent_transfer_at` (now). É a
+  passagem explícita do Deskcomm (#4318), que segura a conversa com ela até alguém passar
+  adiante ou a equipe assumir. Só grava quando a conversa não está com a equipe.
+- **Contexto do aviso:** em vez de metadado na conversa, `b2w_assinante` devolve `ultimo_aviso`:
+  o último aviso enviado a esse telefone nos últimos 7 dias, com o nome do gatilho, a entidade
+  (fatura ou UC), o id e a data.
+- **Protocolo:** `linked_entity_type` usa os valores que a tela já entende: `unidade_consumidora`
+  ou `conta_energia`. O número do protocolo informado ao assinante são os 8 primeiros caracteres
+  do id, em maiúsculas, como a tela mostra quando `protocol_number` está vazio. O
+  `protocol_number` é o número externo, da distribuidora.
+- **Contestação:** `b2w_registrar_pedido` recebe `conta` (`b2w` ou `concessionaria`). Só a
+  contestação da conta da concessionária marca `energy_bill_status`.
+- **Segunda via para telefone desconhecido:** devolve até 3 faturas em aberto (`a_vencer` e
+  `atrasado`), da mais antiga para a mais nova, em vez de só a mais recente. Quem paga por outra
+  pessoa normalmente quer quitar o que está atrasado.
+- **Assinantes atendidos:** status `ativacao`, `contrato_assinado`, `ativo` e
+  `cancelado_inadimplente` (este ainda deve e precisa da segunda via).
+- **Retry dos avisos:** conta tentativas, não horas corridas. São 36 tentativas dentro da janela
+  do gatilho (6 h × 6 por hora). Um aviso gerado de madrugada espera a janela abrir sem ser
+  dado como falho.
+- **Só o próprio assinante recebe pelo número principal:** logs com `recipient_role` em
+  `self`/`subscriber`. Destinatários da lista avulsa e do originador seguem pela Evolution.
+- **Achado: a régua de cobrança está parada.** `fn_check_invoice_due_reminders` (vence amanhã e
+  vencida há 1/7/15/30 dias) não tem cron. O último aviso de fatura saiu em 02/06/2026. Ligar
+  esse cron é decisão do dono e fica como último passo do plano, separado da Clara.
