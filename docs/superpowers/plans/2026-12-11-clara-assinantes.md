@@ -1418,6 +1418,22 @@ Se `fn_publish_ai_agent_version` recusar `mcp_externo:escrita:b2w_registrar_pedi
 mensagem, procure no Deskcomm como uma ferramenta externa de escrita é declarada
 (`grep -rn "mcp_externo:" lib/ai/agents/validation.ts` na VPS) e ajuste o nome no script.
 
+- [ ] **Step 3b: Liberar a escrita `b2w_registrar_pedido` no Deskcomm**
+
+O Deskcomm (#4445) só roda ferramenta externa de escrita liberada por nome e por conexão em
+`organizations.settings.mcp_externo_escrita`. Sem isso a Clara recebe `escrita_nao_liberada` ao
+registrar pedido. O b2w-mcp é o servidor compartilhado da organização (conexão `compartilhado`):
+
+```sql
+update organizations
+   set settings = jsonb_set(coalesce(settings, '{}'), '{mcp_externo_escrita}',
+       jsonb_build_object('conexoes', jsonb_build_object('compartilhado', jsonb_build_array('b2w_registrar_pedido'))), true)
+ where id = 'b07555b8-75d1-43ac-aba1-db9e92a10a57'
+   and settings -> 'mcp_externo_escrita' is null;
+```
+
+Se a chave já existir, acrescente o nome à lista de `compartilhado` em vez de sobrescrever.
+
 - [ ] **Step 4: Ensaio pelo número de teste do dono**
 
 Peça ao dono o número de teste, e que ele esteja cadastrado como telefone de um assinante de
