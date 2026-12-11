@@ -110,10 +110,12 @@ serve(async (req) => {
             destinationId = originatorId
             const { data } = await supabase
                 .from('originators_v2')
-                .select('pix_key, pix_key_type, active')
+                .select('pix_key, pix_key_type, ativo')
                 .eq('id', originatorId)
                 .single()
-            if (!data || data.active === false) {
+            // A coluna e `ativo` (nao `active`): com o nome errado o select
+            // falhava, data vinha nulo e todo originador parecia inativo.
+            if (!data || data.ativo === false) {
                 throw new Error('Originador inativo ou inexistente - nao ha destino cadastrado.')
             }
             const { data: saldoRow } = await supabase
