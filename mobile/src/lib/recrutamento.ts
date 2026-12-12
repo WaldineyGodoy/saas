@@ -27,11 +27,17 @@ export const liderValidoNoLink = (raw: string | null | undefined) => {
 
 const primeiro = (nome?: string | null) => (nome || '').trim().replace(/\s+/g, ' ').split(' ')[0] || '';
 
+/**
+ * Mensagem do convite registrado em Cadastrar Parceiro Power. Pede o mesmo
+ * e-mail ou WhatsApp do convite: o Líder do link fica guardado no navegador
+ * e não passa para o app instalado depois pela loja.
+ */
 export const textoRecrutamento = (nome: string | undefined | null, link: string) => {
   if (!link) return '';
   const n = primeiro(nome);
   return `${n ? `Oi! Aqui é ${n}, Líder na B2W Energia.` : 'Oi!'} Venha ser Parceiro Power na minha equipe: `
-    + `indique energia com desconto e ganhe comissão. Faça seu cadastro pelo meu link: ${link}`;
+    + `indique energia com desconto e ganhe comissão. Faça seu cadastro pelo meu link: ${link}\n\n`
+    + 'Use no cadastro o mesmo WhatsApp ou e-mail que você me passou, para entrar na minha equipe.';
 };
 
 export async function guardarLiderPendente(id: string) {

@@ -7,6 +7,10 @@ export const LANDING_RAIZ = 'https://b2wenergia.com.br/';
 /** Politica de privacidade (exigida pelas lojas; link no login e em "Mais"). */
 export const PRIVACIDADE_URL = 'https://b2wenergia.com.br/politica-de-privacidade/';
 
+/** Guia do usuário: entrada com os três perfis e a página dos parceiros (12/12/2026). */
+export const GUIA_URL = 'https://apps.b2wenergia.com.br/guiadousuario/';
+export const GUIA_PARCEIROS_URL = `${GUIA_URL}parceiros/`;
+
 /** Páginas do app nas lojas (selos do webapp, 02/12/2026). */
 export const LOJA_GOOGLE_PLAY = 'https://play.google.com/store/apps/details?id=com.b2wenergia.app';
 export const LOJA_APP_STORE = 'https://apps.apple.com/br/app/b2w-energia/id6839358267';
