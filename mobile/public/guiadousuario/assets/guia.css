@@ -96,6 +96,17 @@ b,strong{font-weight:600;color:var(--ink)}
 .btn-linha{color:var(--ink);border:1px solid var(--border-strong)}
 .btn-linha:hover{border-color:var(--flame-500);background:var(--flame-soft)}
 
+/* lojas */
+.lojas{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.lojas a{display:block;border-radius:8px;transition:transform .35s var(--ease)}
+.lojas a:hover{transform:translateY(-2px)}
+.lojas img{height:48px;width:auto}
+.baixar{padding:clamp(36px,5vw,64px) var(--gutter);border-top:1px solid var(--border)}
+.baixar .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px 32px}
+.baixar h2{font-family:var(--f-display);font-weight:800;font-size:clamp(22px,2.3vw,28px);letter-spacing:-.02em;line-height:1.15}
+.baixar .lojas{margin-top:0}
+@media (max-width:360px){.lojas{gap:8px}.lojas img{height:40px}}
+
 .nb{white-space:nowrap}
 
 /* linhas do demonstrativo */
