@@ -572,6 +572,18 @@ export default function OriginatorSignupForm() {
                             </div>
                         )}
 
+                        <a
+                            href="https://apps.b2wenergia.com.br/guiadousuario/parceiros/"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                                display: 'block', boxSizing: 'border-box', width: '100%', padding: '0.875rem',
+                                borderRadius: '0.75rem', border: `1px solid ${colors.primary}`, color: colors.primary,
+                                fontWeight: 700, textDecoration: 'none', marginBottom: '0.75rem'
+                            }}
+                        >
+                            Ver o guia do parceiro
+                        </a>
                         <button
                             onClick={() => window.location.href = 'https://crm.b2wenergia.com.br/login'}
                             style={styles.button}
