@@ -317,6 +317,8 @@ Spec `docs/superpowers/specs/2026-10-25-base-helena-gestora-design.md`, plano `d
 - **Não afirma:** taxa de recuperação, retenção na rescisão, multas, valor do Fio B, documentos, prazo de implantação, exclusividade.
 - **Pendências:** preencher setup, carência e prazo no plano; **o Leo precisa ter a proposta de construção na base dele**; teste real com um fornecedor.
 
+> **14/12/2026 — a Helena não apresenta planos de usina** (decisão do dono). Ela qualifica a usina e passa ao especialista, que apresenta taxa, desconto, setup, carência e prazos. A fonte "Gestora: planos vigentes" deixou de ser gerada e saiu da versão publicada; não há mais aceite de condições pelo chat (`scripts/deskcomm/ajuste_helena_sem_planos.sql`). O que esta seção diz sobre planos vale só como histórico.
+
 ### 8.7 Leo (Usinas de Investimento): construção sob medida (25/10/2026)
 
 Spec `docs/superpowers/specs/2026-10-25-base-leo-construcao-design.md`. Complementa a base do Investidor (§8.1), que só trata da **compra**.

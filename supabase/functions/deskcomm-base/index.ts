@@ -1,8 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import {
-    hashTexto, caminhoDoDocumento, lerFaq, montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas, montarGestoraPlanos,
-    type UsinaAVenda, type CoberturaAssinatura, type UsinaCotas, type AnuncioEntrada, type PlanoGestora,
+    hashTexto, caminhoDoDocumento, lerFaq, montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas,
+    type UsinaAVenda, type CoberturaAssinatura, type UsinaCotas, type AnuncioEntrada,
 } from './montar.ts'
 import { FAQ_INVESTIDOR } from './bases/investidor-faq.ts'
 import { FAQ_ASSINATURA } from './bases/assinatura-faq.ts'
@@ -18,7 +18,7 @@ import { FAQ_ASSINANTES } from './bases/assinantes-faq.ts'
  * (specs docs/superpowers/specs/2026-10-19-base-agente-investidor-design.md §5.3,
  * 2026-10-20-base-agente-assinatura-design.md §6 e 2026-10-20-base-agente-cotas-design.md §5.2).
  *
- * Mantem treze fontes do Deskcomm, cada uma ligada ao agente da sua categoria:
+ * Mantem doze fontes do Deskcomm, cada uma ligada ao agente da sua categoria:
  *   - "Investidor — Perguntas e respostas" (faq): texto de bases/investidor-faq.ts.
  *   - "Usinas à venda" (documento): gerado das usinas com a_venda = true.
  *   - "Assinatura — Perguntas e respostas" (faq): texto de bases/assinatura-faq.ts.
@@ -32,8 +32,8 @@ import { FAQ_ASSINANTES } from './bases/assinantes-faq.ts'
  *   - "Recepção: entradas" (documento): gerado de ponte_deskcomm.anuncios por
  *     ponte_deskcomm_anuncios_entradas (spec 2026-10-24-base-bel-recepcao-design.md §5).
  *   - "Gestora — Perguntas e respostas" (faq): texto de bases/gestora-faq.ts (Helena).
- *   - "Gestora: planos vigentes" (documento): gerado de planos_usina ativos por
- *     ponte_deskcomm_gestora_planos (spec 2026-10-25-base-helena-gestora-design.md §5).
+ *     A Helena nao apresenta planos de usina (decisao de 14/12/2026): a fonte
+ *     "Gestora: planos vigentes" deixou de ser gerada.
  *   - "Parceiros — Perguntas e respostas" (faq): texto de bases/parceiros-faq.ts (Paula; spec
  *     2026-12-07-paula-parceiros-design.md).
  *   - "Assinantes — Perguntas e respostas" (faq): texto de bases/assinantes-faq.ts (Clara; spec
@@ -73,7 +73,7 @@ type Supa = ReturnType<typeof createClient>
 
 interface Conteudo {
     chave: 'investidor_faq' | 'usinas_a_venda' | 'assinatura_faq' | 'assinatura_cobertura' | 'cotas_faq' | 'usinas_cotas'
-        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'gestora_planos' | 'construcao_faq' | 'parceiros_faq' | 'assinantes_faq'
+        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'construcao_faq' | 'parceiros_faq' | 'assinantes_faq'
     categoria: 'usina_investimento' | 'energia_assinatura' | 'cotas' | 'triagem' | 'comercializadora' | 'parceiros'
     tipo: 'faq' | 'documento'
     nome: string
@@ -96,13 +96,6 @@ interface Fonte {
     last_index_status: string | null
 }
 
-/**
- * Bases que ficam com a versão em uso até uma decisão do dono.
- * gestora_planos: em 14/12/2026 o CRM tem três planos de usina ativos e falta
- * confirmar se a Helena pode apresentar todos (o setup em reais está no PR 95).
- */
-const PAUSADAS = new Set(['gestora_planos'])
-
 const COLUNAS_FONTE = 'id, is_active, source_metadata, last_indexed_at, last_index_status'
 
 async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
@@ -124,8 +117,6 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
     if (cotErr) throw new Error(`cotas_ilegiveis: ${cotErr.message}`)
     const { data: entradas, error: entErr } = await supabase.rpc('ponte_deskcomm_anuncios_entradas')
     if (entErr) throw new Error(`entradas_ilegiveis: ${entErr.message}`)
-    const { data: planosGes, error: gesErr } = await supabase.rpc('ponte_deskcomm_gestora_planos')
-    if (gesErr) throw new Error(`planos_gestora_ilegiveis: ${gesErr.message}`)
 
     return [
         { chave: 'investidor_faq', categoria: 'usina_investimento', tipo: 'faq', nome: 'Investidor — Perguntas e respostas', texto: JSON.stringify(paresInv), pares: paresInv },
@@ -137,7 +128,6 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
         { chave: 'recepcao_faq', categoria: 'triagem', tipo: 'faq', nome: 'Recepção — Perguntas e respostas', texto: JSON.stringify(paresRec), pares: paresRec },
         { chave: 'recepcao_entradas', categoria: 'triagem', tipo: 'documento', nome: 'Recepção: entradas', texto: montarEntradas((entradas ?? []) as AnuncioEntrada[]) },
         { chave: 'gestora_faq', categoria: 'comercializadora', tipo: 'faq', nome: 'Gestora — Perguntas e respostas', texto: JSON.stringify(paresGes), pares: paresGes },
-        { chave: 'gestora_planos', categoria: 'comercializadora', tipo: 'documento', nome: 'Gestora: planos vigentes', texto: montarGestoraPlanos((planosGes ?? []) as PlanoGestora[]) },
         { chave: 'construcao_faq', categoria: 'usina_investimento', tipo: 'faq', nome: 'Construção — Perguntas e respostas', texto: JSON.stringify(paresCon), pares: paresCon },
         { chave: 'parceiros_faq', categoria: 'parceiros', tipo: 'faq', nome: 'Parceiros — Perguntas e respostas', texto: JSON.stringify(paresPar), pares: paresPar },
         { chave: 'assinantes_faq', categoria: 'triagem', tipo: 'faq', nome: 'Assinantes — Perguntas e respostas', texto: JSON.stringify(paresAsn), pares: paresAsn },
@@ -291,10 +281,6 @@ serve(async (req) => {
 
         const resultado = []
         for (const c of conteudos) {
-            if (PAUSADAS.has(c.chave)) {
-                resultado.push({ chave: c.chave, pausada: true })
-                continue
-            }
             const alvo = alvos.get(c.categoria)
             if (!alvo) {
                 resultado.push({ chave: c.chave, erro: 'agente_nao_encontrado' })
