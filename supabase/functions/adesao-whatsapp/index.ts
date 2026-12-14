@@ -3,7 +3,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import { lerConta, type ContaCompleta } from '../_shared/leitura-conta.ts'
 import { caminhoDocumento, validarArquivo } from '../_shared/onboarding-regras.ts'
 import {
-    errosDaConta, errosDeValidacao, parametrosAssinante, statusDaAdesao, cpfValido, emailValido, soDigitos, simNao,
+    errosDaConta, errosDeValidacao, parametrosAssinante, statusDaAdesao, cpfValido, emailValido, soDigitos, simNao, planoEscolhido,
 } from './regras.ts'
 
 /**
@@ -117,10 +117,18 @@ serve(async (req) => {
             if (faltam.length || todos().length) {
                 return json(409, { ok: false, faltam, erros: todos() })
             }
+            // O plano vai explícito: com mais de um plano ativo na distribuidora, a criação
+            // sem plano cairia no desconto do município, diferente do que a Bia informou.
+            const planoDaAdesao = async () => {
+                const papel = planoEscolhido(campos.adesao_plano)
+                const { data: id, error: pErr } = await db.rpc('ponte_deskcomm_plano_adesao', { p_concessionaria: conta!.concessionaria, p_papel: papel })
+                if (pErr || !id) throw new Error(`plano ${papel} indisponivel: ${pErr?.message ?? conta!.concessionaria}`)
+                return id as string
+            }
             if (corpo?.ensaio === true) {
                 return json(200, { ok: true, ensaio: true, parametros: parametrosAssinante({
                     conta: conta!, cpf: campos.adesao_cpf, email: campos.adesao_email,
-                    telefone: campos.adesao_telefone || d.telefone, ibge: null,
+                    telefone: campos.adesao_telefone || d.telefone, ibge: null, planoId: await planoDaAdesao(),
                     leadId: d.b2w_lead_id, originatorId: d.originator_id, indicadorId: d.indicador_id }) })
             }
             await salvar({ status: 'criando' })
@@ -130,7 +138,7 @@ serve(async (req) => {
                 const { data: ibge } = await db.rpc('ponte_deskcomm_ibge', { p_cidade: conta!.endereco?.cidade ?? '', p_uf: conta!.endereco?.uf ?? '' })
                 const params = parametrosAssinante({
                     conta: conta!, cpf: campos.adesao_cpf, email: campos.adesao_email,
-                    telefone: campos.adesao_telefone || d.telefone, ibge: ibge ?? null,
+                    telefone: campos.adesao_telefone || d.telefone, ibge: ibge ?? null, planoId: await planoDaAdesao(),
                     leadId: d.b2w_lead_id, originatorId: d.originator_id, indicadorId: d.indicador_id,
                 })
                 const { data: criado, error: cErr } = await db.rpc('fn_criar_assinante_publico', params)

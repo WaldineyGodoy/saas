@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-    montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas, montarGestoraPlanos, lerFaq, hashTexto,
+    montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas, montarGestoraPlanos, lerFaq, hashTexto, caminhoDoDocumento,
     SEM_USINAS, SEM_COBERTURA, SEM_COTAS, SEM_ANUNCIOS, SEM_PLANOS_GESTORA, type PlanoGestora, type UsinaAVenda, type CoberturaAssinatura, type UsinaCotas, type AnuncioEntrada,
 } from '../supabase/functions/deskcomm-base/montar'
 import { FAQ_INVESTIDOR } from '../supabase/functions/deskcomm-base/bases/investidor-faq'
@@ -142,11 +142,46 @@ describe('montarCoberturaAssinatura', () => {
     })
 })
 
+describe('plano Premium na cobertura', () => {
+    it('mantém o Connect como padrão e diz quando apresentar o Premium', () => {
+        const md = montarCoberturaAssinatura([{ ...cosern, premium_desconto_pct: 20 }])
+        expect(md).toContain('Plano padrão: Connect')
+        expect(md).toContain('Desconto do assinante: 15%')
+        expect(md).toContain('Plano Premium: desconto fixo de 20%')
+        expect(md).toContain('R$ 62,08/mês (R$ 744,98/ano)')
+        expect(md).toContain('o Premium não permite indicar')
+        expect(md).toContain('Quando apresentar o Premium: só se')
+        expect(md.indexOf('Connect')).toBeLessThan(md.indexOf('Premium'))
+    })
+    it('sem Premium na distribuidora não cita o plano', () => {
+        expect(montarCoberturaAssinatura([{ ...cosern, premium_desconto_pct: null }])).not.toContain('Premium')
+    })
+})
+
+describe('caminhoDoDocumento', () => {
+    const org = 'aaaaaaaa-0000-4000-8000-000000000001'
+    // Mesma regra de lib/ai/knowledge/caminho-do-arquivo.ts do Deskcomm (desde a 1.121).
+    const ACEITO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[a-z0-9]{1,8}$/
+    it('usa o formato que o Deskcomm indexa, estável e distinto por base e conteúdo', async () => {
+        const a = await caminhoDoDocumento(org, 'usinas_a_venda', 'h1')
+        const partes = a.split('/')
+        expect(partes).toHaveLength(2)
+        expect(partes[0]).toBe(org)
+        expect(partes[1]).toMatch(ACEITO)
+        expect(await caminhoDoDocumento(org, 'usinas_a_venda', 'h1')).toBe(a)
+        expect(await caminhoDoDocumento(org, 'usinas_a_venda', 'h2')).not.toBe(a)
+        expect(await caminhoDoDocumento(org, 'usinas_cotas', 'h1')).not.toBe(a)
+    })
+})
+
 describe('FAQ da Assinatura', () => {
-    it('tem as 24 perguntas aprovadas e respeita as proibições', () => {
+    it('tem as 25 perguntas aprovadas e respeita as proibições', () => {
         const pares = lerFaq(FAQ_ASSINATURA)
-        expect(pares).toHaveLength(24)
+        expect(pares).toHaveLength(25)
         const tudo = FAQ_ASSINATURA.toLowerCase()
+        // decisão do dono em 14/12/2026: só o Connect permite indicar
+        expect(tudo).toContain('a indicação é do plano connect')
+        expect(tudo).toContain('no premium não é possível indicar')
         // respostas do dono em 28/10/2026: indicação na mesma distribuidora e localização das usinas
         expect(tudo).toContain('mesma distribuidora (concessionária)')
         expect(tudo).toContain('taxa de ocupação das usinas')

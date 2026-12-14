@@ -51,7 +51,11 @@ export interface Identificacao {
 export interface Simulacao {
     atende: boolean
     concessionaria: string | null
+    /** Plano dos valores principais: sempre o Connect. */
+    plano?: string | null
     desconto_pct: number | null
+    /** Desconto fixo, sem indicação. A Bia só apresenta nos casos do roteiro dela. */
+    plano_premium?: { desconto_pct: number; economia_mensal: number | null; economia_anual: number | null } | null
     tarifa?: number
     consumo_kwh?: number | null
     consumo_convertido?: boolean
@@ -199,7 +203,9 @@ export const FERRAMENTAS = [
         description:
             'Estima a economia mensal e anual na Energia por Assinatura (mesma conta do simulador do site), ' +
             'diz se o consumo atinge o mínimo, se há vaga em usina (imediata, pre_operacao ou fila) e devolve ' +
-            'o link de adesão. Informe o consumo em kWh OU o valor da conta em reais.',
+            'o link de adesão. Os valores principais são do plano Connect; plano_premium traz os do Premium, que só deve ser ' +
+            'apresentado se o cliente disser que viu desconto maior em outro lugar ou achar o desconto do Connect baixo. ' +
+            'Informe o consumo em kWh OU o valor da conta em reais.',
         inputSchema: {
             type: 'object',
             properties: {

@@ -36,6 +36,8 @@ export interface CoberturaAssinatura {
     tarifa: number | null
     credito_indicacao_100kwh: number | null
     pct_indicacao: number | null
+    /** Desconto fixo do Premium na mesma distribuidora; null = não há Premium. */
+    premium_desconto_pct?: number | null
 }
 
 export const SEM_COBERTURA =
@@ -109,6 +111,7 @@ function blocoCobertura(c: CoberturaAssinatura) {
     const anual = Math.round(300 * t * d * 12) / 100
     const linhas = [
         `## ${c.concessionaria}${c.ufs ? ` (${c.ufs})` : ''}`,
+        'Plano padrão: Connect',
         `Desconto do assinante: ${numero(d)}% sobre a energia compensada (Fio B incluído; bandeira tarifária não é cobrada)`,
         `Tarifa usada na estimativa: R$ ${t.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 5 })}/kWh`,
         'Fórmula: economia mensal estimada = consumo (kWh) × tarifa × desconto',
@@ -120,6 +123,14 @@ function blocoCobertura(c: CoberturaAssinatura) {
     // percentual que a Bia cita se ele estiver na base.
     if (Number(c.credito_indicacao_100kwh) > 0 && Number(c.pct_indicacao) > 0) {
         linhas.push(`Cashback de indicação: ${numero(Number(c.pct_indicacao))}% sobre a energia compensada de cada indicado (cerca de ${reais(Number(c.credito_indicacao_100kwh))} a cada 100 kWh), abatido na fatura de quem indicou`)
+    }
+    const pr = Number(c.premium_desconto_pct)
+    if (pr > 0) {
+        linhas.push(
+            `Plano Premium: desconto fixo de ${numero(pr)}% sobre a energia compensada; 300 kWh/mês → economia estimada de ${reais(Math.round(300 * t * pr) / 100)}/mês (${reais(Math.round(300 * t * pr * 12) / 100)}/ano)`,
+            'Diferença entre os planos: o Connect permite indicar novos assinantes e ganhar um desconto recorrente a cada indicado, que aumenta conforme as indicações; o Premium não permite indicar, e o desconto dele é fixo',
+            'Quando apresentar o Premium: só se o cliente disser que viu ou ouviu um desconto maior em outro lugar, ou que achou o desconto do Connect baixo',
+        )
     }
     linhas.push('Vencimento do boleto: dia 5')
     return linhas.join('\n')
@@ -347,6 +358,16 @@ export function lerFaq(md: string): ParFaq[] {
     }
     fechar()
     return pares
+}
+
+/**
+ * Nome do arquivo no bucket ai-policy. O Deskcomm (desde a 1.121) só indexa
+ * <org>/<uuid>.<ext>; qualquer outro nome é recusado com "o arquivo está fora da
+ * pasta desta organização". O uuid sai da chave e do conteúdo: mesmo texto, mesmo arquivo.
+ */
+export async function caminhoDoDocumento(org: string, chave: string, hash: string): Promise<string> {
+    const h = await hashTexto(`${chave}:${hash}`)
+    return `${org}/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}.md`
 }
 
 /** SHA-256 em hex (crypto.subtle existe no Deno e no Node 18+). */

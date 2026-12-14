@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import {
-    hashTexto, lerFaq, montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas, montarGestoraPlanos,
+    hashTexto, caminhoDoDocumento, lerFaq, montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas, montarGestoraPlanos,
     type UsinaAVenda, type CoberturaAssinatura, type UsinaCotas, type AnuncioEntrada, type PlanoGestora,
 } from './montar.ts'
 import { FAQ_INVESTIDOR } from './bases/investidor-faq.ts'
@@ -96,6 +96,13 @@ interface Fonte {
     last_index_status: string | null
 }
 
+/**
+ * Bases que ficam com a versão em uso até uma decisão do dono.
+ * gestora_planos: em 14/12/2026 o CRM tem três planos de usina ativos e falta
+ * confirmar se a Helena pode apresentar todos (o setup em reais está no PR 95).
+ */
+const PAUSADAS = new Set(['gestora_planos'])
+
 const COLUNAS_FONTE = 'id, is_active, source_metadata, last_indexed_at, last_index_status'
 
 async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
@@ -150,7 +157,7 @@ async function acharFonte(supabase: Supa, org: string, reg: Registro, nome: stri
 }
 
 async function gravarDocumento(supabase: Supa, org: string, c: Conteudo, hash: string, metaAtual: Record<string, unknown>) {
-    const caminho = `${org}/base-${c.chave.replace(/_/g, '-')}-${hash.slice(0, 16)}.md`
+    const caminho = await caminhoDoDocumento(org, c.chave, hash)
     const { error: upErr } = await supabase.storage.from(BUCKET)
         .upload(caminho, new Blob([c.texto], { type: 'text/markdown' }), { contentType: 'text/markdown', upsert: true })
     if (upErr) throw new Error(`upload: ${upErr.message}`)
@@ -183,7 +190,10 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
         fonte = data as Fonte
     }
 
-    const mudou = nova || hash !== reg.ultimo_hash || fonte.id !== reg.knowledge_source_id
+    // Arquivo com nome fora do formato aceito pelo Deskcomm é regravado mesmo sem mudança no texto.
+    const nomeAntigo = c.tipo === 'documento' && !nova
+        && fonte.source_metadata?.blob_path !== await caminhoDoDocumento(org, c.chave, hash)
+    const mudou = nova || hash !== reg.ultimo_hash || fonte.id !== reg.knowledge_source_id || nomeAntigo
     if (mudou) {
         if (c.tipo === 'faq') {
             const { error } = await supabase.rpc('ponte_deskcomm_faq_trocar', { p_org: org, p_source_id: fonte.id, p_itens: c.pares })
@@ -195,7 +205,9 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
                 .eq('organization_id', org).eq('id', fonte.id)
             if (error) throw new Error(`trocar_arquivo: ${error.message}`)
             // So apaga o anterior depois da troca, e so arquivo que esta funcao criou.
-            if (doc.anterior && doc.anterior !== doc.caminho && doc.anterior.startsWith(`${org}/base-`)) {
+            const nosso = !!doc.anterior && (doc.anterior.startsWith(`${org}/base-`)
+                || (!!reg.ultimo_hash && doc.anterior === await caminhoDoDocumento(org, c.chave, reg.ultimo_hash)))
+            if (doc.anterior && doc.anterior !== doc.caminho && nosso) {
                 await supabase.storage.from(BUCKET).remove([doc.anterior])
             }
         }
@@ -279,6 +291,10 @@ serve(async (req) => {
 
         const resultado = []
         for (const c of conteudos) {
+            if (PAUSADAS.has(c.chave)) {
+                resultado.push({ chave: c.chave, pausada: true })
+                continue
+            }
             const alvo = alvos.get(c.categoria)
             if (!alvo) {
                 resultado.push({ chave: c.chave, erro: 'agente_nao_encontrado' })
