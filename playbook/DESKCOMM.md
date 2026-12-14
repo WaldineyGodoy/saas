@@ -318,6 +318,7 @@ Spec `docs/superpowers/specs/2026-10-25-base-helena-gestora-design.md`, plano `d
 - **Pendências:** preencher setup, carência e prazo no plano; **o Leo precisa ter a proposta de construção na base dele**; teste real com um fornecedor.
 
 > **14/12/2026 — a Helena não apresenta planos de usina** (decisão do dono). Ela qualifica a usina e passa ao especialista, que apresenta taxa, desconto, setup, carência e prazos. A fonte "Gestora: planos vigentes" deixou de ser gerada e saiu da versão publicada; não há mais aceite de condições pelo chat (`scripts/deskcomm/ajuste_helena_sem_planos.sql`). O que esta seção diz sobre planos vale só como histórico.
+- **Assinante não recebe venda (Bia v27, Bel v22, 14/12/2026).** As duas consultam `b2w_identificar_contato` antes da primeira resposta: com `assinante = true`, ou só um cumprimento sem assunto, perguntam "Em que posso te ajudar?" em vez da cidade. O roteador leva à Clara na mensagem seguinte. Não suba o `min_confidence` (0,6) para isso: os anúncios que abrem com "Posso ter mais informações?" classificam entre 0,6 e 0,8. Script: `scripts/deskcomm/ajuste_reconhece_assinante.sql`.
 
 ### 8.7 Leo (Usinas de Investimento): construção sob medida (25/10/2026)
 
