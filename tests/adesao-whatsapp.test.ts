@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
     soDigitos, cpfValido, emailValido, documentoCompativel, separarNumero, errosDaConta,
-    errosDeValidacao, parametrosAssinante, statusDaAdesao, simNao,
+    errosDeValidacao, parametrosAssinante, statusDaAdesao, simNao, planoEscolhido,
 } from '../supabase/functions/adesao-whatsapp/regras'
 import { completarLeitura } from '../supabase/functions/_shared/leitura-conta'
 
@@ -68,12 +68,20 @@ describe('erros', () => {
     })
 })
 
+describe('planoEscolhido', () => {
+    it('é Connect por padrão e Premium só quando gravado', () => {
+        for (const v of [undefined, null, '', 'connect', 'Connect', 'outro']) expect(planoEscolhido(v)).toBe('connect')
+        for (const v of ['premium', 'Premium', 'Plano Premium']) expect(planoEscolhido(v)).toBe('premium')
+    })
+})
+
 describe('parametrosAssinante', () => {
     it('monta os parâmetros de fn_criar_assinante_publico com originador e indicador', () => {
         const p = parametrosAssinante({
             conta, cpf: '529.982.247-25', email: ' Maria@Exemplo.com ', telefone: '5584999990001', ibge: '2408102',
-            leadId: 'lead-1', originatorId: 'orig-1', indicadorId: null,
+            leadId: 'lead-1', originatorId: 'orig-1', indicadorId: null, planoId: 'plano-1',
         })
+        expect((p.p_ucs as any[])[0].plano_assinatura_id).toBe('plano-1')
         expect(p).toMatchObject({
             p_nome: 'MARIA TESTE', p_cpf_cnpj: '52998224725', p_email: 'maria@exemplo.com', p_telefone: '5584999990001',
             p_cep: '59000000', p_rua: 'RUA DAS FLORES', p_numero: '120', p_complemento: 'AP 2', p_bairro: 'CENTRO',
