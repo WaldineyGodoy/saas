@@ -42,7 +42,13 @@ serve(async (req) => {
         [...req.headers.entries()].filter(([k]) => k.toLowerCase() !== 'x-documenso-secret')
     );
     const log = (payload: unknown, status_code: number, message: string) =>
-        supabaseAdmin.from('webhook_logs').insert({ service_name: 'documenso', payload, headers, status_code, message });
+        // webhook_logs nao tem coluna de mensagem: ela vai junto do payload.
+        supabaseAdmin.from('webhook_logs').insert({
+            service_name: 'documenso',
+            payload: { nota: message, corpo: payload },
+            headers,
+            status_code,
+        });
 
     let rawBody = '';
     try {
