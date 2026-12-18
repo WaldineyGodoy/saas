@@ -167,5 +167,35 @@ async function abrirUC(page, digitos) {
         for (const c of u.contas_vencidas || []) log(`     · ${c}`);
     }
     log(`Arquivo: ${arq}`);
+
+    // Aviso ao dono pelo Telegram, via fila dos bots Hermes: só o Coordenador
+    // fala com o Waldiney (desde 21/09/2026), então o evento vai para ele, que
+    // repassa. A chave evita aviso duplicado no mesmo dia. Se o aviso falhar,
+    // sai com 3: o workflow falha e NÃO se desativa, para tentar de novo amanhã.
+    if (resultado.resumo === 'sem_contas_vencidas' && process.env.AVISAR_COORDENADOR === '1') {
+        const ultima = (u) => {
+            const t = (u.texto_tela || '').replace(/\s+/g, ' ');
+            const m = t.match(/Total a pagar R\$\s*([\d.,]+) Vencimento: (\d{2}\/\d{2}\/\d{4}) Situação: (.+?) (PIX|MAIS)/);
+            return m ? `última conta R$ ${m[1]}, vence ${m[2]} (${m[3].trim()})` : 'última conta não lida';
+        };
+        const linhas = resultado.ucs.map(u => `UC ${u.uc}: sem conta vencida, ${ultima(u)}`);
+        const { error: erroAviso } = await supabase.from('bot_eventos').upsert({
+            de_bot: 'coletor_cosern',
+            para_bot: 'coordenador',
+            tipo: 'alerta',
+            prioridade: 'imediata',
+            titulo: 'Wealth Energy: sem contas em atraso na Cosern',
+            detalhe: `Repassar ao Waldiney pelo Telegram. Verificação diária (só leitura do portal) de ${dataISO}: `
+                + `nenhuma UC da WEALTH ENERGY LTDA tem conta vencida na Cosern. ${linhas.join('; ')}. `
+                + 'A verificação diária foi encerrada (o workflow debitos-wealth se desativou).',
+            chave: `alerta:debitos_wealth_zerado:${dataISO}`,
+        }, { onConflict: 'chave', ignoreDuplicates: true });
+        if (erroAviso) {
+            console.error('Falha ao avisar o Coordenador:', erroAviso.message);
+            process.exit(3);
+        }
+        log('Aviso enviado ao Coordenador do Hermes (Telegram).');
+    }
+
     process.exit(falhou ? 1 : (comAtraso.length ? 2 : 0));
 })();

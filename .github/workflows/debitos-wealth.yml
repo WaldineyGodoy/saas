@@ -12,8 +12,15 @@ name: Débitos Cosern — Wealth Energy (diário)
 # telas, capturas) sai do runner: a saída do script vai para um arquivo que não
 # é publicado, e não há upload de artefato. O único dado exposto é a palavra de
 # status na anotação do job (título RESULTADO): SEM_DEBITOS, HA_DEBITOS ou
-# INCONCLUSIVO. Uma tarefa agendada na nuvem (Claude) lê essa anotação e avisa
-# o dono; os detalhes ele vê no portal ou rodando o script localmente.
+# INCONCLUSIVO.
+#
+# AVISO AO DONO: quando zera o débito, o script grava um evento em
+# public.bot_eventos para o Coordenador do Hermes, que repassa ao Waldiney pelo
+# Telegram (só o Coordenador fala com ele). Os detalhes vão por lá, nunca
+# pelo GitHub. Se o aviso falhar, o script sai com 3: o job falha e o workflow
+# não se desativa, para tentar de novo no dia seguinte. (Uma tarefa do Claude
+# na nuvem lendo a anotação foi tentada em 18/12/2026 e descartada: o
+# ambiente bloqueia a API do GitHub sem acesso de escrita ao repositório.)
 #
 # Quando nenhuma UC tem conta vencida, o próprio workflow se desativa
 # (`gh workflow disable`), e o disparo do pg_cron passa a ser recusado sem efeito.
@@ -66,6 +73,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           DEBITOS_WEALTH_UCS: ${{ secrets.DEBITOS_WEALTH_UCS }}
+          AVISAR_COORDENADOR: '1'   # sem débitos -> evento para o Coordenador (Telegram)
           HEADLESS: 'false'   # obrigatório: headless real é bloqueado pelo portal
           TZ: America/Fortaleza
         run: |
@@ -73,7 +81,7 @@ jobs:
           xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" node verificar_debitos_wealth.js > /tmp/debitos-wealth.log 2>&1
           codigo=$?
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
-          echo "Consulta terminou com código $codigo (0 = sem débitos, 2 = há débitos, outro = inconclusivo)."
+          echo "Consulta terminou com código $codigo (0 = sem débitos e aviso enviado, 2 = há débitos, 3 = falha no aviso, outro = inconclusivo)."
 
       - name: Publicar status
         env:
