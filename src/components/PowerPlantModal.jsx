@@ -19,7 +19,7 @@ import {
     GripVertical, Key, Eye, EyeOff, Download, FileText, Maximize2, Minimize2, 
     LayoutDashboard, Activity, Wallet2, Link, Globe, AlertCircle, Calendar, CheckCircle, RefreshCcw, MessageSquare,
     Paperclip, Send, Loader2, Info, History, Clock, User, Mail, Smartphone, Search, CreditCard,
-    Percent, SlidersHorizontal, ArrowUpDown, Check, Building2, UploadCloud, FileSignature, Ban, ExternalLink
+    Percent, SlidersHorizontal, ArrowUpDown, Check, Building2, UploadCloud, FileSignature, Ban, ExternalLink, Plus
 } from 'lucide-react';
 import HistoryTimeline from './HistoryTimeline';
 import ContratoUsina from './ContratoUsina';
@@ -380,6 +380,16 @@ export default function PowerPlantModal({ usina, onClose, onSave, onDelete, init
     const [supplierSearchTerm, setSupplierSearchTerm] = useState('');
     const [showSupplierDropdown, setShowSupplierDropdown] = useState(false);
     const [activeSupplierForModal, setActiveSupplierForModal] = useState(null);
+    // Rascunho do fornecedor criado pela busca da aba Geral (sem id = novo).
+    const [novoFornecedor, setNovoFornecedor] = useState(null);
+    const abrirCriacaoFornecedor = () => {
+        const termo = supplierSearchTerm.trim();
+        const digitos = termo.replace(/\D/g, '');
+        // Digitou CPF/CNPJ: vai para o documento; senão, vira o nome.
+        const ehDocumento = termo !== '' && (digitos.length === 11 || digitos.length === 14) && /^[\d.\-/\s]+$/.test(termo);
+        setNovoFornecedor(ehDocumento ? { cnpj: termo } : { name: termo });
+        setShowSupplierDropdown(false);
+    };
 
     // Options Lists (ordem do ciclo; cores iguais as do Kanban de usinas)
     const statusOptions = [
@@ -4079,6 +4089,20 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                      Nenhum fornecedor encontrado.
                                                  </div>
                                              )}
+                                             <button
+                                                 type="button"
+                                                 onMouseDown={e => { e.preventDefault(); abrirCriacaoFornecedor(); }}
+                                                 style={{
+                                                     position: 'sticky', bottom: 0, width: '100%', display: 'flex', alignItems: 'center', gap: '0.5rem',
+                                                     padding: '0.75rem 1rem', background: '#f8fafc', border: 'none', borderTop: '1px solid #e2e8f0',
+                                                     color: '#1d4ed8', fontWeight: 700, fontSize: '0.8rem', letterSpacing: '0.03em', cursor: 'pointer', textAlign: 'left'
+                                                 }}
+                                                 onMouseEnter={e => e.currentTarget.style.background = '#eff6ff'}
+                                                 onMouseLeave={e => e.currentTarget.style.background = '#f8fafc'}
+                                             >
+                                                 <Plus size={16} aria-hidden="true" />
+                                                 CRIAR NOVO FORNECEDOR{supplierSearchTerm.trim() ? `: "${supplierSearchTerm.trim()}"` : ''}
+                                             </button>
                                          </div>
                                      )}
                                  </div>
@@ -6785,6 +6809,22 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                 />
             )}
 
+            {novoFornecedor && (
+                <SupplierModal
+                    supplier={novoFornecedor}
+                    onClose={() => setNovoFornecedor(null)}
+                    onSave={(criado) => {
+                        fetchSuppliers();
+                        // Já vincula o fornecedor recém-criado à usina.
+                        if (criado?.id) {
+                            setFormData(prev => ({ ...prev, supplier_id: criado.id }));
+                            setSupplierSearchTerm('');
+                        }
+                        setNovoFornecedor(null);
+                    }}
+                    onDelete={() => setNovoFornecedor(null)}
+                />
+            )}
             {activeSupplierForModal && (
                 <SupplierModal
                     supplier={activeSupplierForModal}
