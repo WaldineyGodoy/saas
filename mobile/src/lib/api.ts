@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { DocumentoAssinar } from './assinatura';
 import type { ClienteEquipe, ParceiroEquipe } from './equipe';
 import { bytesDoBase64 } from './captura';
 import { DEMO, demoRpc } from './demo';
@@ -295,11 +296,16 @@ export async function enviarDocumentoAdesao(
   await chamar({ ...base, acao: 'registrar', path });
 }
 
-/** Gera o termo no servidor (mesmo texto do site), manda para a Autentique e
- *  devolve o link de assinatura. Também envia o link por WhatsApp e e-mail. */
-export async function gerarContratoAdesao(token: string): Promise<string> {
-  if (DEMO) return 'https://www.autentique.com.br/';
-  const { data, error } = await supabase.functions.invoke('onboarding-finalizar', { body: { token, gerar_no_servidor: true } });
+export type ContratoGerado = {
+  /** Link (curto) do contrato: o mesmo que foi por WhatsApp e e-mail. */
+  link: string;
+  provedor: 'autentique' | 'documenso';
+  /** Links diretos de cada documento, na ordem de assinar (contrato, procuração). */
+  assinaturas: DocumentoAssinar[];
+};
+
+async function chamarFinalizar(corpo: Record<string, unknown>): Promise<ContratoGerado> {
+  const { data, error } = await supabase.functions.invoke('onboarding-finalizar', { body: corpo });
   if (error || !data?.signature_link) {
     let msg: string | undefined = data?.error;
     const ctx = (error as { context?: Response } | null)?.context;
@@ -309,7 +315,25 @@ export async function gerarContratoAdesao(token: string): Promise<string> {
     if (msg === 'contrato_indisponivel') msg = 'A assinatura digital está indisponível agora. A equipe B2W foi avisada; tente de novo em alguns minutos.';
     throw new Error(msg || 'Não foi possível gerar o contrato. Tente de novo.');
   }
-  return data.signature_link as string;
+  const assinaturas: DocumentoAssinar[] = Array.isArray(data.assinaturas)
+    ? data.assinaturas.filter((d: DocumentoAssinar) => d && typeof d.url === 'string')
+    : [];
+  return { link: data.signature_link as string, provedor: data.provedor === 'documenso' ? 'documenso' : 'autentique', assinaturas };
+}
+
+/** Gera o termo no servidor (mesmo texto do site), manda para o provedor de
+ *  assinatura (Autentique ou Documenso, o que o CRM escolheu) e devolve os
+ *  links. Também envia o link por WhatsApp e e-mail. */
+export async function gerarContratoAdesao(token: string): Promise<ContratoGerado> {
+  if (DEMO) return { link: 'https://www.autentique.com.br/', provedor: 'autentique', assinaturas: [] };
+  return chamarFinalizar({ token, gerar_no_servidor: true });
+}
+
+/** Links do contrato já pendente, sem reenviar WhatsApp nem e-mail. Sem
+ *  contrato pendente, o servidor gera um (como gerarContratoAdesao). */
+export async function linksContratoAdesao(token: string): Promise<ContratoGerado> {
+  if (DEMO) return { link: 'https://www.autentique.com.br/', provedor: 'autentique', assinaturas: [] };
+  return chamarFinalizar({ token, gerar_no_servidor: true, apenas_links: true });
 }
 
 /** Cadastro de Parceiro Power da conta (id e link de indicação), ou null. */

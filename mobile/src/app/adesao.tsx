@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, Share, Text, View } from 'react-native';
 import { Campo } from '../components/Campo';
 import { RedeParceiro } from '../components/RedeParceiro';
@@ -9,10 +9,11 @@ import { Button, Card, Chip, ErrorState, Hero, Icon, Loading, Row, Screen, Secti
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, useMinhaAdesao, usePerfil, usePlanosAdesao, useRedeParceiro,
-  type AdesaoCliente, type FaltaDocumento, type IdentidadeLida, type MinhaAdesao, type PlanoUc,
+  criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, linksContratoAdesao, useMinhaAdesao, usePerfil, usePlanosAdesao, useRedeParceiro,
+  type AdesaoCliente, type ContratoGerado, type FaltaDocumento, type IdentidadeLida, type MinhaAdesao, type PlanoUc,
 } from '../lib/api';
 import { DIAS_VENCIMENTO, lerVisitaAdesao, URL_TERMOS_USO, VERSAO_TERMOS } from '../lib/adesao';
+import { ehDocumenso, paramDocumentos } from '../lib/assinatura';
 import { escolherFoto, escolherPdf, fotografar, type Arquivo } from '../lib/captura';
 import { contaParaPedido, LIGACAO, mensagemDeErro, type ContaLida } from '../lib/conta';
 import { buscarCep, buscarCnpj, documentoValido, soDigitos, tipoDocumento, type EmpresaCnpj } from '../lib/documento';
@@ -24,9 +25,11 @@ import { colors, radius, space, type } from '../theme/tokens';
 /**
  * Adesão de energia pelo app (decisão do dono, 11/10/2026): conta de luz ->
  * plano -> dados -> documentos -> contrato, tudo no app. O termo é gerado
- * no servidor (onboarding-finalizar, mesmo texto do site) e a assinatura
- * abre no navegador do app, na Autentique. Quem para no meio volta de onde
- * parou: o cadastro fica no banco e app_minha_adesao diz a etapa.
+ * no servidor (onboarding-finalizar, mesmo texto do site). A assinatura usa o
+ * provedor escolhido no CRM: com o Documenso, abre DENTRO do app (/assinar),
+ * contrato e procuração em sequência; com a Autentique, no navegador do app.
+ * Quem para no meio volta de onde parou: o cadastro fica no banco e
+ * app_minha_adesao diz a etapa.
  *
  * As mesmas telas servem a adesão assistida (prop `cliente`, rota
  * /adesao-cliente, 14/10/2026): o Parceiro Power preenche pelo cliente, e o
@@ -687,7 +690,30 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
   const [erro, setErro] = useState('');
   const [gerando, setGerando] = useState(false);
   const [link, setLink] = useState<string | null>(adesao.signature_link ?? null);
+  const [abrindo, setAbrindo] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const voltouDaAssinatura = useRef(false);
+  const atualizarRef = useRef(onAtualizar);
+  useEffect(() => { atualizarRef.current = onAtualizar; });
   const token = adesao.token!;
+
+  // Voltou da assinatura dentro do app: quem marca "assinado" é o servidor
+  // (documenso-webhook), que leva alguns segundos. Confere algumas vezes; se
+  // a adesão virar 'assinado', a tela de conclusão substitui esta.
+  useFocusEffect(useCallback(() => {
+    if (!voltouDaAssinatura.current) return;
+    voltouDaAssinatura.current = false;
+    let viva = true;
+    (async () => {
+      setConfirmando(true);
+      for (let i = 0; i < 8 && viva; i++) {
+        await atualizarRef.current();
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+      if (viva) setConfirmando(false);
+    })();
+    return () => { viva = false; };
+  }, []));
   const nome = (cliente && (adesao as NonNullable<AdesaoCliente>).nome) || 'o cliente';
 
   const enviar = (f: FaltaDocumento) => async (a: Arquivo) => {
@@ -703,20 +729,40 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
     }
   };
 
-  const assinar = async (l: string) => {
-    await WebBrowser.openBrowserAsync(l);
+  // Documenso: assinatura dentro do app, um documento por vez. Autentique (ou
+  // sem link direto): navegador do app, como antes.
+  const abrirAssinatura = async (c: ContratoGerado) => {
+    const docs = c.assinaturas.filter((d) => ehDocumenso(d.url));
+    if (c.provedor === 'documenso' && docs.length > 0) {
+      voltouDaAssinatura.current = true;
+      router.push({ pathname: '/assinar', params: { docs: paramDocumentos(docs) } });
+      return;
+    }
+    await WebBrowser.openBrowserAsync(c.link);
     await onAtualizar();
   };
-  // Gerar de novo devolve o mesmo documento da Autentique (não cria outro).
+  // Contrato já enviado: pede os links de novo SEM reenviar WhatsApp/e-mail.
+  const reabrir = async () => {
+    setErro('');
+    setAbrindo(true);
+    try {
+      await abrirAssinatura(await linksContratoAdesao(token));
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAbrindo(false);
+    }
+  };
+  // Gerar de novo devolve o mesmo documento (não cria outro).
   // Na adesão assistida o parceiro não abre a assinatura: o link vai para o
   // cliente, e o parceiro pode reenviar pelo WhatsApp.
   const gerar = async () => {
     setErro('');
     setGerando(true);
     try {
-      const l = await gerarContratoAdesao(token);
-      setLink(l);
-      if (!cliente) await assinar(l);
+      const c = await gerarContratoAdesao(token);
+      setLink(c.link);
+      if (!cliente) await abrirAssinatura(c);
       else await onAtualizar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : String(e));
@@ -737,6 +783,8 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
   }
 
   if (gerando) return <Loading label={cliente ? 'Gerando o contrato do cliente… pode levar uns 30 segundos' : 'Gerando seu contrato… pode levar uns 30 segundos'} />;
+  if (abrindo) return <Loading label="Abrindo o contrato…" />;
+  if (confirmando && !cliente) return <Loading label="Confirmando a sua assinatura…" />;
 
   if (cliente && (adesao.etapa === 'enviado' || link)) {
     const c = adesao as NonNullable<AdesaoCliente>;
@@ -773,10 +821,10 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
           <Icon name="draw" size={44} color={colors.primary} />
           <Text style={[type.headlineMd, { color: colors.onSurface, textAlign: 'center' }]}>Contrato pronto para assinar</Text>
           <Text style={[type.body, { color: colors.inkSecondary, textAlign: 'center' }]}>
-            O link também foi para o seu WhatsApp e e-mail. Depois de assinado, sua adesão segue para ativação.
+            Leia e assine aqui mesmo, no app. O link também foi para o seu WhatsApp e e-mail. Depois de assinado, sua adesão segue para ativação.
           </Text>
-          {/* Sem o link guardado, pedir de novo devolve o mesmo documento (não cria outro). */}
-          <Button label="Assinar contrato" icon="draw" onPress={() => (adesao.signature_link ? assinar(adesao.signature_link) : gerar())} style={{ marginTop: 8, alignSelf: 'stretch' }} />
+          {/* Pedir de novo devolve o mesmo documento (não cria outro) e não reenvia mensagens. */}
+          <Button label="Assinar contrato" icon="draw" onPress={reabrir} style={{ marginTop: 8, alignSelf: 'stretch' }} />
           <Button label="Já assinei" icon="refresh" variant="ghost" onPress={onAtualizar} style={{ alignSelf: 'stretch' }} />
         </Card>
         <Erro texto={erro} />
