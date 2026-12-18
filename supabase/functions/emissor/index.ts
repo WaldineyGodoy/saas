@@ -151,6 +151,47 @@ async function auditar(supabase: any, item: any): Promise<string[]> {
 }
 
 /**
+ * Ciclo atrasado, pela mesma regra da fila (20261106a): retroativo, ou ciclo
+ * anterior ao mês passado. Atrasado vence no 1º dia útil ≥ hoje + 2 para todas
+ * as UCs — a fila já calculou isso em `vencimento_sugerido`.
+ */
+function cicloAtrasado(item: any): boolean {
+    if (item.retroativo) return true
+    const hoje = new Date()
+    const mesPassado = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - 1, 1)).toISOString().slice(0, 10)
+    return String(item.ciclo).slice(0, 10) < mesPassado
+}
+
+/**
+ * Assinante individualizado: um boleto por fatura, cada um no dia de
+ * vencimento da própria UC. Pedir pelo assinante (subscriber_id) faz a
+ * create-asaas-charge emitir CONSOLIDADO — era o que acontecia, e quem estava
+ * marcado individualizada recebia consolidado. O `vencimento_sugerido` da fila
+ * sai do dia do consolidado e só vale aqui quando o ciclo está atrasado.
+ */
+async function planoIndividual(supabase: any, item: any) {
+    const { data: faturas, error } = await supabase
+        .from('invoices')
+        .select('id, valor_a_pagar, consumer_units(numero_uc, dia_vencimento)')
+        .in('id', item.invoice_ids)
+    if (error) throw new Error(`leitura das UCs falhou: ${error.message}`)
+
+    const atrasado = cicloAtrasado(item)
+    const plano: { invoice_id: string; uc: string; valor: number; vencimento: string }[] = []
+    for (const f of faturas || []) {
+        let vencimento = item.vencimento_sugerido
+        const dia = Number(f.consumer_units?.dia_vencimento)
+        if (!atrasado && dia > 0) {
+            const { data, error: vErr } = await supabase.rpc('fn_vencimento_sugerido', { p_dia: dia, p_atrasado: false })
+            if (vErr) throw new Error(`vencimento da UC falhou: ${vErr.message}`)
+            vencimento = data
+        }
+        plano.push({ invoice_id: f.id, uc: f.consumer_units?.numero_uc || f.id, valor: Number(f.valor_a_pagar || 0), vencimento })
+    }
+    return plano
+}
+
+/**
  * Um ciclo por assinante por execução, o mais antigo primeiro. Assinante com
  * três meses em aberto não recebe três boletos na mesma manhã.
  */
@@ -258,30 +299,54 @@ serve(async (req) => {
                 const soma = await reconferir(supabase, item)
                 const avisos = await auditar(supabase, item)
 
+                const individual = item.billing_mode === 'individualizada'
+                const plano = individual ? await planoIndividual(supabase, item) : []
+
                 if (!aplicar) {
-                    linhas.push(`[simulado] ${rotulo} · venc ${item.vencimento_sugerido}`)
+                    linhas.push(`[simulado] ${rotulo} · ${individual ? 'INDIVIDUALIZADA' : `venc ${item.vencimento_sugerido}`}`)
+                    for (const b of plano) linhas.push(`           boleto UC ${b.uc} · ${moeda(b.valor)} · venc ${b.vencimento}`)
                     for (const a of avisos) linhas.push(`           aviso: ${a}`)
                     emitidos++
                     continue
                 }
 
-                const resp = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/create-asaas-charge`, {
-                    method: 'POST',
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                        apikey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        subscriber_id: item.subscriber_id,
-                        invoice_ids: item.invoice_ids,
-                        dueDate: item.vencimento_sugerido,
-                    }),
+                const cobrar = async (corpo: any) => {
+                    const resp = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/create-asaas-charge`, {
+                        method: 'POST',
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            apikey: Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(corpo),
+                    })
+                    const texto = await resp.text()
+                    let dados: any = {}
+                    try { dados = JSON.parse(texto) } catch (_) { dados = { raw: texto } }
+                    if (!resp.ok || dados.error) throw new Error(dados.error || dados.raw || `HTTP ${resp.status}`)
+                    return dados
+                }
+
+                if (individual) {
+                    // Uma falha no meio deixa as UCs seguintes para a próxima
+                    // execução: a fila só devolve fatura ainda sem cobrança.
+                    for (const b of plano) {
+                        const d = await cobrar({ invoice_id: b.invoice_id, dueDate: b.vencimento })
+                        const situacao = d.quitado_por_credito ? 'quitado pelo crédito, sem boleto'
+                            : d.adiada ? 'abaixo do boleto mínimo; vai no próximo ciclo'
+                            : `venc ${b.vencimento} · ${d.paymentId || d.payment_id || d.id || 'ok'}`
+                        linhas.push(`[emitido] ${rotulo} · UC ${b.uc} · ${moeda(b.valor)} — ${situacao}`)
+                    }
+                    for (const a of avisos) linhas.push(`          aviso: ${a}`)
+                    emitidos++
+                    continue
+                }
+
+                const dados = await cobrar({
+                    subscriber_id: item.subscriber_id,
+                    invoice_ids: item.invoice_ids,
+                    dueDate: item.vencimento_sugerido,
                 })
-                const texto = await resp.text()
-                let dados: any = {}
-                try { dados = JSON.parse(texto) } catch (_) { dados = { raw: texto } }
-                if (!resp.ok || dados.error) throw new Error(dados.error || dados.raw || `HTTP ${resp.status}`)
 
                 if (dados.quitado_por_credito) {
                     linhas.push(`[quitado] ${rotulo} — pago inteiro pelo crédito de indicação, sem boleto`)
