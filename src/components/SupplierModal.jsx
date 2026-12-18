@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
-import { fetchCpfCnpjData, fetchAddressByCep } from '../lib/api';
+import { fetchCpfCnpjData, fetchAddressByCep, consultarCpf } from '../lib/api';
+import { avaliarCpfDigitado } from '../lib/consultaCpf';
 import { maskCpfCnpj, maskPhone, validateDocument, validatePhone, cleanDigits } from '../lib/validators';
 import {
     History, User, MapPin, Wallet, X, Save, Trash2,
@@ -37,6 +38,12 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
     const [fornecedorDuplicado, setFornecedorDuplicado] = useState(null);
     const [leadHerdado, setLeadHerdado] = useState(null);
     const [origemHerdada, setOrigemHerdada] = useState('');
+    // Consulta de CPF (CPFHub, paga): so para fornecedor novo cujo CPF nao
+    // achou assinante nem lead. `ultimoCpfConsultado` evita pagar duas vezes
+    // ao sair do campo de novo com o mesmo numero.
+    const [avisoCpf, setAvisoCpf] = useState('');
+    const [consultandoCpf, setConsultandoCpf] = useState(false);
+    const ultimoCpfConsultado = useRef('');
     // Fornecedor que nasce de um lead sem assinante abre o "Novo Assinante"
     // já preenchido antes de fechar (o titular da UG é sempre assinante).
     const [assinanteDoLead, setAssinanteDoLead] = useState(null);
@@ -803,6 +810,32 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
                             setOrigemHerdada(`lead "${lead.name}"`);
                             herdou = true;
                         }
+                    }
+                }
+            }
+
+            setAvisoCpf('');
+            if (cleanDoc.length === 11 && !supplier?.id && !herdou) {
+                // Mesma regra do assinante: a validacao interna decide antes
+                // de qualquer consulta paga; CPF rejeitado so avisa.
+                const decisao = avaliarCpfDigitado(cleanDoc, { ultimoConsultado: ultimoCpfConsultado.current });
+                if (decisao.acao === 'avisar') {
+                    setAvisoCpf(decisao.mensagem);
+                } else if (decisao.acao === 'consultar') {
+                    setConsultandoCpf(true);
+                    try {
+                        const resposta = await consultarCpf(decisao.cpf);
+                        if (resposta?.ok) ultimoCpfConsultado.current = decisao.cpf;
+                        if (resposta?.ok && resposta.encontrado && resposta.nome) {
+                            // So aplica se o campo ainda tem o CPF consultado.
+                            setFormData(prev => cleanDigits(prev.cnpj || '') === decisao.cpf
+                                ? { ...prev, name: resposta.nome }
+                                : prev);
+                        } else {
+                            setAvisoCpf(resposta?.mensagem || 'Não foi possível consultar o CPF agora. Preencha o nome manualmente.');
+                        }
+                    } finally {
+                        setConsultandoCpf(false);
                     }
                 }
             }
@@ -1732,6 +1765,12 @@ export default function SupplierModal({ supplier, onClose, onSave, onDelete }) {
                                                         <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', fontWeight: 700, color: '#b91c1c' }}>
                                                             Já existe o fornecedor "{fornecedorDuplicado.name}" com este CPF/CNPJ.
                                                         </p>
+                                                    )}
+                                                    {consultandoCpf && (
+                                                        <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: '#64748b' }}>Consultando o CPF...</p>
+                                                    )}
+                                                    {!fornecedorDuplicado && avisoCpf && (
+                                                        <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: '#b45309' }}>{avisoCpf}</p>
                                                     )}
                                                     {!fornecedorDuplicado && origemHerdada && (
                                                         <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: '#2563eb' }}>
