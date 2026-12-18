@@ -8,7 +8,7 @@ import {
     FileText, Clock, CheckCircle, Zap, Users, Calendar, Hash,
     Search, LayoutList, Columns, RefreshCw, Trash2, AlertTriangle, XCircle, Send
 } from 'lucide-react';
-import { proximoCorte } from '../../lib/quinzenaRateio';
+import { proximoCorte, esperaDoCard } from '../../lib/quinzenaRateio';
 import {
     DndContext, PointerSensor, useSensor, useSensors,
     closestCorners, DragOverlay
@@ -67,6 +67,7 @@ function KanbanCard({ rateio, onClick, onDelete, isOverlay }) {
 
     const statusCfg = STATUSES.find(s => s.id === rateio.status) || STATUSES[0];
     const StatusIcon = statusCfg.icon;
+    const espera = esperaDoCard(rateio);
 
     const style = {
         transform: CSS.Transform.toString(transform),
@@ -211,6 +212,16 @@ function KanbanCard({ rateio, onClick, onDelete, isOverlay }) {
                         </div>
                     </div>
                 </div>
+                    {espera && (
+                        <div style={{ marginTop: '0.5rem' }}>
+                            <span style={{
+                                fontSize: '0.68rem', fontWeight: 800, borderRadius: '999px', padding: '0.1rem 0.6rem',
+                                color: espera.aguardando ? '#92400e' : '#166534',
+                                background: espera.aguardando ? '#fffbeb' : '#f0fdf4',
+                                border: `1px solid ${espera.aguardando ? '#fde68a' : '#bbf7d0'}`
+                            }}>{espera.texto}</span>
+                        </div>
+                    )}
                     {(rateio.origem === 'tt' || (rateio.status === 'processando' && ALERTA_PRAZO[rateio.alerta_prazo])) && (
                         <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginTop: '0.4rem' }}>
                             {rateio.origem === 'tt' && (
@@ -312,6 +323,8 @@ export default function RateioList() {
     const [processando, setProcessando] = useState(false);
     // UCs em Lista de Rateio que ainda não estão em card (esperam o corte da quinzena).
     const [usinasEmEspera, setUsinasEmEspera] = useState(0);
+    // UCs ainda em troca de titularidade: entram no card quando a TT concluir.
+    const [emTT, setEmTT] = useState([]);
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState('kanban');
     const [searchTerm, setSearchTerm] = useState('');
@@ -336,6 +349,22 @@ export default function RateioList() {
             setRateios(data || []);
             const { data: espera } = await supabase.rpc('fn_rateio_usinas_em_espera');
             setUsinasEmEspera(Array.isArray(espera) ? espera.length : 0);
+            const { data: ucs } = await supabase
+                .from('consumer_units')
+                .select('id, numero_uc, subscriber_id, usina_destino_id')
+                .eq('status', 'em_transf_titularidade')
+                .not('usina_destino_id', 'is', null);
+            if (ucs?.length) {
+                const [{ data: subs }, { data: usinas }] = await Promise.all([
+                    supabase.from('subscribers').select('id, name').in('id', ucs.map(u => u.subscriber_id)),
+                    supabase.from('usinas').select('id, name').in('id', ucs.map(u => u.usina_destino_id)),
+                ]);
+                setEmTT(ucs.map(u => ({
+                    ...u,
+                    assinante: subs?.find(s => s.id === u.subscriber_id)?.name || 'Assinante',
+                    usina: usinas?.find(x => x.id === u.usina_destino_id)?.name || 'Usina',
+                })));
+            } else setEmTT([]);
         } catch (err) {
             console.error('Error fetching rateios:', err);
             showAlert('Erro ao carregar listas de rateio.', 'error');
@@ -350,7 +379,7 @@ export default function RateioList() {
     // dia do mês. Este botão antecipa o corte para todas as usinas em espera.
     const processarAgora = async () => {
         const ok = await showConfirm(
-            'Gerar agora a Lista de Rateio de todas as usinas com UCs em "Lista de Rateio" que ainda não estão em card? Sai um card por usina (ou o card "Criada" existente é atualizado). Usina com lista em processamento na concessionária recebe o card quando ela fechar.',
+            'Encerrar agora a espera do corte? Os cards "Criada" ficam prontos para envio, e UCs sem card ganham um. Usina com lista em processamento na concessionária recebe o card quando ela fechar.',
             'Processar lista agora',
             'Sim, processar',
             'Cancelar'
@@ -360,7 +389,7 @@ export default function RateioList() {
         const { data, error } = await supabase.rpc('fn_rateio_processar_agora');
         setProcessando(false);
         if (error) { showAlert('Erro ao processar: ' + error.message, 'error'); return; }
-        showAlert(data > 0 ? `${data} card(s) de Lista de Rateio gerado(s) ou atualizado(s).` : 'Nenhum card novo: as usinas em espera têm lista em processamento na concessionária (o card sai quando ela fechar) ou não há UC esperando.', data > 0 ? 'success' : 'warning');
+        showAlert(data > 0 ? `${data} card(s) de Lista de Rateio pronto(s) para envio.` : 'Nada a processar: não há card esperando o corte nem UC sem card.', data > 0 ? 'success' : 'warning');
         fetchRateios();
     };
     const corte = proximoCorte();
@@ -500,8 +529,16 @@ export default function RateioList() {
                     </p>
                     <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#475569' }}>
                         Lista por quinzena: próximo corte automático em <b>{corteTexto}</b>
-                        {usinasEmEspera > 0 ? ` · ${usinasEmEspera} usina(s) com UC esperando` : ' · nenhuma UC esperando'}
+                        {usinasEmEspera > 0 ? ` · ${usinasEmEspera} usina(s) com UC ainda sem card` : ''}
                     </p>
+                    {emTT.length > 0 && (
+                        <div style={{ margin: '0.5rem 0 0', fontSize: '0.8rem', color: '#475569' }}>
+                            <b>Em troca de titularidade</b> (entram na lista "Criada" quando a TT concluir):
+                            {emTT.map(u => (
+                                <div key={u.id}>{u.usina} · {u.assinante} · UC {u.numero_uc}</div>
+                            ))}
+                        </div>
+                    )}
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <button

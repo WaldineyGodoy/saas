@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
 import { ArrowRight, Loader2, RefreshCcw, AlertCircle, CheckCircle, Clock, Bot } from 'lucide-react';
 import { resumoRoboVinculo } from '../lib/roboVinculo';
-import { textoProximoCorte } from '../lib/quinzenaRateio';
+import { textoProximoCorte, novaTentativaEm } from '../lib/quinzenaRateio';
 
 // Troca de titularidade (TT) da UC para o titular da UG da usina de
 // autoconsumo remoto. O processo vive em uc_transferencias_titularidade e so
@@ -389,6 +389,7 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
                         <div style={{ background: '#fff1f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '0.8rem', fontSize: '0.82rem', color: '#9f1239', lineHeight: 1.5 }}>
                             <div style={{ fontWeight: 700 }}>O robô não conseguiu protocolar</div>
                             <div>{tt.erro || 'Erro sem detalhe.'}</div>
+                            {novaTentativaEm(tt.erro) && <div><b>O robô tenta de novo sozinho em {novaTentativaEm(tt.erro)}.</b></div>}
                         </div>
                     )}
 

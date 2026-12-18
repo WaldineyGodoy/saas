@@ -30,3 +30,16 @@ export function textoProximoCorte(data = new Date()) {
         ? `Entra na lista de hoje (${ddmm(corte)})`
         : `Entra na lista de ${ddmm(corte)}`;
 }
+
+/** Selo do card "criada" que acumula UCs até o corte; null quando não se aplica. */
+export function esperaDoCard(card) {
+    if (card?.status !== 'criada' || !card.data_corte) return null;
+    if (card.liberada_em) return { aguardando: false, texto: 'Pronta para envio' };
+    const [, mes, dia] = card.data_corte.split('-');
+    return { aguardando: true, texto: `Aguarda corte ${dia}/${mes}` };
+}
+
+/** Data em que o robô tenta de novo sozinho uma TT parada em dia de faturamento. */
+export function novaTentativaEm(erro) {
+    return /dia de faturamento.*a partir de (\d{2}\/\d{2}\/\d{4})/.exec(erro || '')?.[1] ?? null;
+}
