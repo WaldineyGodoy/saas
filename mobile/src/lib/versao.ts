@@ -12,6 +12,6 @@
  * aceita versão menor que a já aprovada. A cada versão: subir VERSAO_APP,
  * NOVIDADES_DA_VERSAO e também expo.version (o Y da loja para melhorias, o Z para correções).
  */
-export const VERSAO_APP = '1.94.0';
+export const VERSAO_APP = '1.95.0';
 
-export const NOVIDADES_DA_VERSAO = 'Home Connect: novo Extrato de ganhos para Parceiros Power, com ganhos, pagamentos, valor a receber e o ganho de cada fatura dos assinantes que você indicou.';
+export const NOVIDADES_DA_VERSAO = 'Adesão: agora você lê e assina o contrato e a procuração dentro do app, sem abrir o navegador. Também vale para o termo da nova unidade consumidora.';
