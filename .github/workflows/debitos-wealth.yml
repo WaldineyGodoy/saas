@@ -1,0 +1,99 @@
+name: Débitos Cosern — Wealth Energy (diário)
+
+# Consulta, só lendo o portal, se as UCs da WEALTH ENERGY LTDA têm conta
+# vencida na Cosern. Pedido do dono em 18/12/2026: avisar quando não houver
+# mais débito e então parar. Não grava nada no CRM, não baixa PDF, não paga.
+#
+# QUEM DISPARA: o pg_cron `wealth-debitos-diario` (11:00 UTC = 08:00 de
+# Fortaleza), pela API do GitHub, como o faturista. Não pôr `schedule:` aqui:
+# o agendador do GitHub já parou de disparar sem aviso (ver scraper.yml).
+#
+# PRIVACIDADE: este repositório é PÚBLICO. Nada da conta do cliente (valores,
+# telas, capturas) sai do runner: a saída do script vai para um arquivo que não
+# é publicado, e não há upload de artefato. O único dado exposto é a palavra de
+# status na anotação do job (título RESULTADO): SEM_DEBITOS, HA_DEBITOS ou
+# INCONCLUSIVO. Uma tarefa agendada na nuvem (Claude) lê essa anotação e avisa
+# o dono; os detalhes ele vê no portal ou rodando o script localmente.
+#
+# Quando nenhuma UC tem conta vencida, o próprio workflow se desativa
+# (`gh workflow disable`), e o disparo do pg_cron passa a ser recusado sem efeito.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Motivo do disparo'
+        required: false
+        default: 'Manual trigger'
+
+concurrency:
+  group: debitos-wealth
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # para se desativar quando não houver débito
+
+jobs:
+  verificar:
+    name: Verificar débitos da Wealth
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        working-directory: scraper
+        run: npm install
+
+      - name: Install Playwright Chromium
+        working-directory: scraper
+        run: npx playwright install chromium --with-deps
+
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Consultar o portal (só leitura, saída não publicada)
+        id: consulta
+        working-directory: scraper
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          DEBITOS_WEALTH_UCS: ${{ secrets.DEBITOS_WEALTH_UCS }}
+          HEADLESS: 'false'   # obrigatório: headless real é bloqueado pelo portal
+          TZ: America/Fortaleza
+        run: |
+          set +e
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" node verificar_debitos_wealth.js > /tmp/debitos-wealth.log 2>&1
+          codigo=$?
+          echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
+          echo "Consulta terminou com código $codigo (0 = sem débitos, 2 = há débitos, outro = inconclusivo)."
+
+      - name: Publicar status
+        env:
+          CODIGO: ${{ steps.consulta.outputs.codigo }}
+        run: |
+          case "$CODIGO" in
+            0) status=SEM_DEBITOS ;;
+            2) status=HA_DEBITOS ;;
+            *) status=INCONCLUSIVO ;;
+          esac
+          hoje=$(TZ=America/Fortaleza date +%F)
+          echo "::notice title=RESULTADO::$status $hoje"
+          printf '## Débitos Cosern — Wealth Energy\n\n**%s** (%s)\n' "$status" "$hoje" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Desativar este workflow (sem débitos)
+        if: steps.consulta.outputs.codigo == '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow disable debitos-wealth.yml --repo "$GITHUB_REPOSITORY"
+
+      - name: Falhar se a consulta foi inconclusiva
+        if: steps.consulta.outputs.codigo != '0' && steps.consulta.outputs.codigo != '2'
+        run: exit 1
