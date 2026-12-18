@@ -2752,7 +2752,8 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                                         numero_uc: formData.numero_uc,
                                                         usina_id: formData.usina_id,
                                                         titular_fatura_id: formData.titular_fatura_id,
-                                                        tipo_unidade: formData.tipo_unidade
+                                                        tipo_unidade: formData.tipo_unidade,
+                                                        status: formData.status
                                                     }}
                                                     usinas={usinas}
                                                     subscribers={subscribers}

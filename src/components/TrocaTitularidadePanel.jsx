@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
-import { ArrowRight, Loader2, RefreshCcw, AlertCircle, CheckCircle, Clock } from 'lucide-react';
+import { ArrowRight, Loader2, RefreshCcw, AlertCircle, CheckCircle, Clock, Bot } from 'lucide-react';
+import { resumoRoboVinculo } from '../lib/roboVinculo';
+import { textoProximoCorte } from '../lib/quinzenaRateio';
 
 // Troca de titularidade (TT) da UC para o titular da UG da usina de
 // autoconsumo remoto. O processo vive em uc_transferencias_titularidade e so
@@ -40,7 +42,11 @@ const EVENTOS = {
     auditoria_aberta: 'Auditoria aberta: o CRM não tinha conta em atraso',
     auditoria_resolvida: 'Auditoria concluída',
     reconferencia_alerta: 'Reconferência: conferir no portal',
-    reconferencia_erro: 'Reconferência do robô falhou'
+    reconferencia_erro: 'Reconferência do robô falhou',
+    robo_vinculo: 'Iniciada pelo robô de vínculo (usina pela ordem de prioridade)',
+    aguarda_quinzena: 'Aguarda o corte da quinzena da Lista de Rateio',
+    lista_rateio: 'Entrou no card da Lista de Rateio',
+    lista_rateio_pendente: 'Lista de Rateio pendente (havia lista em processamento)'
 };
 
 const label = { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: '0.4rem' };
@@ -61,6 +67,8 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
     const [ugNumero, setUgNumero] = useState('');
     // Lista de rateio gerada por esta TT (a distribuidora só compensa a UC depois dela).
     const [rateio, setRateio] = useState(null);
+    // Registro do robô de vínculo (uc_robo_vinculo): situação e motivo da última tentativa.
+    const [robo, setRobo] = useState(null);
     const [carregando, setCarregando] = useState(true);
     const [agindo, setAgindo] = useState(false);
     const [notaAuditoria, setNotaAuditoria] = useState('');
@@ -95,6 +103,8 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
         }
         const atual = data?.[0] || null;
         setTt(atual);
+        const { data: rv } = await supabase.from('uc_robo_vinculo').select('*').eq('uc_id', ucId).maybeSingle();
+        setRobo(rv || null);
         if (atual) {
             const [ev, ug] = await Promise.all([
                 supabase.from('uc_transferencias_titularidade_eventos')
@@ -164,6 +174,23 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
         if (r.ok) setUsinaId('');
     };
 
+    const vincularAutomatico = async () => {
+        const ok = await showConfirm(
+            `O robô escolhe a usina de maior prioridade com vaga para a UC ${uc.numero_uc}. Em autoconsumo remoto inicia a troca de titularidade (o robô do portal protocola sozinho); senão vincula direto em Lista de Rateio. Sem titular da conta, assume o próprio assinante. Seguir?`,
+            'Vincular automaticamente'
+        );
+        if (!ok) return;
+        const r = await rpc('fn_robo_vincular_uc', { p_uc_id: uc.id });
+        if (!r.ok) return;
+        if (r.data?.ok) {
+            showAlert(r.data.acao === 'tt'
+                ? `TT iniciada para a ${r.data.usina}. O robô protocola o pedido no portal.`
+                : `UC vinculada à ${r.data.usina}; entra na próxima lista de rateio.`, 'success');
+        } else {
+            showAlert(r.data?.motivo || 'O robô não conseguiu vincular a UC.', 'warning');
+        }
+    };
+
     const resolverAuditoria = async () => {
         if (!notaAuditoria.trim()) { showAlert('Descreva o que a auditoria apurou antes de concluir.', 'warning'); return; }
         const r = await rpc('fn_tt_auditoria_resolver', { p_tt_id: tt.id, p_nota: notaAuditoria }, 'Auditoria concluída.');
@@ -217,6 +244,8 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
 
     const usinasAcr = usinas.filter(u => u.modalidade === 'auto_consumo_remoto');
     const st = tt ? STATUS_TT[tt.status] : null;
+    const rb = resumoRoboVinculo(robo);
+    const podeRobo = podeIniciar && (uc.status || 'em_ativacao') === 'em_ativacao';
 
     return (
         <div style={{ marginTop: '1rem', background: '#fff', border: '1.5px solid #ddd6fe', borderRadius: '12px', padding: '1.1rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
@@ -230,6 +259,41 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
                     </span>
                 )}
             </div>
+
+            {/* ---- Robô de vínculo ---- */}
+            {(rb || podeRobo) && (
+                <div style={{ background: rb?.tom === 'alerta' ? '#fffbeb' : '#f5f3ff', border: `1px solid ${rb?.tom === 'alerta' ? '#fde68a' : '#ddd6fe'}`, borderRadius: '8px', padding: '0.8rem', fontSize: '0.82rem', color: rb?.tom === 'alerta' ? '#92400e' : '#4c1d95', lineHeight: 1.5, display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}>
+                        <Bot size={15} /> {rb ? rb.titulo : 'Robô de vínculo'}
+                    </div>
+                    {rb ? (
+                        <>
+                            {rb.motivo && <div>{rb.motivo}</div>}
+                            {rb.avisos.map(a => <div key={a}>{a}</div>)}
+                            {rb.descartes.length > 0 && (
+                                <div>
+                                    <div style={{ fontWeight: 600 }}>Usinas puladas (pela ordem de prioridade):</div>
+                                    <ul style={{ margin: '0.2rem 0 0', paddingLeft: '1.1rem' }}>
+                                        {rb.descartes.map(d => <li key={d}>{d}</li>)}
+                                    </ul>
+                                </div>
+                            )}
+                            <div style={{ fontSize: '0.75rem', opacity: 0.8 }}>
+                                Última tentativa: {fmtData(rb.atualizadoEm)} · {rb.tentativas} tentativa(s){rb.tom === 'alerta' ? ' · o robô tenta de novo todo dia' : ''}
+                            </div>
+                        </>
+                    ) : (
+                        <div>Quando o assinante assina o contrato, o robô escolhe a usina de maior prioridade com vaga e inicia a troca de titularidade sozinho.</div>
+                    )}
+                    {podeRobo && (
+                        <div>
+                            <button type="button" disabled={agindo} onClick={vincularAutomatico} style={{ ...botao('#7c3aed', false), opacity: agindo ? 0.5 : 1 }}>
+                                {agindo ? <Loader2 size={14} className="spin" /> : <Bot size={14} />} Vincular automaticamente
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
 
             {/* ---- Sem TT aberta: iniciar ---- */}
             {!aberta && podeIniciar && (
@@ -347,7 +411,11 @@ export default function TrocaTitularidadePanel({ uc, usinas, subscribers, onUcAt
                                        cancelada: 'Card cancelado.' }[rateio.status] || rateio.status}
                                 </div>
                             ) : (
-                                <div>Ainda sem card: a usina tem uma lista em processamento na concessionária. O card novo nasce quando ela fechar.</div>
+                                <div>
+                                    {uc.status === 'aguardando_conexao'
+                                        ? `Ainda sem card: a lista sai por quinzena (dia 16 e último dia do mês), juntando todas as UCs do período. ${textoProximoCorte()}. Para antecipar, use "Processar lista agora" na tela Lista de Rateio.`
+                                        : 'Sem card de lista de rateio ligado a esta TT.'}
+                                </div>
                             )}
                             <div style={{ color: '#a16207' }}>Enquanto a lista não for aprovada, a UC fica em Lista de Rateio.</div>
                         </div>

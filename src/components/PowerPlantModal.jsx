@@ -3237,9 +3237,9 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
         }
 
         const confirmed = await showConfirm(
-            `Gerar a Lista de Rateio da usina "${formData.name}"?\n\nO cálculo usa os dados SALVOS da usina e das UCs: se alterou a ordem de prioridade, o tipo de rateio ou o saldo remanescente, salve antes. Entram as UCs Ativas, Em Atraso e Lista de Rateio, mais a geradora. Se já existir um card "Criada" desta usina, ele é atualizado em vez de duplicado.`,
-            'Gerar Lista de Rateio',
-            'Sim, Gerar',
+            `Processar agora a Lista de Rateio da usina "${formData.name}"? (sem esperar o corte da quinzena, dia 16 e último dia do mês)\n\nO cálculo usa os dados SALVOS da usina e das UCs: se alterou a ordem de prioridade, o tipo de rateio ou o saldo remanescente, salve antes. Entram as UCs Ativas, Em Atraso e Lista de Rateio, mais a geradora. Se já existir um card "Criada" desta usina, ele é atualizado em vez de duplicado.`,
+            'Processar lista agora',
+            'Sim, processar',
             'Cancelar'
         );
         if (!confirmed) return;
@@ -5516,7 +5516,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                                     cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8rem', fontWeight: 700
                                                 }}
                                             >
-                                                <FileText size={16} /> Criar Lista de Rateio
+                                                <FileText size={16} /> Processar lista agora
                                             </button>
                                         </div>
                                     </div>

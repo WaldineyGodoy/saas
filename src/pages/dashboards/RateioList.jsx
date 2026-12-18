@@ -6,8 +6,9 @@ import RateioListModal from '../../components/RateioListModal';
 import { ALERTA_PRAZO } from '../../lib/rateioPrazo';
 import {
     FileText, Clock, CheckCircle, Zap, Users, Calendar, Hash,
-    Search, LayoutList, Columns, RefreshCw, Trash2, AlertTriangle, XCircle
+    Search, LayoutList, Columns, RefreshCw, Trash2, AlertTriangle, XCircle, Send
 } from 'lucide-react';
+import { proximoCorte } from '../../lib/quinzenaRateio';
 import {
     DndContext, PointerSensor, useSensor, useSensors,
     closestCorners, DragOverlay
@@ -306,8 +307,11 @@ function KanbanColumn({ status, rateios, onCardClick, onDelete }) {
 /* ── Main Component ─────────────────────────────────────────────── */
 export default function RateioList() {
     const { branding } = useBranding();
-    const { showAlert } = useUI();
+    const { showAlert, showConfirm } = useUI();
     const [rateios, setRateios] = useState([]);
+    const [processando, setProcessando] = useState(false);
+    // UCs em Lista de Rateio que ainda não estão em card (esperam o corte da quinzena).
+    const [usinasEmEspera, setUsinasEmEspera] = useState(0);
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState('kanban');
     const [searchTerm, setSearchTerm] = useState('');
@@ -330,6 +334,8 @@ export default function RateioList() {
                 .order('created_at', { ascending: false });
             if (error) throw error;
             setRateios(data || []);
+            const { data: espera } = await supabase.rpc('fn_rateio_usinas_em_espera');
+            setUsinasEmEspera(Array.isArray(espera) ? espera.length : 0);
         } catch (err) {
             console.error('Error fetching rateios:', err);
             showAlert('Erro ao carregar listas de rateio.', 'error');
@@ -339,6 +345,26 @@ export default function RateioList() {
     };
 
     useEffect(() => { fetchRateios(); }, []);
+
+    // Lista por quinzena (18/12/2026): o card sai sozinho no dia 16 e no último
+    // dia do mês. Este botão antecipa o corte para todas as usinas em espera.
+    const processarAgora = async () => {
+        const ok = await showConfirm(
+            'Gerar agora a Lista de Rateio de todas as usinas com UCs em "Lista de Rateio" que ainda não estão em card? Sai um card por usina (ou o card "Criada" existente é atualizado). Usina com lista em processamento na concessionária recebe o card quando ela fechar.',
+            'Processar lista agora',
+            'Sim, processar',
+            'Cancelar'
+        );
+        if (!ok) return;
+        setProcessando(true);
+        const { data, error } = await supabase.rpc('fn_rateio_processar_agora');
+        setProcessando(false);
+        if (error) { showAlert('Erro ao processar: ' + error.message, 'error'); return; }
+        showAlert(data > 0 ? `${data} card(s) de Lista de Rateio gerado(s) ou atualizado(s).` : 'Nenhum card novo: as usinas em espera têm lista em processamento na concessionária (o card sai quando ela fechar) ou não há UC esperando.', data > 0 ? 'success' : 'warning');
+        fetchRateios();
+    };
+    const corte = proximoCorte();
+    const corteTexto = `${String(corte.getDate()).padStart(2, '0')}/${String(corte.getMonth() + 1).padStart(2, '0')}`;
 
     /* ── Filtering ─────────────────────────────────────────────── */
     const filtered = rateios.filter(r => {
@@ -472,7 +498,24 @@ export default function RateioList() {
                     <p style={{ margin: '0.25rem 0 0', fontSize: '0.85rem', color: '#64748b' }}>
                         Gerencie e acompanhe os rateios das usinas
                     </p>
+                    <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: '#475569' }}>
+                        Lista por quinzena: próximo corte automático em <b>{corteTexto}</b>
+                        {usinasEmEspera > 0 ? ` · ${usinasEmEspera} usina(s) com UC esperando` : ' · nenhuma UC esperando'}
+                    </p>
                 </div>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                    onClick={processarAgora}
+                    disabled={processando}
+                    style={{
+                        display: 'flex', alignItems: 'center', gap: '0.4rem',
+                        padding: '0.55rem 1rem', background: primaryColor,
+                        border: 'none', borderRadius: '10px', opacity: processando ? 0.6 : 1,
+                        cursor: 'pointer', fontSize: '0.82rem', color: 'white', fontWeight: 700
+                    }}
+                >
+                    <Send size={14} /> {processando ? 'Processando…' : 'Processar lista agora'}
+                </button>
                 <button
                     onClick={fetchRateios}
                     style={{
@@ -484,6 +527,7 @@ export default function RateioList() {
                 >
                     <RefreshCw size={14} /> Atualizar
                 </button>
+                </div>
             </div>
 
             {/* ── Summary Cards ────────────────────────────────── */}
