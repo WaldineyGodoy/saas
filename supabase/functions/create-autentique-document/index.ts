@@ -1,6 +1,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import { requireInternoOuServidor } from '../_shared/auth.ts'
+import {
+    apagarDocumentoDocumenso, criarDocumentoDocumenso, lerConfigDocumenso, provedorDoFluxo,
+    type Fluxo, type Provedor,
+} from '../_shared/documenso.ts'
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -28,6 +32,97 @@ const extractAllLinks = (signatures: any[]) => {
         short_link: s?.link?.short_link ?? null
     }));
 };
+
+/** E-mail do signatário no cadastro (o Documenso exige um). */
+async function emailDoSignatario(admin: any, signerType: string, signerId: string): Promise<string | null> {
+    const tabela: Record<string, string> = {
+        subscriber: 'subscribers',
+        supplier: 'suppliers',
+        lead: 'leads',
+        originador: 'originators_v2',
+    };
+    try {
+        if (signerType === 'consumer_unit') {
+            // Sem embed: consumer_units tem dois FKs para subscribers (PGRST201).
+            const { data: uc } = await admin.from('consumer_units')
+                .select('subscriber_id').eq('id', signerId).maybeSingle();
+            if (!uc?.subscriber_id) return null;
+            const { data } = await admin.from('subscribers')
+                .select('email').eq('id', uc.subscriber_id).maybeSingle();
+            return data?.email ?? null;
+        }
+        const t = tabela[signerType];
+        if (!t) return null;
+        const { data } = await admin.from(t).select('email').eq('id', signerId).maybeSingle();
+        return data?.email ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Mesmo contrato da Autentique (documentId, url, signingLinkFound, links), com
+ * o documento no Documenso: um link por signatário, na ordem recebida. As
+ * posições vêm no formato da Autentique (x, y, z).
+ */
+async function criarNoDocumenso(admin: any, p: {
+    documentName: string; signers: any[]; fileBase64: string; signerId: string; signerType: string;
+}) {
+    const cfg = await lerConfigDocumenso(admin);
+    const signatureId = crypto.randomUUID();
+
+    // E-mail do cadastro só quando há um signatário: com vários (termo de TT),
+    // o signerId é a UC e o e-mail do cadastro não é o de cada pessoa.
+    const emailCadastro = p.signers.length === 1 && !p.signers[0]?.email
+        ? await emailDoSignatario(admin, p.signerType, p.signerId)
+        : null;
+
+    const doc = await criarDocumentoDocumenso(cfg, {
+        titulo: String(p.documentName).replace(/\.pdf$/i, ''),
+        pdfBase64: p.fileBase64,
+        chaveEmail: p.signerId,
+        externalId: signatureId,
+        signatarios: p.signers.map((s: any) => ({
+            nome: s?.name || 'Signatário',
+            email: s?.email || emailCadastro,
+            // Autentique: SIGN assina; RECOGNIZE/APPROVE só reconhece.
+            papel: s?.action && s.action !== 'SIGN' ? 'APPROVER' : 'SIGNER',
+            posicoes: Array.isArray(s?.positions) ? s.positions : [],
+        })),
+    });
+
+    const primeiro = doc.links[0];
+    const { error: dbError } = await admin.from('signatures').insert({
+        id: signatureId,
+        signer_id: p.signerId,
+        signer_type: p.signerType,
+        provedor: 'documenso',
+        autentique_doc_id: doc.guardado,
+        autentique_url: primeiro.url,
+        document_name: p.documentName,
+        status: 'pending',
+        metadata: {
+            provedor: 'documenso',
+            documenso_id: doc.id,
+            envelope_id: doc.envelopeId,
+            recipient_token: primeiro.token,
+            signatarios: doc.links.map((l) => ({ nome: l.nome, token: l.token, url: l.url, email_real: l.emailReal })),
+        }
+    });
+    if (dbError) {
+        await apagarDocumentoDocumenso(cfg, doc.id).catch(() => null);
+        throw dbError;
+    }
+
+    return {
+        success: true,
+        provedor: 'documenso',
+        documentId: doc.guardado,
+        url: primeiro.url,
+        signingLinkFound: true,
+        links: doc.links.map((l) => ({ name: l.nome, public_id: l.token, short_link: l.url }))
+    };
+}
 
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
@@ -58,6 +153,24 @@ serve(async (req) => {
 
         if (!documentName || !signers || !fileBase64 || !signerId || !signerType) {
             throw new Error('Parâmetros obrigatórios ausentes.');
+        }
+
+        // Provedor: quem chama pode pedir um ('provedor'); senão vale o que
+        // está configurado para o fluxo ('crm' por padrão; a adesão do
+        // assinante e o aditivo do app mandam fluxo 'adesao').
+        const fluxo: Fluxo = body.fluxo === 'adesao' ? 'adesao' : 'crm';
+        const provedor: Provedor = body.provedor === 'documenso' || body.provedor === 'autentique'
+            ? body.provedor
+            : await provedorDoFluxo(supabaseAdmin, fluxo);
+
+        if (provedor === 'documenso') {
+            const resposta = await criarNoDocumenso(supabaseAdmin, {
+                documentName, signers, fileBase64, signerId, signerType
+            });
+            return new Response(JSON.stringify(resposta), {
+                headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                status: 200
+            });
         }
 
         const { data: config, error: configError } = await supabaseAdmin
@@ -186,7 +299,7 @@ serve(async (req) => {
             (docData.signatures || []).some((s: any) => s?.link?.short_link) ? docData.signatures : debugSignatures
         );
 
-        return new Response(JSON.stringify({ success: true, documentId, url: finalUrl, signingLinkFound: !!signingLink, links }), {
+        return new Response(JSON.stringify({ success: true, provedor: 'autentique', documentId, url: finalUrl, signingLinkFound: !!signingLink, links }), {
             headers: { ...corsHeaders, 'Content-Type': 'application/json' },
             status: 200
         });

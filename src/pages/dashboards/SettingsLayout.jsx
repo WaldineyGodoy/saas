@@ -4,6 +4,7 @@ import { Users, Code, CreditCard, Palette, Mail, Zap, Bell, Wrench, Layers, IdCa
 import PlansServicesSettings from '../settings/PlansServicesSettings';
 import UserProfilesSettings from '../settings/UserProfilesSettings';
 import IntegrationSettings from '../settings/IntegrationSettings';
+import AssinaturaEletronicaSettings from '../settings/AssinaturaEletronicaSettings';
 import CustomizationSettings from '../settings/CustomizationSettings';
 import EnergyAccountSettings from '../settings/EnergyAccountSettings';
 import NotificationHubSettings from '../settings/NotificationHubSettings';
@@ -21,7 +22,7 @@ export default function SettingsLayout() {
         { id: 'energy', label: 'Conta de Energia', icon: Zap, desc: 'Regras de Faturamento' },
         { id: 'servicos', label: 'Serviços', icon: Wrench, desc: 'Valores padrão de O&M' },
         { id: 'branding', label: 'Padronização', icon: Palette, desc: 'Identidade Visual e Marca' },
-        { id: 'autentique', label: 'Assinatura Eletrônica', icon: Code, desc: 'Configuração Autentique' },
+        { id: 'autentique', label: 'Assinatura Eletrônica', icon: Code, desc: 'Autentique e Documenso' },
         { id: 'cpfhub', label: 'Consulta de CPF', icon: IdCard, desc: 'Nome e nascimento pelo CPF (CPFHub)' },
     ];
 
@@ -43,7 +44,7 @@ export default function SettingsLayout() {
             case 'branding':
                 return <CustomizationSettings />;
             case 'autentique':
-                return <IntegrationSettings serviceName="autentique_api" title="Assinatura Eletrônica" description="Configuração da API Autentique (GraphQL)" />;
+                return <AssinaturaEletronicaSettings />;
             case 'cpfhub':
                 // A chave vai em "API Key". Limites do uso publico (IP/hora,
                 // teto diario de creditos, liga/desliga) ficam em "Variáveis":

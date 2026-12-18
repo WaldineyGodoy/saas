@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Button, Card, Divider, Empty, Icon, KeyValue, Loading, Screen, SectionLabel } from '../../components/ui';
 import { gerarTermoAditivo, lerConta, usePlanosParaUc, type PlanoUc } from '../../lib/api';
+import { ehDocumenso, paramDocumentos } from '../../lib/assinatura';
 import { escolherFoto as pegarFoto, escolherPdf as pegarPdf, fotografar as tirarFoto, type Arquivo } from '../../lib/captura';
 import { contaParaPedido, LIGACAO, mensagemDeErro, type ContaLida } from '../../lib/conta';
 import { fmtPct } from '../../lib/format';
@@ -48,7 +49,22 @@ export default function NovaUc() {
   const escolherFoto = () => ler(pegarFoto);
   const escolherPdf = () => ler(pegarPdf);
 
+  // Voltou da assinatura dentro do app (Documenso): a situacao pode ter mudado.
+  const voltouDaAssinatura = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (!voltouDaAssinatura.current) return;
+    voltouDaAssinatura.current = false;
+    qc.invalidateQueries({ queryKey: ['pedidos-uc'] });
+    qc.invalidateQueries({ queryKey: ['ucs'] });
+  }, [qc]));
+
   const abrirTermo = async (url: string) => {
+    // Documenso: o termo abre e e assinado dentro do app.
+    if (ehDocumenso(url)) {
+      voltouDaAssinatura.current = true;
+      router.push({ pathname: '/assinar', params: { docs: paramDocumentos([{ tipo: 'aditivo_uc', titulo: 'Termo aditivo da nova UC', url }]) } });
+      return;
+    }
     await WebBrowser.openBrowserAsync(url);
     // Voltou do navegador: a situacao do pedido pode ter mudado.
     qc.invalidateQueries({ queryKey: ['pedidos-uc'] });

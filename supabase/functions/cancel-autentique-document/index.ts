@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
+import { apagarDocumentoDocumenso, ehDocumenso, idDoDocumenso, lerConfigDocumenso } from '../_shared/documenso.ts'
 
 /**
  * Cancela um contrato pendente na Autentique.
@@ -81,37 +82,44 @@ serve(async (req) => {
         }
 
         // --- Configuração da Autentique ---
-        const { data: config, error: configError } = await supabaseAdmin
-            .from('integrations_config')
-            .select('*')
-            .eq('service_name', 'autentique_api')
-            .single();
+        if (assinatura.provedor === 'documenso' || ehDocumenso(assinatura.autentique_doc_id)) {
+            // Documenso: apagar um documento pendente invalida o link, como na Autentique.
+            const cfg = await lerConfigDocumenso(supabaseAdmin);
+            const ok = await apagarDocumentoDocumenso(cfg, idDoDocumenso(assinatura.autentique_doc_id));
+            if (!ok) throw new Error('O Documenso não confirmou o cancelamento do documento.');
+        } else {
+            const { data: config, error: configError } = await supabaseAdmin
+                .from('integrations_config')
+                .select('*')
+                .eq('service_name', 'autentique_api')
+                .single();
 
-        if (configError || !config) throw new Error('Configuração da Autentique não encontrada.');
+            if (configError || !config) throw new Error('Configuração da Autentique não encontrada.');
 
-        const isSandbox = config.environment === 'sandbox';
-        const endpoint = isSandbox ? config.sandbox_endpoint_url : config.endpoint_url;
-        const apiKey = isSandbox ? config.sandbox_api_key : config.api_key;
+            const isSandbox = config.environment === 'sandbox';
+            const endpoint = isSandbox ? config.sandbox_endpoint_url : config.endpoint_url;
+            const apiKey = isSandbox ? config.sandbox_api_key : config.api_key;
 
-        const mutation = `mutation DeleteDocument($id: UUID!) { deleteDocument(id: $id) }`;
+            const mutation = `mutation DeleteDocument($id: UUID!) { deleteDocument(id: $id) }`;
 
-        const resposta = await fetch(endpoint, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: mutation, variables: { id: assinatura.autentique_doc_id } })
-        });
+            const resposta = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: mutation, variables: { id: assinatura.autentique_doc_id } })
+            });
 
-        const resultado = await resposta.json();
-        if (resultado.errors) {
-            throw new Error(`Autentique: ${resultado.errors[0].message}`);
-        }
+            const resultado = await resposta.json();
+            if (resultado.errors) {
+                throw new Error(`Autentique: ${resultado.errors[0].message}`);
+            }
 
-        // A Autentique responde `true`. Um `false` significa que ela não
-        // apagou — carimbar 'canceled' aqui deixaria o CRM dizendo uma coisa
-        // e a Autentique outra, que é justamente o histórico falso que esta
-        // função existe para acabar.
-        if (resultado.data?.deleteDocument !== true) {
-            throw new Error('A Autentique não confirmou o cancelamento do documento.');
+            // A Autentique responde `true`. Um `false` significa que ela não
+            // apagou — carimbar 'canceled' aqui deixaria o CRM dizendo uma coisa
+            // e a Autentique outra, que é justamente o histórico falso que esta
+            // função existe para acabar.
+            if (resultado.data?.deleteDocument !== true) {
+                throw new Error('A Autentique não confirmou o cancelamento do documento.');
+            }
         }
 
         const { error: updateError } = await supabaseAdmin

@@ -66,6 +66,15 @@ verify_jwt = true
 [functions.autentique-webhook]
 verify_jwt = false
 
+# Chamado pelo Documenso (sem JWT). O portao e o segredo X-Documenso-Secret,
+# conferido contra integrations_config(documenso_api).secret_key.
+[functions.documenso-webhook]
+verify_jwt = false
+
+# Teste de conexao da tela de Configuracoes; requireAdmin dentro da funcao.
+[functions.documenso-conexao]
+verify_jwt = true
+
 # Chamada pela página pública de adesão, que roda como visitante anônimo.
 [functions.onboarding-finalizar]
 verify_jwt = false
