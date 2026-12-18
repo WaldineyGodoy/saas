@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import * as R from '../supabase/functions/_shared/onboarding-regras';
-import { htmlEmailContrato } from '../supabase/functions/_shared/email-contrato';
+import { htmlEmailAdesaoIniciada, htmlEmailContrato } from '../supabase/functions/_shared/email-contrato';
 
 describe('regras do onboarding', () => {
   test('aceita pdf de 1 MB', () => expect(R.validarArquivo({ mime: 'application/pdf', tamanho: 1_000_000 })).toBeNull());
@@ -68,4 +68,16 @@ describe('decidirPerfil: adesao nunca sobrescreve perfil existente', () => {
     expect(R.decidirPerfil({ perfilExistente: null })).toEqual({ acao: 'criar' }));
   test('sem perfil (undefined) -> criar', () =>
     expect(R.decidirPerfil({ perfilExistente: undefined })).toEqual({ acao: 'criar' }));
+});
+
+describe('aviso da adesão iniciada pelo parceiro', () => {
+  test('e-mail: texto do dono, com "este e-mail"', () => expect(R.textoAdesaoIniciada('Carla Mendes')).toBe(
+    'Sua adesão para receber desconto na sua conta de energia foi iniciada por Carla Mendes. Continue no app B2W com este e-mail, para aceitar o benefício.'));
+  test('WhatsApp: e-mail escrito e link do app', () => {
+    const t = R.textoWhatsappAdesaoIniciada('Carla Mendes', 'cliente@example.com');
+    expect(t).toContain('com o e-mail cliente@example.com');
+    expect(t).toContain('https://apps.b2wenergia.com.br/');
+  });
+  test('sem nome do parceiro', () => expect(R.textoAdesaoIniciada(null)).toContain('iniciada por um parceiro B2W.'));
+  test('e-mail escapa o nome', () => expect(htmlEmailAdesaoIniciada({ nome: '<b>x</b>', texto: 't', link: R.APP_URL })).not.toContain('<b>'));
 });

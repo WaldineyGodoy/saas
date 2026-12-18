@@ -297,7 +297,8 @@ export async function enviarDocumentoAdesao(
 }
 
 export type ContratoGerado = {
-  /** Link (curto) do contrato: o mesmo que foi por WhatsApp e e-mail. */
+  /** Link (curto) do contrato: o mesmo que foi por WhatsApp e e-mail. Na
+   *  adesão assistida o parceiro recebe só o endereço do app. */
   link: string;
   provedor: 'autentique' | 'documenso';
   /** Links diretos de cada documento, na ordem de assinar (contrato, procuração). */

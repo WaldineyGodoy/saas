@@ -54,13 +54,16 @@ export const textoConviteParceiro = (nome: string | undefined | null, link: stri
     + `sem obra e sem instalar nada. Faça sua simulação e assine pelo meu link: ${link}`;
 };
 
-/** Mensagem do parceiro para o cliente assinar o contrato da adesão
- *  assistida (o link é o da Autentique, em nome do cliente). */
-export const textoContratoCliente = (cliente: string | undefined | null, link: string) => {
-  if (!link) return '';
+/** Webapp: abre o app no navegador e mostra os selos das lojas. */
+export const APP_URL = 'https://apps.b2wenergia.com.br/';
+
+/** Mensagem do parceiro para o cliente continuar a adesão assistida. Leva ao
+ *  app, nunca ao link de assinatura: só o cliente assina (23/12/2026). Mesmo
+ *  texto do aviso do servidor (textoAdesaoIniciada, onboarding-regras.ts). */
+export const textoContinuarAdesao = (cliente?: string | null, parceiro?: string | null, email?: string | null) => {
   const n = primeiro(cliente);
-  return `${n ? `Oi, ${n}!` : 'Oi!'} Sua adesão à energia por assinatura da B2W Energia está pronta. `
-    + `Falta só você assinar o contrato, pelo celular: ${link}`;
+  return `${n ? `Oi, ${n}!` : 'Oi!'} Sua adesão para receber desconto na sua conta de energia foi iniciada por ${(parceiro || '').trim() || 'um parceiro B2W'}. `
+    + `Continue no app B2W com ${email ? `o e-mail ${email}` : 'o e-mail do seu cadastro'}, para aceitar o benefício: ${APP_URL}`;
 };
 
 /** wa.me para um celular do banco (DDD + número, sem o 55). */
