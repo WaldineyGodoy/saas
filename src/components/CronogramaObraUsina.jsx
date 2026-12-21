@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HardHat, Pause, Play } from 'lucide-react';
+import { useUI } from '../contexts/UIContext';
 import {
     textoItem, resumoCronograma, diasAte, formatarData, hojeISO,
     iniciarCronograma, alterarInicio, suspenderCronograma, retomarCronograma,
@@ -43,6 +44,7 @@ const botao = (cor, fundo) => ({
 });
 
 export default function CronogramaObraUsina({ value, onChange, statusUsina, onStatusChange }) {
+    const { showConfirm } = useUI();
     const cronograma = value || {};
     const resumo = resumoCronograma(cronograma);
     const [dataInicio, setDataInicio] = useState(hojeISO());
@@ -51,7 +53,7 @@ export default function CronogramaObraUsina({ value, onChange, statusUsina, onSt
 
     // Grava sobre o item GRAVADO (nunca sobre a previsão efetiva da tela, que
     // já soma a suspensão em curso; gravá-la empurraria o prazo duas vezes).
-    const atualizarItem = (itemId, patch) => {
+    const atualizarItem = async (itemId, patch) => {
         const gravado = cronograma.itens?.[itemId] || {};
         const novo = { ...gravado, ...patch };
         if ('previsto_para' in patch) novo.previsto_para = previsaoParaGravar(cronograma, patch.previsto_para);
@@ -61,27 +63,37 @@ export default function CronogramaObraUsina({ value, onChange, statusUsina, onSt
             ...cronograma,
             itens: { ...(cronograma.itens || {}), [itemId]: novo }
         };
+        // A etapa alterada entra já; as perguntas abaixo só acrescentam a ela.
+        onChange(proximo);
         // Ao concluir uma etapa, oferece concluir as anteriores ainda pendentes,
         // com a data de hoje (a data desta alteração).
         if (patch.status === 'concluido' && gravado.status !== 'concluido') {
             const pendentes = anterioresPendentes(proximo, itemId);
             if (pendentes.length) {
-                const nomes = ETAPAS_OBRA.flatMap(e => e.itens).filter(d => pendentes.includes(d.id)).map(d => `• ${d.label}`);
-                const ok = window.confirm(
-                    `Há ${pendentes.length} etapa(s) anterior(es) ainda não concluída(s):\n\n${nomes.join('\n')}\n\n`
-                    + `Marcar também como concluída(s) em ${formatarData(hojeISO())}?`
+                const nomes = ETAPAS_OBRA.flatMap(e => e.itens).filter(d => pendentes.includes(d.id)).map(d => d.label);
+                const uma = nomes.length === 1;
+                const ok = await showConfirm(
+                    uma ? 'Esta etapa anterior ainda não foi concluída:' : `Estas ${nomes.length} etapas anteriores ainda não foram concluídas:`,
+                    uma ? 'Concluir também a etapa anterior?' : 'Concluir também as etapas anteriores?',
+                    uma ? 'Concluir as duas' : 'Concluir todas',
+                    'Só a que marquei',
+                    { itens: nomes, nota: `Data de conclusão: ${formatarData(hojeISO())}.` }
                 );
-                if (ok) proximo = concluirAnteriores(proximo, itemId, hojeISO());
+                if (ok) {
+                    proximo = concluirAnteriores(proximo, itemId, hojeISO());
+                    onChange(proximo);
+                }
             }
         }
-        onChange(proximo);
         // Concluir "Início de Geração" (direto ou pelas anteriores) oferece passar
         // a usina para Gerando. O status só grava ao salvar a usina.
         if (onStatusChange && STATUS_ANTES_DE_GERAR.includes(statusUsina || 'pre_operacao')
             && concluiuInicioGeracao(cronograma, proximo)) {
-            const ok = window.confirm(
-                'Início de Geração concluído.\n\nMudar o status da usina para Gerando?\n'
-                + '(Ao salvar, as UCs vinculadas passam para Ativo.)'
+            const ok = await showConfirm(
+                'O Início de Geração foi concluído. Ao salvar a usina com o status Gerando, as UCs vinculadas passam para Ativo.',
+                'Mudar o status da usina para Gerando?',
+                'Mudar para Gerando',
+                'Manter o status'
             );
             if (ok) onStatusChange('gerando');
         }
