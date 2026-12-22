@@ -219,6 +219,12 @@ export async function criarDocumentoDocumenso(cfg: ConfigDocumenso, d: NovoDocum
     }
 }
 
+/** Status atual do documento no Documenso (PENDING, COMPLETED, REJECTED...). */
+export async function statusDocumentoDocumenso(cfg: ConfigDocumenso, id: number): Promise<string> {
+    const doc = await chamar(cfg, `/document/${id}`);
+    return String(doc?.status ?? '');
+}
+
 export async function apagarDocumentoDocumenso(cfg: ConfigDocumenso, id: number) {
     const r = await chamar(cfg, '/document/delete', {
         method: 'POST',

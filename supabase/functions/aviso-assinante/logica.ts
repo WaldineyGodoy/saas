@@ -74,3 +74,28 @@ export function telefoneParaEnvio(bruto: unknown): string | null {
     if ((d.length !== 12 && d.length !== 13) || !d.startsWith('55')) return null
     return d
 }
+
+/** Mensagens do aviso, na ordem: metadata.partes quando houver, senão o corpo inteiro. */
+export function partesDoAviso(body: unknown, metadata: unknown): string[] {
+    const p = (metadata as { partes?: unknown } | null)?.partes
+    const partes = Array.isArray(p) ? p.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : []
+    return partes.length ? partes : [String(body ?? '')]
+}
+
+/** Aviso de uma mensagem mantém a chave de sempre; em sequência, uma chave por mensagem. */
+export function chaveDaParte(logId: string, indice: number, total: number): string {
+    return total > 1 ? `aviso:${logId}:${indice + 1}` : `aviso:${logId}`
+}
+
+/** A pessoa respondeu no meio da sequência: o resto não sai, a Clara segue a conversa. */
+export function respondeuDepois(ultimaEntrada: string | null | undefined, inicio: string): boolean {
+    return !!ultimaEntrada && new Date(ultimaEntrada).getTime() > new Date(inicio).getTime()
+}
+
+/** Situação do documento no Documenso que impede o lembrete; null = continua pendente. */
+export function impedimentoNoDocumenso(status: unknown): string | null {
+    const s = String(status ?? '').toUpperCase()
+    if (s === 'COMPLETED') return 'ja_assinou'
+    if (s === 'REJECTED' || s === 'CANCELLED') return 'documento_recusado_ou_cancelado'
+    return null
+}

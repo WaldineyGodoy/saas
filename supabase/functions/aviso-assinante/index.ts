@@ -1,8 +1,10 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import { chamarFerramentaDeskcomm, configDeskcomm, type ConfigDeskcomm } from '../_shared/deskcomm-mcp.ts'
+import { idDoDocumenso, lerConfigDocumenso, statusDocumentoDocumenso } from '../_shared/documenso.ts'
 import {
-    conversaLivreParaAgente, decidirFalha, dentroDaJanela, expirado, jaEnviado, telefoneParaEnvio,
+    chaveDaParte, conversaLivreParaAgente, decidirFalha, dentroDaJanela, expirado, impedimentoNoDocumenso, jaEnviado,
+    partesDoAviso, respondeuDepois, telefoneParaEnvio,
 } from './logica.ts'
 
 /**
@@ -15,6 +17,10 @@ import {
  *   - cron aviso-assinante-varrer, a cada 10 min, com { varrer: true }, para retry e pending antigo.
  * Fora da janela do gatilho, o log fica em retry e sai quando a janela abrir. Idempotência pela
  * chave aviso:<log_id> no crm_start_conversation_and_send: nunca sai em dobro.
+ *
+ * Sequência (metadata.partes): uma mensagem por vez, com pausa; para se a pessoa responder.
+ * Lembrete de assinatura (metadata.tipo): confere no banco e no Documenso, antes de enviar,
+ * se o documento ainda está pendente.
  */
 
 const json = (status: number, body: unknown) =>
@@ -104,6 +110,7 @@ async function processar(supabase: any, cfg: ConfigDeskcomm, clara: { agente: st
     }
 
     const tentativas = Number(log.metadata?.tentativas ?? 0)
+    const progresso: any = {}
     try {
         if (expirado(log.created_at, new Date())) {
             exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: 'expirado' } }), 'marcar expirado')
@@ -126,54 +133,107 @@ async function processar(supabase: any, cfg: ConfigDeskcomm, clara: { agente: st
         const reservou = exige(await supabase.rpc('aviso_assinante_reservar', { p_log: id }), 'reservar')
         if (reservou.data !== true) return { log: id, pulado: 'reservado' }
 
-        let r: any
-        try {
-            r = await chamarFerramentaDeskcomm(cfg, 'crm_start_conversation_and_send', {
-                channel_session_id: clara.canal,
-                phone_number: telefone,
-                body: log.body,
-                idempotency_key: `aviso:${id}`,
-            })
-        } catch (e) {
-            const erro = String((e as Error)?.message ?? e).slice(0, 300)
-            if (jaEnviado(erro)) {
-                exige(await supabase.rpc('aviso_assinante_marcar', {
-                    p_log: id, p_status: 'sent',
-                    p_meta: { via: 'deskcomm', conversation_id: null, marcou_clara: false, obs: 'idempotency_conflict' },
-                }), 'marcar enviado (409)')
-                return { log: id, status: 'sent', obs: 'idempotency_conflict' }
+        const lembrete = log.metadata?.tipo === 'lembrete_assinatura'
+        if (lembrete) {
+            const motivo = await impedimentoDoLembrete(supabase, log)
+            if (motivo) {
+                exige(await supabase.rpc('aviso_assinante_marcar', { p_log: id, p_status: 'failed', p_meta: { erro: motivo } }), 'marcar impedimento')
+                return { log: id, status: 'failed', erro: motivo }
             }
-            throw e
         }
 
-        // A mensagem saiu: daqui em diante nada pode desfazer o 'sent'.
-        const conversa: string | null = r?.conversation_id ?? null
-        let marcou = false
-        let erroMarcar: string | undefined
-        if (conversa) {
-            try { marcou = await marcarParaClara(supabase, conversa, clara.agente) } catch (e) {
-                erroMarcar = String((e as Error)?.message ?? e).slice(0, 300)
+        const partes = partesDoAviso(log.body, log.metadata)
+        const inicio = String(log.metadata?.sequencia_inicio ?? new Date().toISOString())
+        progresso.sequencia_inicio = inicio
+        progresso.partes_enviadas = Number(log.metadata?.partes_enviadas ?? 0)
+        progresso.conversation_id = log.metadata?.conversation_id ?? null
+        progresso.marcou_clara = log.metadata?.marcou_clara ?? false
+
+        for (let i = progresso.partes_enviadas; i < partes.length; i++) {
+            if (i > 0) {
+                await new Promise((ok) => setTimeout(ok, 2500))
+                if (progresso.conversation_id && await respondeu(supabase, progresso.conversation_id, inicio)) {
+                    progresso.interrompida = 'pessoa_respondeu'
+                    break
+                }
+            }
+            try {
+                const r = await chamarFerramentaDeskcomm(cfg, 'crm_start_conversation_and_send', {
+                    channel_session_id: clara.canal,
+                    phone_number: telefone,
+                    body: partes[i],
+                    idempotency_key: chaveDaParte(id, i, partes.length),
+                })
+                // Contato pessoal: a ferramenta recusa sem lançar erro.
+                if (r?.permitido === false) throw new Error(`nao_permitido: ${r.motivo ?? ''}`)
+                progresso.conversation_id = r?.conversation_id ?? progresso.conversation_id
+            } catch (e) {
+                const erro = String((e as Error)?.message ?? e).slice(0, 300)
+                if (!jaEnviado(erro)) throw e
+                progresso.obs = 'idempotency_conflict'
+            }
+            progresso.partes_enviadas = i + 1
+            // Marca logo na primeira: se a pessoa responder no meio, já cai na Clara.
+            if (progresso.conversation_id && !progresso.marcou_clara) {
+                try { progresso.marcou_clara = await marcarParaClara(supabase, progresso.conversation_id, clara.agente) } catch (e) {
+                    progresso.erro_marcar = String((e as Error)?.message ?? e).slice(0, 300)
+                }
             }
         }
+
+        const conversa = progresso.conversation_id
+        const marcou = progresso.marcou_clara
         exige(await supabase.rpc('aviso_assinante_marcar', {
             p_log: id, p_status: 'sent',
-            p_meta: {
-                via: 'deskcomm', conversation_id: conversa, tentativas: tentativas + 1, aguardando_janela: false,
-                marcou_clara: marcou, ...(erroMarcar ? { erro_marcar: erroMarcar } : {}),
-            },
+            p_meta: { via: 'deskcomm', ...progresso, tentativas: tentativas + 1, aguardando_janela: false },
         }), 'marcar enviado')
+        if (lembrete) await historicoDoLembrete(supabase, log)
         return { log: id, status: 'sent', conversa, marcou_clara: marcou }
     } catch (e) {
         const erro = String((e as Error)?.message ?? e).slice(0, 300)
         const status = decidirFalha(tentativas + 1, erro)
         exige(await supabase.rpc('aviso_assinante_marcar', {
-            p_log: id, p_status: status, p_meta: { erro, tentativas: tentativas + 1 },
+            p_log: id, p_status: status, p_meta: { ...progresso, erro, tentativas: tentativas + 1 },
         }), 'marcar falha')
         if (status === 'failed') {
             try { await avisarFalha(supabase, log, erro) } catch { /* já está failed no log */ }
         }
         return { log: id, status, erro }
     }
+}
+
+/** Motivo para não lembrar (já assinou, saiu da ativação...). Lança se o Documenso não responder: vira retry. */
+async function impedimentoDoLembrete(supabase: any, log: any): Promise<string | null> {
+    const banco = exige(await supabase.rpc('lembrete_assinatura_impedimento', { p_log: log.id }), 'conferir lembrete')
+    if (banco.data) return banco.data
+    const docs = exige(await supabase.rpc('assinante_documentos_pendentes', { p_assinante: log.entity_id }), 'ler documentos')
+    const noDocumenso = (docs.data ?? []).filter((d: any) => d.provedor === 'documenso' && d.doc_id)
+    if (!noDocumenso.length) return null
+    const cfg = await lerConfigDocumenso(supabase)
+    for (const d of noDocumenso) {
+        const motivo = impedimentoNoDocumenso(await statusDocumentoDocumenso(cfg, idDoDocumenso(d.doc_id)))
+        if (motivo) return motivo
+    }
+    return null
+}
+
+async function respondeu(supabase: any, conversa: string, inicio: string): Promise<boolean> {
+    const { data, error } = await supabase.from('conversations').select('last_inbound_at').eq('id', conversa).maybeSingle()
+    if (error) throw new Error(`ler resposta: ${error.message}`)
+    return respondeuDepois(data?.last_inbound_at, inicio)
+}
+
+/** Registra o lembrete no histórico do assinante. Falha aqui não desfaz o envio. */
+async function historicoDoLembrete(supabase: any, log: any) {
+    const n = Number(log.metadata?.numero ?? 1)
+    const texto = `Clara enviou o lembrete ${n} de 3 para assinar contrato/procuração (WhatsApp, número principal).`
+        + (n >= 3 ? ' Foi o último lembrete automático: se não assinar, a equipe precisa falar com o assinante.' : '')
+    try {
+        await supabase.from('crm_history').insert({
+            entity_type: 'subscriber', entity_id: log.entity_id, content: texto,
+            metadata: { origem: 'lembrete_assinatura', notification_log_id: log.id, message: texto },
+        })
+    } catch { /* o envio já foi registrado no log */ }
 }
 
 /** Passagem explícita para a Clara (#4318), só se a conversa está livre de atendimento humano. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dentroDaJanela, decidirFalha, erroPermanente, MAX_TENTATIVAS, conversaLivreParaAgente, expirado, jaEnviado, telefoneParaEnvio } from '../supabase/functions/aviso-assinante/logica'
+import { dentroDaJanela, decidirFalha, erroPermanente, MAX_TENTATIVAS, conversaLivreParaAgente, expirado, jaEnviado, telefoneParaEnvio, partesDoAviso, chaveDaParte, respondeuDepois, impedimentoNoDocumenso } from '../supabase/functions/aviso-assinante/logica'
 
 // 2026-12-11 é sexta-feira. 13:00 UTC = 10:00 em Brasília.
 const sextaDezBrasilia = new Date('2026-12-11T13:00:00Z')
@@ -84,5 +84,28 @@ describe('telefoneParaEnvio', () => {
     it('inválido vira null', () => {
         expect(telefoneParaEnvio('123')).toBeNull()
         expect(telefoneParaEnvio(null)).toBeNull()
+    })
+})
+
+describe('sequência de mensagens', () => {
+    it('sem partes, sai o corpo inteiro com a chave de sempre', () => {
+        expect(partesDoAviso('texto', {})).toEqual(['texto'])
+        expect(partesDoAviso('texto', { partes: [] })).toEqual(['texto'])
+        expect(chaveDaParte('abc', 0, 1)).toBe('aviso:abc')
+    })
+    it('com partes, mantém a ordem, ignora vazias e usa uma chave por mensagem', () => {
+        expect(partesDoAviso('x', { partes: ['um', ' ', 'dois', 3] })).toEqual(['um', 'dois'])
+        expect([0, 1].map((i) => chaveDaParte('abc', i, 2))).toEqual(['aviso:abc:1', 'aviso:abc:2'])
+    })
+    it('para só quando a resposta chegou depois do início', () => {
+        const inicio = '2026-12-23T12:30:00.000Z'
+        expect(respondeuDepois(null, inicio)).toBe(false)
+        expect(respondeuDepois('2026-12-23T12:29:00+00:00', inicio)).toBe(false)
+        expect(respondeuDepois('2026-12-23T12:30:05+00:00', inicio)).toBe(true)
+    })
+    it('Documenso: assinado ou recusado impede; pendente segue', () => {
+        expect(impedimentoNoDocumenso('COMPLETED')).toBe('ja_assinou')
+        expect(impedimentoNoDocumenso('REJECTED')).toBe('documento_recusado_ou_cancelado')
+        expect(impedimentoNoDocumenso('PENDING')).toBeNull()
     })
 })
