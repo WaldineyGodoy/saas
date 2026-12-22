@@ -4,9 +4,8 @@
  *   G2Comp.oUC-nM-TE    kWh 1.200,00- 0,39 ...   crédito de OUTRA UC (a usina)
  *   G2Comp.mUC-nM-TE    kWh   300,00- 0,39 ...   gerado na MESMA UC (telhado)
  *
- * mUC numa beneficiária é a usina do próprio assinante: a B2W não forneceu
- * essa energia, então ela não é cobrada nem entra no repasse. Numa unidade
- * geradora é o contrário -- mUC é a produção da própria UG -- e por isso quem
+ * Só na UC marcada com geração própria a mUC fica fora da cobrança e do
+ * repasse. Sem a marca, as duas continuam somadas (decisão do dono), e quem
  * grava decide com separarCompensacao().
  *
  * Fonte única: usado pela Edge Function parse-invoice (Deno) e pela tela.
@@ -54,11 +53,12 @@ export const compensacaoDaConta = (texto) => {
 /**
  * Colunas de `invoices` a partir dos campos lidos.
  *
- * consumo_compensado passa a ser só a energia da usina. Sem a origem na leitura
- * (foto, layout diferente, Edge Function antiga) mantém o total e não grava o
- * compensado próprio: ausente é "não lido", nunca zero.
+ * UC marcada: consumo_compensado é só a energia da usina.
+ * UC sem a marca: o total, como sempre foi. O próprio fica 0 quando a conta não
+ * traz mUC e nulo quando traz (ou quando a origem não foi lida): zero afirma
+ * que toda a compensação veio da usina.
  */
-export const separarCompensacao = (campos, tipoUnidade) => {
+export const separarCompensacao = (campos, tipoUnidade, geracaoPropria = false) => {
     const total = Number(campos.consumo_compensado) || 0;
     const tusdTotal = Number(campos.tusd_compensado_unit) || null;
     if (tipoUnidade === 'geradora') {
@@ -66,6 +66,10 @@ export const separarCompensacao = (campos, tipoUnidade) => {
     }
     if (!temValor(campos.compensado_proprio_kwh)) {
         return { consumo_compensado: total, tusd_compensado_unit: tusdTotal };
+    }
+    if (!geracaoPropria) {
+        const proprio = Number(campos.compensado_proprio_kwh) > 0 ? null : 0;
+        return { consumo_compensado: total, tusd_compensado_unit: tusdTotal, compensado_proprio_kwh: proprio, tusd_compensado_proprio_unit: null };
     }
     return {
         consumo_compensado: Number(campos.compensado_usina_kwh) || 0,

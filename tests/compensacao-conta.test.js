@@ -44,18 +44,20 @@ describe('origem da energia compensada', () => {
 
 describe('colunas gravadas (tela e robô com a mesma regra)', () => {
     const campos = { consumo_compensado: 1200, tusd_compensado_unit: 0.43, ...compensacaoDaConta(USINA + PROPRIA) };
+    const soUsina = { consumo_compensado: 1000, tusd_compensado_unit: 0.43, ...compensacaoDaConta(USINA) };
+    const separado = { consumo_compensado: 1000, tusd_compensado_unit: 0.43, compensado_proprio_kwh: 200, tusd_compensado_proprio_unit: 0.45 };
     const casos = [
-        [campos, 'beneficiaria', { consumo_compensado: 1000, tusd_compensado_unit: 0.43, compensado_proprio_kwh: 200, tusd_compensado_proprio_unit: 0.45 }],
-        [campos, null, { consumo_compensado: 1000, tusd_compensado_unit: 0.43, compensado_proprio_kwh: 200, tusd_compensado_proprio_unit: 0.45 }],
-        // Na geradora, mUC é a produção da própria UG: fica tudo no total.
-        [campos, 'geradora', { consumo_compensado: 1200, tusd_compensado_unit: 0.43, compensado_proprio_kwh: 0, tusd_compensado_proprio_unit: null }],
-        // Edge Function antiga: não grava coluna nova, comporta-se como antes.
-        [{ consumo_compensado: 500, tusd_compensado_unit: 0.4 }, 'beneficiaria', { consumo_compensado: 500, tusd_compensado_unit: 0.4 }],
+        ['marcada: só a usina', campos, 'beneficiaria', true, separado],
+        ['marcada, tipo vazio', campos, null, true, separado],
+        ['sem marca: cobra as duas, como hoje', campos, 'beneficiaria', false, { consumo_compensado: 1200, tusd_compensado_unit: 0.43, compensado_proprio_kwh: null, tusd_compensado_proprio_unit: null }],
+        ['sem marca e sem mUC', soUsina, 'beneficiaria', undefined, { consumo_compensado: 1000, tusd_compensado_unit: 0.43, compensado_proprio_kwh: 0, tusd_compensado_proprio_unit: null }],
+        ['geradora: tudo no total', campos, 'geradora', false, { consumo_compensado: 1200, tusd_compensado_unit: 0.43, compensado_proprio_kwh: 0, tusd_compensado_proprio_unit: null }],
+        ['Edge Function antiga', { consumo_compensado: 500, tusd_compensado_unit: 0.4 }, 'beneficiaria', true, { consumo_compensado: 500, tusd_compensado_unit: 0.4 }],
     ];
-    test.each(casos)('caso %#', (entrada, tipo, esperado) => {
-        expect(separarCompensacao(entrada, tipo)).toEqual(esperado);
-        expect(extrator.separarCompensacao(entrada, tipo)).toEqual(esperado);
-        expect(extrator.paraInvoice(entrada, tipo)).toMatchObject(esperado);
+    test.each(casos)('%s', (_nome, entrada, tipo, marcada, esperado) => {
+        expect(separarCompensacao(entrada, tipo, marcada)).toEqual(esperado);
+        expect(extrator.separarCompensacao(entrada, tipo, marcada)).toEqual(esperado);
+        expect(extrator.paraInvoice(entrada, tipo, marcada)).toMatchObject(esperado);
     });
 });
 

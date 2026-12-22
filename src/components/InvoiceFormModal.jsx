@@ -1024,7 +1024,7 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
                         if (data.consumo_kwh !== undefined) newFormData.consumo_kwh = data.consumo_kwh;
                         if (data.energia_injetada !== undefined && data.energia_injetada !== null) newFormData.energia_injetada = data.energia_injetada;
                         if (extractedConsumoCompensado !== undefined) {
-                            const lido = separarCompensacao({ ...data, consumo_compensado: extractedConsumoCompensado }, selectedUc?.tipo_unidade);
+                            const lido = separarCompensacao({ ...data, consumo_compensado: extractedConsumoCompensado }, selectedUc?.tipo_unidade, selectedUc?.geracao_propria);
                             newFormData.consumo_compensado = lido.consumo_compensado;
                             newFormData.compensado_proprio_kwh = lido.compensado_proprio_kwh ?? '';
                             newFormData.tusd_compensado_proprio_unit = lido.tusd_compensado_proprio_unit ?? null;

@@ -1,9 +1,10 @@
 -- UC com geração própria no imóvel + UC ainda não conectada à usina.
 --
 -- 1) A conta da concessionária compensa energia de duas origens: a usina (oUC)
---    e a geração instalada na própria UC (mUC). Só a da usina é cobrada.
---      consumo_compensado      = energia da usina (cobrança, repasse, recompensa)
---      compensado_proprio_kwh  = geração própria; null = não lido
+--    e a geração instalada na própria UC (mUC). Na UC marcada com
+--    geracao_propria só a da usina é cobrada; sem a marca, nada muda:
+--    consumo_compensado continua sendo o total.
+--      compensado_proprio_kwh  = geração própria separada; null = não separada
 --    O Fio B que a concessionária cobra sobre a geração própria é custo do
 --    assinante e vai na tarifa_minima, sem desconto.
 -- 2) UC que ainda não recebe energia da usina não gera cobrança: a fatura
@@ -17,8 +18,8 @@ alter table public.invoices
     add column if not exists antes_da_conexao boolean not null default false;
 
 comment on column public.consumer_units.geracao_propria is 'Ha usina do proprio assinante instalada neste imovel (linhas mUC na conta). Essa energia nao e cobrada.';
-comment on column public.invoices.consumo_compensado is 'kWh compensados com credito da usina (oUC). A geracao propria fica em compensado_proprio_kwh. Em UC geradora e o total.';
-comment on column public.invoices.compensado_proprio_kwh is 'kWh compensados com geracao da propria UC (mUC). Nao e cobrado. Null = nao lido.';
+comment on column public.invoices.consumo_compensado is 'kWh compensados que entram na cobranca. Em UC com geracao_propria, so o credito da usina (oUC); nas demais, o total.';
+comment on column public.invoices.compensado_proprio_kwh is 'kWh compensados com geracao da propria UC (mUC). Nao e cobrado. Zero = conta sem mUC. Null = origem nao lida, ou mUC cobrada por a UC nao ter a marca.';
 comment on column public.invoices.antes_da_conexao is 'Conta de UC ainda nao conectada a usina: nao calcula nem emite. Falso libera a cobranca.';
 
 -- ------------------------------------------------ UC conectada?
@@ -41,7 +42,8 @@ create or replace function public.fn_invoice_antes_da_conexao()
 returns trigger language plpgsql security definer set search_path to 'public', 'pg_temp'
 as $$
 begin
-    if coalesce(new.consumo_compensado, 0) > 0 then
+    -- Proprio nulo = origem nao lida ou mUC em UC sem marca: nao prova conexao.
+    if coalesce(new.consumo_compensado, 0) > 0 and new.compensado_proprio_kwh is not null then
         new.antes_da_conexao := false;
         return new;
     end if;
@@ -64,7 +66,7 @@ $$;
 
 drop trigger if exists tr_invoice_antes_da_conexao on public.invoices;
 create trigger tr_invoice_antes_da_conexao
-    before insert or update of valor_concessionaria, consumo_compensado on public.invoices
+    before insert or update of valor_concessionaria, consumo_compensado, compensado_proprio_kwh on public.invoices
     for each row execute function public.fn_invoice_antes_da_conexao();
 
 -- ------------------------------------------------ fatos pendentes
@@ -126,8 +128,7 @@ begin
         -- auditoria
         (6, 'public.fn_auditar_fatura(uuid)',
          $a$cu.data_desligamento, cu.nao_faturavel$a$,
-         $b$cu.data_desligamento, cu.nao_faturavel,
-           cu.geracao_propria, i.compensado_proprio_kwh, i.antes_da_conexao$b$),
+         $b$cu.data_desligamento, cu.nao_faturavel, i.antes_da_conexao$b$),
         (7, 'public.fn_auditar_fatura(uuid)',
          $a$    if v_periodo = 'pos_desligamento' then$a$,
          $b$    -- 20261222a: conta de UC que ainda nao recebe energia da usina.
@@ -135,14 +136,6 @@ begin
         codigo := 'uc_nao_conectada'; severidade := 'bloqueio';
         mensagem := format('UC %s ainda nao estava conectada a usina quando esta conta chegou: ela nao gera cobranca ao assinante. Se a B2W pagou esta conta e ela deve ser repassada, libere a cobranca no resumo da fatura.', f.numero_uc);
         return next; return;
-    end if;
-
-    -- 20261222a: geracao da propria UC sem a marcacao no cadastro.
-    if f.tipo_unidade is distinct from 'geradora' and coalesce(f.compensado_proprio_kwh, 0) > 0
-       and not coalesce(f.geracao_propria, false) then
-        codigo := 'geracao_propria_nao_marcada'; severidade := 'bloqueio';
-        mensagem := format('A conta da UC %s compensou %s kWh de geracao propria no imovel, mas o cadastro nao tem essa marcacao. Conferir e marcar "Geracao propria no imovel" na UC (Faturas e Contas de Energia).',
-                           f.numero_uc, round(f.compensado_proprio_kwh)); return next;
     end if;
 
     if v_periodo = 'pos_desligamento' then$b$),

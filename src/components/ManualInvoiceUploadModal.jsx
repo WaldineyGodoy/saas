@@ -203,11 +203,17 @@ export default function ManualInvoiceUploadModal({ uc, onClose, onSuccess, initi
             const valorTarifa = uc.tarifa_concessionaria || 0;
             const kwhMinimo = uc.tipo_ligacao === 'trifasico' ? 100 : (uc.tipo_ligacao === 'bifasico' ? 50 : 30);
 
+            // Lido na hora: a UC recebida da tela pode vir sem estes campos, e a
+            // falta da marca cobraria a geração própria.
+            const { data: ucAtual, error: ucErro } = await supabase
+                .from('consumer_units').select('tipo_unidade, geracao_propria').eq('id', uc.id).single();
+            if (ucErro) throw ucErro;
+
             const compensacao = separarCompensacao({
                 consumo_compensado: extractedData.consumoCompensado || 0,
                 tusd_compensado_unit: extractedData.tusdCompensadoUnit || null,
                 ...(extractedData.origemCompensacao || {}),
-            }, uc.tipo_unidade);
+            }, ucAtual.tipo_unidade, ucAtual.geracao_propria);
 
             const payload = {
                 uc_id: uc.id,
@@ -413,7 +419,7 @@ export default function ManualInvoiceUploadModal({ uc, onClose, onSuccess, initi
 
                                 {uc.tipo_unidade !== 'geradora' && extractedData.origemCompensacao?.compensado_proprio_kwh > 0 && (
                                     <div>
-                                        <label style={{ fontSize: '0.8rem', color: '#92400e', display: 'block', marginBottom: '0.2rem' }}>Geração própria (não cobrada)</label>
+                                        <label style={{ fontSize: '0.8rem', color: '#92400e', display: 'block', marginBottom: '0.2rem' }}>Geração própria no imóvel</label>
                                         <div style={{ fontWeight: 600, color: '#92400e' }}>{extractedData.origemCompensacao.compensado_proprio_kwh} kWh do compensado</div>
                                     </div>
                                 )}

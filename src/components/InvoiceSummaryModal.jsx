@@ -994,7 +994,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
     // Só tira a trava; quem calcula o valor é a ponte no banco.
     const handleLiberarCobranca = async () => {
         const ok = await showConfirm(
-            'A UC ainda não recebia energia da usina nesta conta. Liberar vai cobrar do assinante o valor da conta da concessionária, sem desconto. Continuar?',
+            'A UC ainda não recebia energia da usina nesta conta. Liberar vai calcular o valor e permitir a cobrança do assinante. Continuar?',
             'Liberar cobrança'
         );
         if (!ok) return;

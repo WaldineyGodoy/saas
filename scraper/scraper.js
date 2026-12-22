@@ -206,6 +206,7 @@ async function run() {
             subscriber_id,
             titular_fatura_id,
             tipo_unidade,
+            geracao_propria,
             concessionaria,
             address,
             tipo_ligacao,
@@ -561,6 +562,7 @@ async function run() {
                                             valorPortal: r.valor,
                                             refAlvo: r.ref,
                                             tipoUnidade: uc.tipo_unidade,
+                                            geracaoPropria: uc.geracao_propria,
                                         });
                                         extraidos = ex.colunas;
                                         if (ex.veredito.ok) {

@@ -51,7 +51,7 @@ async function run() {
 
     let query = supabase
         .from('invoices')
-        .select('id, uc_id, mes_referencia, valor_concessionaria, consumo_kwh, concessionaria_pdf_url, reading_status, consumer_units!inner (numero_uc, tipo_unidade)')
+        .select('id, uc_id, mes_referencia, valor_concessionaria, consumo_kwh, concessionaria_pdf_url, reading_status, consumer_units!inner (numero_uc, tipo_unidade, geracao_propria)')
         .not('concessionaria_pdf_url', 'is', null)
         .neq('concessionaria_pdf_url', '')
         .order('mes_referencia', { ascending: false })
@@ -91,6 +91,7 @@ async function run() {
                 valorPortal: f.valor_concessionaria,
                 refAlvo,
                 tipoUnidade: f.consumer_units?.tipo_unidade,
+                geracaoPropria: f.consumer_units?.geracao_propria,
             });
 
             const c = ex.colunas;

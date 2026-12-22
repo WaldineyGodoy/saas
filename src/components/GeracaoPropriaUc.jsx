@@ -11,7 +11,7 @@ export default function GeracaoPropriaUc({ ligada, alterado, onChange }) {
                     <span className="cu-cobranca__desc">
                         {ligada
                             ? 'O assinante tem usina própria nesta UC. Essa energia não é cobrada.'
-                            : 'Ligue se o assinante tem usina própria instalada nesta UC.'}
+                            : 'Sem a marca, toda a energia compensada na conta é cobrada.'}
                     </span>
                 </div>
                 <button
