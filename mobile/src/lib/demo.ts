@@ -142,6 +142,24 @@ export const demoRpc = (fn: string, args?: Record<string, unknown>): unknown => 
       { id: '00000000-0000-4000-8000-0000000000d3', tipo: 'assinante', name: 'Lúcia Ferreira', status: 'ativo', etapa: 'ativo', numero_uc: '7012345680', cidade: 'Natal', uf: 'RN', consumo_kwh: 610, comissao: 84.5, criado_em: '2025-02-01T12:00:00Z' },
       { id: '00000000-0000-4000-8000-0000000000d4', tipo: 'lead', name: 'Marcos Lima', status: 'novo', etapa: 'interessado', numero_uc: null, cidade: 'Mossoró', uf: 'RN', consumo_kwh: 280, comissao: 0, criado_em: '2025-04-11T12:00:00Z' },
     ];
+    case 'app_extrato_parceiro': {
+      const eu = perfil.id;
+      const ben = (valor: number, regra: string, kwh = 0) => ({ participantes: [{ id: eu }], resultado: { beneficiarios: [{ id: eu, papel: 'ppf', regra, valor, kwh_start: kwh }] } });
+      return {
+        lancamentos: [
+          { id: 'l1', transaction_id: 't1', amount: -84.5, description: 'Recompensa PPF (nível 1)', created_at: '2025-04-03T12:00:00Z', fatura_id: 'fd3' },
+          { id: 'l2', transaction_id: 't2', amount: -412.3, description: 'Bônus Start PPF (nível 1) - UC 7012345680, 01-02/2025: 820 kWh', created_at: '2025-03-12T12:00:00Z', fatura_id: null },
+          { id: 'l3', transaction_id: 't3', amount: -18.2, description: 'Recompensa Líder (nível 2)', created_at: '2025-04-05T12:00:00Z', fatura_id: 'fora' },
+          { id: 'l4', transaction_id: 't4', amount: 300, description: 'Pagamento PIX ao originador', created_at: '2025-03-20T12:00:00Z', fatura_id: null },
+        ],
+        faturas: [
+          { id: 'fd3', mes_referencia: '2025-03-01', uc_id: 'ud3', numero_uc: '7012345680', subscriber_id: '00000000-0000-4000-8000-0000000000d3', consumo_compensado: 610, recompensas_aplicadas: ben(84.5, 'recorrente') },
+          { id: 'fd2', mes_referencia: '2025-02-01', uc_id: 'ud3', numero_uc: '7012345680', subscriber_id: '00000000-0000-4000-8000-0000000000d3', consumo_compensado: 420, recompensas_aplicadas: null },
+          { id: 'fd1', mes_referencia: '2025-01-01', uc_id: 'ud3', numero_uc: '7012345680', subscriber_id: '00000000-0000-4000-8000-0000000000d3', consumo_compensado: 400, recompensas_aplicadas: null },
+          { id: 'fd0', mes_referencia: '2024-12-01', uc_id: 'ud3', numero_uc: '7012345680', subscriber_id: '00000000-0000-4000-8000-0000000000d3', consumo_compensado: 0, recompensas_aplicadas: { participantes: [{ id: eu }], motivo: 'sem_compensacao' } },
+        ],
+      };
+    }
     case 'app_minha_equipe': return [
       { id: '00000000-0000-4000-8000-0000000000e1', nome: 'Ana Ribeiro', cargo: 'ppf', entrou_em: '2025-04-02T12:00:00Z', ativo: true, licenca_status: 'ativa', origem: 'convite',
         clientes: { interessado: 1, adesao: 1, assinatura: 1, ativacao: 0, ativo: 2 }, comissao: 12.4 },

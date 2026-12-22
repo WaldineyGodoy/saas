@@ -332,10 +332,27 @@ async function credencialDaUG(tt) {
 
 // ------------------------------------------------------------------ portal
 
+/**
+ * Abre Unidades Consumidoras e espera a lista aparecer. Logo depois do login o
+ * portal às vezes devolve a tela vazia ("Ainda não possui Unidade
+ * Consumidora?") para uma UG que tem UCs (18/12/2026): sai e volta até 3 vezes.
+ */
+async function abrirListaDeUCs(page) {
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+        await page.evaluate((r) => { location.hash = r; }, MEUS_IMOVEIS);
+        await espera(page, 5000);
+        if (/UNIDADE CONSUMIDORA\s*\d/i.test(await textoDaTela(page))) return true;
+        if (tentativa < 3) {
+            await page.evaluate((r) => { location.hash = r; }, '#/home');
+            await espera(page, 3000);
+        }
+    }
+    return false;
+}
+
 /** Unidades Consumidoras → ⋮ → Troca de Titularidade → Iniciar. Devolve o débito, se houver. */
 async function abrirTT(page) {
-    await page.evaluate((r) => { location.hash = r; }, MEUS_IMOVEIS);
-    await espera(page, 4000);
+    await abrirListaDeUCs(page);
 
     // O ⋮ fica à direita do botão "Ligação Nova": é o botão de ícone vizinho.
     const abriu = await page.evaluate(() => {
@@ -555,8 +572,7 @@ function numeroMudaNaTT(numero) {
 
 /** Números de UC listados em Unidades Consumidoras ("2.289.895.032-69" → "228989503269"). */
 async function numerosNaLista(page) {
-    await page.evaluate((r) => { location.hash = r; }, MEUS_IMOVEIS);
-    await espera(page, 5000);
+    await abrirListaDeUCs(page);
     const texto = await textoDaTela(page);
     const achados = texto.match(/UNIDADE CONSUMIDORA\s*([\d.\-]{9,20})/gi) || [];
     return new Set(achados.map((a) => so(a)));
@@ -564,8 +580,7 @@ async function numerosNaLista(page) {
 
 /** A TT só conta como feita se a UC (mesmo número) passar a constar na lista da UG. */
 async function ucNaLista(page, numeroUC) {
-    await page.evaluate((r) => { location.hash = r; }, MEUS_IMOVEIS);
-    await espera(page, 4000);
+    await abrirListaDeUCs(page);
     const campo = page.locator('input[placeholder*="Unidade Consumidora"]').first();
     await campo.fill(numeroUC);
     await clicarTexto(page, 'Pesquisar').catch(() => campo.press('Enter'));
@@ -843,4 +858,4 @@ if (require.main === module) {
     main().catch((e) => { console.error(e); process.exit(1); });
 }
 
-module.exports = { conferirEndereco, vencimentoPreferido, valorDoDebito, avisoDebitoBeneficiaria,numeroMudaNaTT, avaliarEnvioAutomatico, planejarReconferencia };
+module.exports = { conferirEndereco, vencimentoPreferido, valorDoDebito, avisoDebitoBeneficiaria,numeroMudaNaTT, avaliarEnvioAutomatico, planejarReconferencia, abrirListaDeUCs };

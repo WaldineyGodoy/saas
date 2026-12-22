@@ -120,6 +120,8 @@ Deno.serve(async (req) => {
             }],
             signerId: leadId,
             signerType: 'lead',
+            // Mesmo provedor da adesão (Configurações > Assinatura Eletrônica).
+            fluxo: 'adesao',
         },
     })
     if (autErr || aut?.error || !aut?.documentId) {

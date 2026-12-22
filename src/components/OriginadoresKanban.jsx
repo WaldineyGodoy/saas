@@ -13,7 +13,7 @@ const selo = (texto, cor) => (
     }}>{texto}</span>
 );
 
-function CardFunil({ card, onAbrir, onCadastrar }) {
+function CardFunil({ card, onAbrir, onCadastrar, saldo }) {
     const ehConvite = card.tipo === 'convite';
     const lider = ehConvite ? { id: card.liderId } : null;
     const link = ehConvite ? buildRecrutamentoUrl(lider) : '';
@@ -52,6 +52,15 @@ function CardFunil({ card, onAbrir, onCadastrar }) {
                 </span>
             )}
 
+            {!ehConvite && saldo != null && (
+                <div title="Saldo de comissões a receber (razão 2.1.2)" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#475569' }}>
+                    <span>Saldo a receber</span>
+                    <strong style={{ color: saldo > 0 ? '#15803d' : saldo < 0 ? '#b91c1c' : '#64748b', fontVariantNumeric: 'tabular-nums' }}>
+                        {Number(saldo).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </strong>
+                </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.74rem', color: '#64748b', borderTop: '1px solid #f1f5f9', paddingTop: '0.4rem' }}>
                 <span title="Líder">{card.lider ? `Líder: ${card.lider.split(' ')[0]}` : 'Sem Líder'}</span>
                 {ehConvite ? (
@@ -80,7 +89,7 @@ function CardFunil({ card, onAbrir, onCadastrar }) {
     );
 }
 
-export default function OriginadoresKanban({ cards, onAbrir, onCadastrar }) {
+export default function OriginadoresKanban({ cards, onAbrir, onCadastrar, saldos }) {
     const [encerradoAberto, setEncerradoAberto] = useState(false);
     const porColuna = useMemo(() => {
         const m = Object.fromEntries(COLUNAS_FUNIL.map((c) => [c.id, []]));
@@ -113,7 +122,7 @@ export default function OriginadoresKanban({ cards, onAbrir, onCadastrar }) {
                                     {lista.length === 0 ? (
                                         <div style={{ padding: '1rem', textAlign: 'center', fontSize: '0.8rem', color: '#94a3b8' }}>Nenhum parceiro nesta etapa</div>
                                     ) : lista.map((card) => (
-                                        <CardFunil key={card.id} card={card} onAbrir={onAbrir} onCadastrar={onCadastrar} />
+                                        <CardFunil key={card.id} card={card} onAbrir={onAbrir} onCadastrar={onCadastrar} saldo={card.tipo === 'convite' ? null : (saldos?.[card.registro?.id] ?? (saldos ? 0 : null))} />
                                     ))}
                                 </div>
                             )}

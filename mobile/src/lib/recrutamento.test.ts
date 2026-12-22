@@ -22,6 +22,8 @@ describe('link de recrutamento do Líder', () => {
     const t = textoRecrutamento('  Daniel  Antonio ', 'https://x/p/1');
     expect(t).toMatch(/^Oi! Aqui é Daniel, Líder/);
     expect(t).toContain('https://x/p/1');
+    // O endereço precisa terminar no fim da linha, sem texto colado.
+    expect(t).toMatch(/https:\/\/x\/p\/1\n\nUse no cadastro o mesmo WhatsApp ou e-mail/);
     expect(textoRecrutamento('Daniel', '')).toBe('');
   });
 });

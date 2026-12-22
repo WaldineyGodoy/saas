@@ -3,6 +3,9 @@ import { supabase } from '../../lib/supabase';
 import { Save, Eye, EyeOff, Plus, Trash2, Server, HelpCircle, X, Zap } from 'lucide-react';
 import { useUI } from '../../contexts/UIContext';
 
+const DOCUMENSO_API_PADRAO = 'https://docs.b2wenergia.com.br/api/v2';
+const URL_WEBHOOK_DOCUMENSO = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/documenso-webhook`;
+
 export default function IntegrationSettings({ serviceName, title, description }) {
     const { showAlert } = useUI();
     const [loading, setLoading] = useState(false);
@@ -50,7 +53,7 @@ export default function IntegrationSettings({ serviceName, title, description })
                 : [];
 
             setFormData({
-                endpoint_url: data.endpoint_url || (serviceName === 'autentique_api' ? 'https://api.autentique.com.br/v2/graphql' : ''),
+                endpoint_url: data.endpoint_url || (serviceName === 'autentique_api' ? 'https://api.autentique.com.br/v2/graphql' : serviceName === 'documenso_api' ? DOCUMENSO_API_PADRAO : ''),
                 api_key: data.api_key || '',
                 secret_key: data.secret_key || '',
                 sandbox_endpoint_url: data.sandbox_endpoint_url || (serviceName === 'autentique_api' ? 'https://api.autentique.com.br/v2/graphql' : ''),
@@ -342,7 +345,7 @@ export default function IntegrationSettings({ serviceName, title, description })
                                 <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#334155', fontSize: '0.9rem' }}>Endpoint URL</label>
                                 <input
                                     type="url"
-                                    placeholder={serviceName === 'autentique_api' ? "https://api.autentique.com.br/v2/graphql" : "https://api.exemplo.com/v1"}
+                                    placeholder={serviceName === 'autentique_api' ? "https://api.autentique.com.br/v2/graphql" : serviceName === 'documenso_api' ? DOCUMENSO_API_PADRAO : "https://api.exemplo.com/v1"}
                                     value={formData.endpoint_url}
                                     onChange={e => setFormData({ ...formData, endpoint_url: e.target.value })}
                                     style={{ width: '100%', padding: '0.7rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
@@ -352,7 +355,7 @@ export default function IntegrationSettings({ serviceName, title, description })
 
                         <div style={{ display: 'grid', gridTemplateColumns: serviceName === 'resend_api' ? '1fr' : '1fr 1fr', gap: '1.5rem', marginBottom: '1.5rem' }}>
                             <div>
-                                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#334155', fontSize: '0.9rem' }}>API Key / Token</label>
+                                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#334155', fontSize: '0.9rem' }}>{serviceName === 'documenso_api' ? 'Token de API (Documenso)' : 'API Key / Token'}</label>
                                 <div style={{ position: 'relative' }}>
                                     <input
                                         type={showKey ? "text" : "password"}
@@ -371,18 +374,39 @@ export default function IntegrationSettings({ serviceName, title, description })
                             </div>
                             {serviceName !== 'resend_api' && (
                                 <div>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#334155', fontSize: '0.9rem' }}>{serviceName === 'financial_api' ? 'Webhook Access Token' : 'Secret Key (Opcional)'}</label>
+                                    <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 600, color: '#334155', fontSize: '0.9rem' }}>{serviceName === 'financial_api' ? 'Webhook Access Token' : serviceName === 'documenso_api' ? 'Segredo do Webhook' : 'Secret Key (Opcional)'}</label>
                                     <input
                                         type="password"
                                         value={formData.secret_key}
-                                        placeholder={serviceName === 'financial_api' ? 'Token definido no Webhook do Asaas' : ''}
+                                        placeholder={serviceName === 'financial_api' ? 'Token definido no Webhook do Asaas' : serviceName === 'documenso_api' ? 'O mesmo "Secret" do webhook no Documenso' : ''}
                                         onChange={e => setFormData({ ...formData, secret_key: e.target.value })}
                                         style={{ width: '100%', padding: '0.7rem', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.95rem' }}
                                     />
                                     {serviceName === 'financial_api' && <p style={{ margin: '0.4rem 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>Deve ser idêntico ao Token configurado no painel de Webhooks do Asaas.</p>}
+                                    {serviceName === 'documenso_api' && <p style={{ margin: '0.4rem 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>Sem ele, o CRM recusa os avisos do Documenso e nenhum contrato muda para assinado.</p>}
                                 </div>
                             )}
                         </div>
+
+                        {serviceName === 'documenso_api' && (
+                            <div style={{ marginBottom: '1.5rem', padding: '1rem 1.25rem', background: '#f0f9ff', borderRadius: '8px', border: '1px solid #bae6fd', fontSize: '0.85rem', color: '#0c4a6e', lineHeight: 1.6 }}>
+                                <strong>No Documenso</strong> (docs.b2wenergia.com.br), no time da B2W:
+                                <ol style={{ margin: '0.5rem 0 0 1.1rem', padding: 0 }}>
+                                    <li>Configurações do time &gt; Tokens de API: crie um token sem expiração e cole acima.</li>
+                                    <li>Configurações do time &gt; Webhooks: crie um webhook com a URL abaixo, os eventos <em>Document Completed</em>, <em>Document Rejected</em> e <em>Document Cancelled</em>, e um Secret. Cole o mesmo Secret acima.</li>
+                                </ol>
+                                <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                    <code style={{ flex: 1, background: 'white', border: '1px solid #bae6fd', borderRadius: '6px', padding: '0.5rem 0.75rem', fontSize: '0.8rem', wordBreak: 'break-all' }}>{URL_WEBHOOK_DOCUMENSO}</code>
+                                    <button
+                                        type="button"
+                                        onClick={() => navigator.clipboard?.writeText(URL_WEBHOOK_DOCUMENSO).then(() => showAlert('URL do webhook copiada.', 'success'))}
+                                        style={{ padding: '0.5rem 0.9rem', background: '#0284c7', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, fontSize: '0.8rem' }}
+                                    >
+                                        Copiar
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </>
                 )}
 
@@ -862,6 +886,40 @@ export default function IntegrationSettings({ serviceName, title, description })
                                 style={{ padding: '0.7rem 1.5rem', background: sendingTest ? '#94a3b8' : '#10b981', color: 'white', border: 'none', borderRadius: '6px', cursor: sendingTest ? 'default' : 'pointer', fontWeight: 600 }}
                             >
                                 {sendingTest ? 'Enviando...' : 'Enviar Teste'}
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {/* TEST AREA - Documenso (pelo servidor: a API não aceita o navegador) */}
+                {serviceName === 'documenso_api' && (
+                    <div style={{ borderTop: '2px dashed #cbd5e1', paddingTop: '2rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+                            <div>
+                                <h4 style={{ margin: '0 0 0.5rem 0', color: '#334155' }}>Teste de Conexão (Documenso)</h4>
+                                <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>Confere o token listando os documentos do time. Não cria nem envia nada.</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    setLoading(true);
+                                    try {
+                                        const { data, error } = await supabase.functions.invoke('documenso-conexao', {
+                                            body: { endpoint_url: formData.endpoint_url, api_key: formData.api_key }
+                                        });
+                                        if (error) throw error;
+                                        if (!data?.ok) throw new Error(data?.error || 'Sem resposta do Documenso.');
+                                        showAlert(`Conexão OK! O time tem ${data.total} documento(s) no Documenso.`, 'success');
+                                    } catch (err) {
+                                        showAlert('Falha na conexão: ' + (err?.message || err), 'error');
+                                    } finally {
+                                        setLoading(false);
+                                    }
+                                }}
+                                disabled={loading || !formData.api_key}
+                                style={{ padding: '0.7rem 1.5rem', background: loading ? '#94a3b8' : '#6366f1', color: 'white', border: 'none', borderRadius: '6px', cursor: loading ? 'default' : 'pointer', fontWeight: 600, whiteSpace: 'nowrap' }}
+                            >
+                                {loading ? 'Testando...' : 'Testar Conexão'}
                             </button>
                         </div>
                     </div>

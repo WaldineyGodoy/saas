@@ -6,7 +6,8 @@ import { Icone3DAnimado } from '../../../components/Icone3D';
 import { LinkIndicacao } from '../../../components/LinkIndicacao';
 import { RedeIndicados } from '../../../components/RedeIndicados';
 import { Card, Empty, ErrorState, Hero, Icon, Loading, Metric, Row, Screen, SectionLabel } from '../../../components/ui';
-import { useMeuOriginador, useMinhaRede, usePerfil, useRedeParceiro } from '../../../lib/api';
+import { useExtratoParceiro, useMeuOriginador, useMinhaRede, usePerfil, useRedeParceiro } from '../../../lib/api';
+import { resumoRazao } from '../../../lib/extrato';
 import { fmtBRL, fmtKwh } from '../../../lib/format';
 import { linkIndicacao, linkParceiro, STATUS_PODE_INDICAR, textoConviteParceiro, textoIndicacao } from '../../../lib/links';
 import { linkRecrutamento } from '../../../lib/recrutamento';
@@ -29,6 +30,9 @@ export default function HomeConnect() {
   const linkRecruta = ehParceiro && parceiro.data?.cargo === 'lider' ? linkRecrutamento(parceiro.data) : '';
   // A rede do parceiro fica no app (antes a tela mandava para o CRM).
   const clientes = useRedeParceiro(ehParceiro);
+  // Ganhos e a receber saem do razão, os mesmos números do Extrato (11/12/2026).
+  const extrato = useExtratoParceiro(ehParceiro);
+  const razao = useMemo(() => resumoRazao(extrato.data?.lancamentos ?? []), [extrato.data]);
 
   const tot = useMemo(() => {
     const ativos = (rede.data ?? []).filter((i) => grupoRede(i.status, i.fatura_status) === 'ativo');
@@ -40,16 +44,13 @@ export default function HomeConnect() {
 
   const totPar = useMemo(() => {
     const lista = clientes.data ?? [];
-    return {
-      ativos: lista.filter((c) => grupoParceiro(c.etapa) === 'ativo').length,
-      comissao: lista.reduce((a, c) => a + (Number(c.comissao) || 0), 0),
-    };
+    return { ativos: lista.filter((c) => grupoParceiro(c.etapa) === 'ativo').length };
   }, [clientes.data]);
 
   if (perfil.isLoading) return <Loading />;
 
   return (
-    <Screen refreshing={rede.isRefetching || clientes.isRefetching} onRefresh={() => { perfil.refetch(); rede.refetch(); if (ehParceiro) clientes.refetch(); }}>
+    <Screen refreshing={rede.isRefetching || clientes.isRefetching} onRefresh={() => { perfil.refetch(); rede.refetch(); if (ehParceiro) { clientes.refetch(); extrato.refetch(); } }}>
       <Hero title="Home Connect" subtitle={sub || !linkPar ? 'Ganhe cashback todo mês indicando assinantes para a sua rede.' : 'Indique clientes para a B2W e ganhe comissão por cada adesão.'} />
       {/* Ordem do dono (30/11/2026): números do parceiro no topo, depois os
           botões de cadastro, depois o link com QR e compartilhamento. A lista
@@ -57,9 +58,10 @@ export default function HomeConnect() {
       {ehParceiro ? (
         <Row>
           <Metric label="Clientes ativos" value={String(totPar.ativos)} icon="groups" iconColor={colors.accentEnergy} />
-          <Metric label="Comissões" value={fmtBRL(totPar.comissao)} icon="payments" iconColor={colors.statusVerified} foot="Acumulado" footColor={colors.statusVerified} footIcon="verified" />
+          <Metric label="Ganhos" value={fmtBRL(razao.creditado)} icon="payments" iconColor={colors.statusVerified} foot={`A receber ${fmtBRL(razao.saldo)}`} footColor={colors.statusVerified} footIcon="verified" />
         </Row>
       ) : null}
+      {ehParceiro ? <ExtratoGanhos /> : null}
       {ehParceiro ? <CadastrarAssinante /> : null}
       {linkRecruta ? <ConvidarParceiro /> : null}
       {linkRecruta ? <MinhaEquipe /> : null}
@@ -90,6 +92,20 @@ export default function HomeConnect() {
         <ConviteRodape titulo="Ganhe também com usinas e eletropostos" texto="Além do cashback da sua rede, tenha renda com cotas de usina, consórcio, financiamento ou um eletroposto." botao="Ter renda com usinas e eletropostos" />
       ) : null}
     </Screen>
+  );
+}
+
+/** Extrato de ganhos: a aba Rede do CRM no app (11/12/2026). */
+function ExtratoGanhos() {
+  return (
+    <Card onPress={() => router.push('/extrato')} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, borderColor: colors.statusVerified, borderWidth: 1 }}>
+      <Icone3DAnimado nome="dinheiro" tamanho={52} />
+      <View style={{ flex: 1 }}>
+        <Text style={[type.headlineSm, { color: colors.onSurface }]}>Extrato de ganhos</Text>
+        <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Ganhos, pagamentos e o ganho de cada indicação</Text>
+      </View>
+      <Icon name="chevron-right" color={colors.statusVerified} />
+    </Card>
   );
 }
 

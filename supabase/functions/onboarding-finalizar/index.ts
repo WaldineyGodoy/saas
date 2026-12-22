@@ -19,6 +19,16 @@ import { ASSINATURA_Y_PROCURACAO, STATUS_UC_FORA_DA_PROCURACAO } from '../_share
  * POST { token, gerar_no_servidor: true, sem_whatsapp: true }
  *                                               (adesao pelo WhatsApp: a Bia entrega os links
  *                                                na conversa; aqui so o e-mail)
+ * POST { token, gerar_no_servidor: true, apenas_links: true }
+ *                                               (app reabrindo a assinatura: contrato ja
+ *                                                pendente -> so devolve os links, sem reenviar)
+ *   200 tambem traz { provedor, assinaturas: [{ tipo, titulo, url }] }: links DIRETOS
+ *   (sem YOURLS) para o app abrir a assinatura dentro dele (Documenso).
+ *
+ * Provedor (18/12/2026): Autentique ou Documenso, conforme Configuracoes >
+ * Assinatura Eletronica (integrations_config 'assinatura_eletronica',
+ * provedor_adesao). A escolha fica em create-autentique-document (fluxo 'adesao').
+ *
  *   200 { success, signature_link, procuracao_link, contrato_url, contrato_url_curta, reenviado, avisos }
  *
  * Desde 30/11/2026 sao DOIS documentos na Autentique: o Contrato de Adesao
@@ -61,6 +71,12 @@ const ASSUNTO_EMAIL = 'Seu contrato B2W Energia est\u00e1 pronto para assinar';
 
 const soDigitos = (v: string | null | undefined) => (v || '').replace(/\D/g, '');
 const msg = (e: unknown) => (e as Error)?.message ?? String(e);
+
+/** Links diretos (sem encurtar) para o app abrir a assinatura dentro dele. */
+const listaAssinaturas = (contrato: string | null, procuracao: string | null) => [
+    ...(contrato ? [{ tipo: 'adesao', titulo: 'Contrato de Ades\u00e3o', url: contrato }] : []),
+    ...(procuracao ? [{ tipo: 'procuracao', titulo: 'Procura\u00e7\u00e3o', url: procuracao }] : []),
+];
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -152,7 +168,7 @@ serve(async (req) => {
 
     try {
         const body = await req.json().catch(() => ({}));
-        const { token, gerar_no_servidor, sem_whatsapp } = body ?? {};
+        const { token, gerar_no_servidor, sem_whatsapp, apenas_links } = body ?? {};
         let { pdf_base64, paginas_termo, procuracao_pdf_base64, paginas_procuracao } = body ?? {};
 
         // 1. Token -> assinante
@@ -201,7 +217,7 @@ serve(async (req) => {
         // 3. Idempotencia: contrato pendente ja enviado -> reenvia o mesmo link
         const { data: pendente } = await supabaseAdmin
             .from('signatures')
-            .select('id, autentique_doc_id, short_url, created_at')
+            .select('id, autentique_doc_id, autentique_url, short_url, provedor, created_at')
             .eq('signer_id', subscriber_id)
             .eq('signer_type', 'subscriber')
             .eq('status', 'pending')
@@ -244,7 +260,7 @@ serve(async (req) => {
             // 30/11/2026). Contrato antigo, de PDF unico, nao tem: segue so ele.
             const { data: procPendente } = await supabaseAdmin
                 .from('signatures')
-                .select('autentique_doc_id, short_url')
+                .select('autentique_doc_id, autentique_url, short_url')
                 .eq('signer_id', subscriber_id)
                 .eq('signer_type', 'subscriber')
                 .eq('status', 'pending')
@@ -255,6 +271,27 @@ serve(async (req) => {
                 .limit(1)
                 .maybeSingle();
             const procuracaoLink: string | null = procPendente?.short_url ?? null;
+
+            const assinaturasPendentes = listaAssinaturas(
+                pendente.autentique_url || pendente.short_url,
+                procPendente ? (procPendente.autentique_url || procPendente.short_url) : null
+            );
+
+            // App reabrindo a assinatura: so os links, nada e reenviado.
+            if (apenas_links === true) {
+                return json({
+                    success: true,
+                    subscriber_id,
+                    provedor: pendente.provedor ?? 'autentique',
+                    assinaturas: assinaturasPendentes,
+                    signature_link: pendente.short_url,
+                    procuracao_link: procuracaoLink,
+                    contrato_url: contratoUrl,
+                    contrato_url_curta: termosCurta,
+                    reenviado: false,
+                    avisos
+                });
+            }
 
             const envio = await enviarAoAssinante(sub, termosCurta, uc0, sem_whatsapp === true, procuracaoLink);
 
@@ -280,6 +317,8 @@ serve(async (req) => {
             return json({
                 success: true,
                 subscriber_id,
+                provedor: pendente.provedor ?? 'autentique',
+                assinaturas: assinaturasPendentes,
                 signature_link: pendente.short_url,
                 procuracao_link: procuracaoLink,
                 contrato_url: contratoUrl,
@@ -450,7 +489,8 @@ serve(async (req) => {
                                 ]
                         }],
                         signerId: subscriber_id,
-                        signerType: 'subscriber'
+                        signerType: 'subscriber',
+                        fluxo: 'adesao'
                     }
                 }
             );
@@ -511,6 +551,7 @@ serve(async (req) => {
         // contrato segue sozinho; o aviso fica no historico e a equipe
         // reenvia pelo CRM.
         let procuracaoLink: string | null = null;
+        let procuracaoDireto: string | null = null;
         let procuracaoDocId: string | null = null;
         let procuracaoErro: string | null = null;
         const nomeArquivoProc = `Procuracao_${(sub.name || 'Assinante').replace(/\s+/g, '_')}_${subscriber_id.slice(0, 8)}.pdf`;
@@ -526,7 +567,8 @@ serve(async (req) => {
                             positions: [{ x: 50, y: ASSINATURA_Y_PROCURACAO, z: paginasProc }]
                         }],
                         signerId: subscriber_id,
-                        signerType: 'subscriber'
+                        signerType: 'subscriber',
+                        fluxo: 'adesao'
                     }
                 });
                 if (pErr) throw pErr;
@@ -534,6 +576,7 @@ serve(async (req) => {
                 procuracaoDocId = data?.documentId ?? null;
                 const esc = escolherLink(data ?? {});
                 if (!esc.ok) throw new Error(esc.motivo);
+                procuracaoDireto = esc.url;
                 procuracaoLink = await encurtar(esc.url, keywordProcuracao(subscriber_id, new Date()),
                     `Procuracao - ${sub.name}`, 'o link da procuracao') ?? esc.url;
                 const { error: tipoErr } = await supabaseAdmin.from('signatures')
@@ -552,6 +595,7 @@ serve(async (req) => {
                         .eq('autentique_doc_id', procuracaoDocId);
                 }
                 procuracaoLink = null;
+                procuracaoDireto = null;
             }
         }
 
@@ -621,6 +665,8 @@ serve(async (req) => {
             success: true,
             subscriber_id,
             user_id: userId,
+            provedor: autentique?.provedor ?? 'autentique',
+            assinaturas: listaAssinaturas(linkAssinatura, procuracaoDireto),
             signature_link: linkFinal,
             procuracao_link: procuracaoLink,
             contrato_url: contratoUrl,

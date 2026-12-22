@@ -8,7 +8,7 @@ import { usePerfil } from '../../lib/api';
 import { biometriaAtiva, nomeBiometria } from '../../lib/biometria';
 import { avisar, confirmar } from '../../lib/dialogo';
 import { iniciais } from '../../lib/format';
-import { PRIVACIDADE_URL } from '../../lib/links';
+import { GUIA_URL, PRIVACIDADE_URL } from '../../lib/links';
 import { NOVIDADES_DA_VERSAO, VERSAO_APP } from '../../lib/versao';
 import { colors, type } from '../../theme/tokens';
 
@@ -104,6 +104,7 @@ export default function Mais() {
       <ListItem icon="diversity-3" iconColor={colors.primary} title="Home Connect" subtitle="Indique assinantes e ganhe cashback" onPress={() => router.push('/connect/home')} />
       <ListItem icon="electric-car" iconColor={colors.accentConnect} title="Drive Connect" subtitle="Sua rede de recargas" onPress={() => router.push('/connect/drive')} />
       <SectionLabel title="Ajuda & institucional" />
+      <ListItem icon="menu-book" iconColor={colors.accentEnergy} title="Guia do app" subtitle="Para assinantes, parceiros e investidores" onPress={() => WebBrowser.openBrowserAsync(GUIA_URL)} />
       <ListItem icon="support-agent" iconColor={colors.accentEnergy} title="Falar com a B2W" subtitle="Atendimento por e-mail" onPress={() => Linking.openURL('mailto:contato@b2wenergia.com.br')} />
       <ListItem icon="public" iconColor={colors.accentEnergy} title="Site B2W Energia" subtitle="b2wenergia.com.br" onPress={() => Linking.openURL('https://b2wenergia.com.br')} />
       <ListItem icon="verified-user" iconColor={colors.statusVerified} title="Política de privacidade" subtitle="Seus dados e privacidade" onPress={() => WebBrowser.openBrowserAsync(PRIVACIDADE_URL)} />

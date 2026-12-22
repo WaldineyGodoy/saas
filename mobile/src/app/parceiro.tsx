@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { Campo } from '../components/Campo';
@@ -9,7 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { cadastrarParceiro, confirmarLider, type DadosParceiro } from '../lib/api';
 import { buscarCep, documentoValido, soDigitos, tipoDocumento } from '../lib/documento';
 import { celularBR } from '../lib/indicacao';
-import { linkParceiro } from '../lib/links';
+import { GUIA_PARCEIROS_URL, linkParceiro } from '../lib/links';
 import { lerLiderPendente, limparLiderPendente } from '../lib/recrutamento';
 import { colors, space, type } from '../theme/tokens';
 
@@ -122,6 +123,7 @@ export default function Parceiro() {
           {aviso ? <Text style={[type.bodySm, { color: colors.inkSecondary }]}>{aviso}</Text> : null}
           <Text style={[type.bodySm, { color: colors.inkMuted }]}>Em instantes o link curto e o painel de comissões também ficam disponíveis no CRM da B2W.</Text>
         </Card>
+        <Button label="Ver o guia do parceiro" icon="menu-book" variant="secondary" onPress={() => WebBrowser.openBrowserAsync(GUIA_PARCEIROS_URL)} />
         <Button label="Ir para o início" icon="home" variant="ghost" onPress={() => router.replace('/')} />
       </Screen>
     );

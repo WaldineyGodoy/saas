@@ -1,7 +1,7 @@
 // node --test scraper/tt_filler.test.js  (precisa de playwright, dotenv e supabase-js instalados)
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { avaliarEnvioAutomatico, planejarReconferencia } = require('./tt_filler');
+const { avaliarEnvioAutomatico, planejarReconferencia, abrirListaDeUCs } = require('./tt_filler');
 
 const ok = () => ({
     endereco: { ok: true, achados: [] },
@@ -78,4 +78,31 @@ test('aviso de débito da UC cedente (passo 2) é reconhecido com o valor', () =
 test('tela sem o aviso da cedente não é débito na beneficiária', () => {
     assert.equal(avisoDebitoBeneficiaria('Troca de titularidade não permitida. Identificamos débito em aberto'), null);
     assert.equal(avisoDebitoBeneficiaria(''), null);
+});
+
+const paginaFalsa = (telas) => {
+    let i = 0;
+    const idas = [];
+    return {
+        idas,
+        waitForTimeout: async () => {},
+        evaluate: async (fn, rota) => {
+            if (rota !== undefined) { idas.push(rota); return undefined; }
+            return telas[Math.min(i++, telas.length - 1)];
+        },
+    };
+};
+const listaVazia = 'Unidades Consumidoras Ainda não possui Unidade Consumidora? LIGAÇÃO NOVA';
+const listaCheia = 'Unidades Consumidoras UNIDADE CONSUMIDORA 2.211.479.032-81 LIGAÇÃO NOVA';
+
+test('lista vazia na primeira abertura: o robô sai e volta até ela carregar', async () => {
+    const page = paginaFalsa([listaVazia, listaCheia]);
+    assert.equal(await abrirListaDeUCs(page), true);
+    assert.deepEqual(page.idas, ['#/home/meus-imoveis', '#/home', '#/home/meus-imoveis']);
+});
+
+test('lista que continua vazia: desiste depois de três aberturas', async () => {
+    const page = paginaFalsa([listaVazia]);
+    assert.equal(await abrirListaDeUCs(page), false);
+    assert.equal(page.idas.filter((r) => r === '#/home/meus-imoveis').length, 3);
 });
