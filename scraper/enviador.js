@@ -118,6 +118,9 @@ function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, 
             Number(d.desconto) > 0
                 ? [`Desconto B2W (${d.percentual_desconto}%)`, '—', `− ${moeda(d.desconto)}`]
                 : null,
+            Number(d.compensado_proprio_kwh) > 0
+                ? ['Geração própria no imóvel', kwh(d.compensado_proprio_kwh), 'não cobrada']
+                : null,
             Number(d.tarifa_minima) > 0
                 ? ['Tarifa mínima / excedentes',
                    Number(d.nao_compensado_kwh) > 0 ? kwh(d.nao_compensado_kwh) : '—',

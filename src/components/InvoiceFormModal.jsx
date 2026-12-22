@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { deriveReadingStatus } from '../lib/readingStatus';
 import { supabase } from '../lib/supabase';
+import { naoCompensado } from '../lib/geracaoPropria';
+import { separarCompensacao } from '../../supabase/functions/_shared/compensacao-conta.js';
 import { CreditCard, FileText, Calculator, DollarSign, Lightbulb, Zap, AlertCircle, Ban, CheckCircle, Send, Plus, CheckCircle2 } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -44,6 +46,7 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
         consumo_kwh: '',
         energia_injetada: '',
         consumo_compensado: 0,
+        compensado_proprio_kwh: '',
         iluminacao_publica: '',
         tarifa_minima_excedentes: '',
         outros_lancamentos: '',
@@ -128,6 +131,8 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
                 consumo_kwh: invoice.consumo_kwh,
                 energia_injetada: invoice.energia_injetada !== undefined && invoice.energia_injetada !== null ? invoice.energia_injetada : '',
                 consumo_compensado: invoice.consumo_compensado || 0,
+                compensado_proprio_kwh: invoice.compensado_proprio_kwh ?? '',
+                tusd_compensado_proprio_unit: invoice.tusd_compensado_proprio_unit ?? null,
                 iluminacao_publica: invoice.iluminacao_publica ? formatCurrency(invoice.iluminacao_publica) : '',
                 tarifa_minima_excedentes: invoice.tarifa_minima ? formatCurrency(invoice.tarifa_minima) : '',
                 outros_lancamentos: invoice.outros_lancamentos ? formatCurrency(invoice.outros_lancamentos) : '',
@@ -205,7 +210,7 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
             try {
                 const { data: bills, error } = await supabase
                     .from('invoices')
-                    .select('id, mes_referencia, vencimento, consumo_kwh, consumo_compensado, energia_injetada, iluminacao_publica, outros_lancamentos, parcelamento, tarifa_minima_excedentes, valor_concessionaria, data_leitura, linha_digitavel, pix_string, desconto_aplicado, te_apurado, tusd_apurado')
+                    .select('id, mes_referencia, vencimento, consumo_kwh, consumo_compensado, compensado_proprio_kwh, tusd_compensado_proprio_unit, energia_injetada, iluminacao_publica, outros_lancamentos, parcelamento, tarifa_minima_excedentes, valor_concessionaria, data_leitura, linha_digitavel, pix_string, desconto_aplicado, te_apurado, tusd_apurado')
                     .eq('uc_id', formData.uc_id)
                     .in('status', ['sem_faturamento', 'ag_emissao_boleto'])
                     .order('mes_referencia', { ascending: false });
@@ -226,6 +231,8 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
             vencimento_concessionaria: bill.vencimento_concessionaria || bill.vencimento || prev.vencimento_concessionaria || '',
             consumo_kwh: bill.consumo_kwh ?? prev.consumo_kwh,
             consumo_compensado: bill.consumo_compensado ?? prev.consumo_compensado,
+            compensado_proprio_kwh: bill.compensado_proprio_kwh ?? '',
+            tusd_compensado_proprio_unit: bill.tusd_compensado_proprio_unit ?? null,
             energia_injetada: bill.energia_injetada ?? prev.energia_injetada,
             iluminacao_publica: bill.iluminacao_publica ? formatCurrency(bill.iluminacao_publica) : prev.iluminacao_publica,
             outros_lancamentos: bill.outros_lancamentos ? formatCurrency(bill.outros_lancamentos) : prev.outros_lancamentos,
@@ -275,8 +282,9 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
             const multiplier = discountSnapshot > 1 ? discountSnapshot / 100 : discountSnapshot;
 
             // Nova Fórmula conforme solicitação:
-            // Tarifa Mínima e Excedentes R$ = (Consumo Kwh - Consumo Compensado kwh) * Valor da Tarifa
-            const tarifaMinimaExcedentesReais = Math.max(0, (consumo - rawConsumoCompensado) * rawTarifa);
+            // Tarifa Mínima e Excedentes R$ = (Consumo Kwh - Consumo Compensado kwh - geração própria) * Valor da Tarifa
+            const restante = naoCompensado(formData, rawTarifa);
+            const tarifaMinimaExcedentesReais = restante.reais;
 
             // Energia Compensada R$ = Consumo Compensado kwh * Valor da Tarifa * (1 - Desconto Assinante)
             const energiaCompensadaReais = rawConsumoCompensado * rawTarifa * (1 - multiplier);
@@ -296,15 +304,17 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
             // inteiro à tarifa cheia, sem crédito de geração e sem desconto,
             // com os mesmos encargos (CIP, outros, parcelamento) que a conta
             // real traz. A diferença para o total é a economia do assinante.
-            const contaProjetada = consumo * rawTarifa + ip + outros + parcelamento;
+            // A geração própria existiria sem a B2W: não é economia nossa.
+            const contaProjetada = Math.max(0, consumo - restante.proprioKwh) * rawTarifa + ip + outros + parcelamento;
 
             setDemonstrativo({
                 tarifa: rawTarifa,
                 tarifaOrigem,
                 percentualDesconto: multiplier * 100,
                 consumoKwh: consumo,
+                proprioKwh: restante.proprioKwh,
                 compensadoKwh: rawConsumoCompensado,
-                naoCompensadoKwh: Math.max(0, consumo - rawConsumoCompensado),
+                naoCompensadoKwh: restante.kwh,
                 compensadaBruta: rawConsumoCompensado * rawTarifa,
                 desconto: economiaReais,
                 compensadaLiquida: energiaCompensadaReais,
@@ -329,6 +339,8 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
     }, [
         formData.consumo_kwh,
         formData.consumo_compensado,
+        formData.compensado_proprio_kwh,
+        formData.tusd_compensado_proprio_unit,
         formData.iluminacao_publica,
         formData.outros_lancamentos,
         formData.parcelamento,
@@ -675,7 +687,7 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
         const economiaReais = rawCompensado * rawTarifa * multiplier;
         const energiaCompensadaReais = rawCompensado * rawTarifa * (1 - multiplier);
         const ip = Number(inv.iluminacao_publica) || 0;
-        const tarifaMinimaExcedentes = Math.max(0, (rawConsumo - rawCompensado) * rawTarifa);
+        const tarifaMinimaExcedentes = naoCompensado(inv, rawTarifa).reais;
         const outros = Number(inv.outros_lancamentos) || 0;
         // Parcela nao repassada fica com a B2W: fora do PDF do assinante.
         const parcelamento = inv.parcelamento_repassado === false ? 0 : (Number(inv.parcelamento) || 0);
@@ -1011,7 +1023,12 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
                         const newFormData = { ...prev };
                         if (data.consumo_kwh !== undefined) newFormData.consumo_kwh = data.consumo_kwh;
                         if (data.energia_injetada !== undefined && data.energia_injetada !== null) newFormData.energia_injetada = data.energia_injetada;
-                        if (extractedConsumoCompensado !== undefined) newFormData.consumo_compensado = extractedConsumoCompensado;
+                        if (extractedConsumoCompensado !== undefined) {
+                            const lido = separarCompensacao({ ...data, consumo_compensado: extractedConsumoCompensado }, selectedUc?.tipo_unidade);
+                            newFormData.consumo_compensado = lido.consumo_compensado;
+                            newFormData.compensado_proprio_kwh = lido.compensado_proprio_kwh ?? '';
+                            newFormData.tusd_compensado_proprio_unit = lido.tusd_compensado_proprio_unit ?? null;
+                        }
                         if (data.mes_referencia) newFormData.mes_referencia = data.mes_referencia;
                         if (data.vencimento) newFormData.vencimento = data.vencimento;
                         if (data.data_leitura) newFormData.data_leitura = data.data_leitura;
@@ -1260,7 +1277,6 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
             }
 
             // Recalculate values for payload to be safe
-            const rawConsumo = Number(formData.consumo_kwh) || 0;
             const rawCompensado = Number(formData.consumo_compensado) || 0;
             const { tarifa: rawTarifa } = tarifaDaFatura(formData, selectedUc);
             
@@ -1272,7 +1288,7 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
             const multiplier = discountToApply > 1 ? discountToApply / 100 : discountToApply;
             
             const compensadaLiquida = rawCompensado * rawTarifa * (1 - multiplier);
-            const tarifaMinimaExcedentes = Math.max(0, (rawConsumo - rawCompensado) * rawTarifa);
+            const tarifaMinimaExcedentes = naoCompensado(formData, rawTarifa).reais;
             const economiaReais = rawCompensado * rawTarifa * multiplier;
             const ip = parseCurrency(formData.iluminacao_publica);
             const outros = parseCurrency(formData.outros_lancamentos);
@@ -1294,6 +1310,11 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
                 outros_lancamentos: outros,
                 parcelamento: parcelamento,
                 consumo_compensado: Number(formData.consumo_compensado),
+                // Vazio = não lido: não grava zero no lugar.
+                ...(formData.compensado_proprio_kwh !== '' && formData.compensado_proprio_kwh != null ? {
+                    compensado_proprio_kwh: Number(formData.compensado_proprio_kwh),
+                    tusd_compensado_proprio_unit: formData.tusd_compensado_proprio_unit ?? null,
+                } : {}),
 
                 data_leitura: formData.data_leitura || null,
                 valor_a_pagar: totalToSave,
@@ -2206,6 +2227,24 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
                                             />
                                         </div>
 
+                                        {(selectedUc?.geracao_propria || Number(formData.compensado_proprio_kwh) > 0) && (
+                                            <div style={{ background: '#fffbeb', padding: '1rem', borderRadius: '12px', border: '1px solid #fde68a' }}>
+                                                <label htmlFor="inv-compensado-proprio" style={{ ...invLabelStyle, color: '#92400e', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                                    <Zap size={14} color="#b45309" /> Geração própria, não cobrada (kWh)
+                                                </label>
+                                                <input
+                                                    id="inv-compensado-proprio"
+                                                    type="number"
+                                                    step="any"
+                                                    className="inv-input"
+                                                    value={formData.compensado_proprio_kwh ?? ''}
+                                                    onChange={e => setFormData({ ...formData, compensado_proprio_kwh: e.target.value })}
+                                                    placeholder="Linhas mUC da conta"
+                                                    style={{ ...invInputStyle, background: '#ffffff', borderColor: '#fcd34d', fontSize: '1.05rem', fontWeight: 800, color: '#92400e' }}
+                                                />
+                                            </div>
+                                        )}
+
                                         <div style={{ background: '#f0f9ff', padding: '1rem', borderRadius: '12px', border: '1px solid #bae6fd' }}>
                                             <label style={{ ...invLabelStyle, color: '#0369a1', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                                                 <Lightbulb size={14} color="#0284c7" /> Energia Injetada (kWh)
@@ -2634,7 +2673,7 @@ export default function InvoiceFormModal({ invoice, ucs, onClose, onSave, extraA
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                                                     <LinhaMemoria
                                                         rotulo="Conta projetada na concessionária"
-                                                        detalhe={`sem compensação e sem desconto: ${kwh(d.consumoKwh)} × ${tar(d.tarifa)} + CIP + outros${d.parcelamento !== 0 ? ' + parcelamento' : ''}`}
+                                                        detalhe={`sem compensação e sem desconto: ${kwh(d.consumoKwh - d.proprioKwh)} × ${tar(d.tarifa)} + CIP + outros${d.parcelamento !== 0 ? ' + parcelamento' : ''}`}
                                                         valor={brl(d.contaProjetada)}
                                                     />
                                                     <LinhaMemoria

@@ -36,6 +36,8 @@ export type Fatura = {
   status: string;
   consumo_kwh: number | null;
   consumo_compensado: number | null;
+  /** Geração do próprio assinante no imóvel: não é cobrada. */
+  compensado_proprio_kwh?: number | null;
   energia_injetada: number | null;
   valor_concessionaria: number | null;
   economia_reais: number | null;

@@ -1,4 +1,5 @@
 import { medianaKwh as medianaDosKwh } from './historicoConsumo.js';
+import { compensacaoDaConta } from '../../supabase/functions/_shared/compensacao-conta.js';
 
 // Consumo médio do histórico. O dono fixou a MEDIANA (spec 2026-11-10,
 // revisão de 12/11): um mês fora da curva não arrasta a franquia nem o teto
@@ -411,6 +412,9 @@ export const parseEnergyBillText = (fullText, ucsDoCadastro = null) => {
     const parsedConsumo = parseValue(consumptionMatch ? consumptionMatch[1] : 0);
     const parsedCompensado = totalCompensado;
 
+    const origemCompensacao = compensacaoDaConta(cleanText)
+        || (parsedCompensado === 0 ? { compensado_usina_kwh: 0, compensado_proprio_kwh: 0 } : {});
+
     const historico = extrairHistorico(linhasText);
     const comConsumo = historico.filter(h => h.kwh > 0);
     const tipoFornecimento = fornecimentoMatch ? fornecimentoMatch[1].trim() : '';
@@ -437,6 +441,7 @@ export const parseEnergyBillText = (fullText, ucsDoCadastro = null) => {
         valorTotal: parseValue(totalAmountMatch ? totalAmountMatch[1] : null) || 0,
         consumoKwh: parseInt(parsedConsumo) || 0,
         consumoCompensado: parseInt(parsedCompensado) || 0,
+        origemCompensacao,
         energiaInjetada: parsedEnergiaInjetada || 0,
         cipValor: parseValue(cipMatch ? cipMatch[1] : 0) || 0,
         outrosLancamentos: somaOutros,

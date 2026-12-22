@@ -182,13 +182,37 @@ const numeroOuNulo = (v) => {
 };
 
 /**
+ * Mesma regra de supabase/functions/_shared/compensacao-conta.js, que é ESM e
+ * este robô é CommonJS; tests/compensacao-conta.test.js trava as duas juntas.
+ *
+ * consumo_compensado é só a energia da usina. Em beneficiária, a linha mUC é a
+ * usina do próprio assinante e vai para compensado_proprio_kwh; em geradora,
+ * mUC é a produção da própria UG e continua no total.
+ */
+function separarCompensacao(campos, tipoUnidade) {
+    const total = numero(campos.consumo_compensado);
+    const tusdTotal = numeroOuNulo(campos.tusd_compensado_unit);
+    if (tipoUnidade === 'geradora') {
+        return { consumo_compensado: total, tusd_compensado_unit: tusdTotal, compensado_proprio_kwh: 0, tusd_compensado_proprio_unit: null };
+    }
+    if (campos.compensado_proprio_kwh == null || campos.compensado_proprio_kwh === '') {
+        return { consumo_compensado: total, tusd_compensado_unit: tusdTotal };
+    }
+    return {
+        consumo_compensado: numero(campos.compensado_usina_kwh),
+        tusd_compensado_unit: numeroOuNulo(campos.tusd_compensado_usina_unit),
+        compensado_proprio_kwh: numero(campos.compensado_proprio_kwh),
+        tusd_compensado_proprio_unit: numeroOuNulo(campos.tusd_compensado_proprio_unit),
+    };
+}
+
+/**
  * Converte a saída da parse-invoice nas colunas de `invoices`.
  * Só fatos da conta — nada que dependa do contrato do assinante.
  */
-function paraInvoice(campos) {
+function paraInvoice(campos, tipoUnidade) {
     return {
         consumo_kwh: numero(campos.consumo_kwh),
-        consumo_compensado: numero(campos.consumo_compensado),
         energia_injetada: numero(campos.energia_injetada),
         saldo_kwh: numero(campos.saldo_kwh),
         iluminacao_publica: numero(campos.iluminacao_publica),
@@ -205,7 +229,8 @@ function paraInvoice(campos) {
         te_apurado: numeroOuNulo(campos.te_apurado),
         tusd_apurado: numeroOuNulo(campos.tusd_apurado),
         tusd_consumo_unit: numeroOuNulo(campos.tusd_consumo_unit),
-        tusd_compensado_unit: numeroOuNulo(campos.tusd_compensado_unit),
+        // Usina (oUC) x geração própria no imóvel (mUC): ver separarCompensacao.
+        ...separarCompensacao(campos, tipoUnidade),
     };
 }
 
@@ -216,7 +241,7 @@ function paraInvoice(campos) {
  * Divergiu  -> reading_status 'error' com o motivo, e os campos vão junto:
  *              quem revisa precisa ver os números que causaram a divergência.
  */
-async function extrairFatura(pdfBuffer, { supabaseUrl, supabaseKey, valorPortal, refAlvo }) {
+async function extrairFatura(pdfBuffer, { supabaseUrl, supabaseKey, valorPortal, refAlvo, tipoUnidade }) {
     const campos = await lerPdf(pdfBuffer, { supabaseUrl, supabaseKey });
     const veredito = conferir(campos, { valorPortal, refAlvo });
 
@@ -224,7 +249,7 @@ async function extrairFatura(pdfBuffer, { supabaseUrl, supabaseKey, valorPortal,
         campos,
         veredito,
         colunas: {
-            ...paraInvoice(campos),
+            ...paraInvoice(campos, tipoUnidade),
             reading_status: veredito.ok ? 'success' : 'error',
             // Aviso nao derruba a conta: fica registrado para quem for olhar,
             // sem marcar como problema o que so nao pode ser confirmado.
@@ -248,6 +273,7 @@ module.exports = {
     valorDoCodigoDeBarras,
     conferir,
     paraInvoice,
+    separarCompensacao,
     extrairFatura,
     extrairDoArquivo,
 };
