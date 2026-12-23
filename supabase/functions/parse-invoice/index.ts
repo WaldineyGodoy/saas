@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { compensacaoDaConta } from "../_shared/compensacao-conta.js"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -129,6 +130,10 @@ serve(async (req) => {
     if (compMatch) {
         consumo_compensado = parseConsumption(compMatch[1]);
     }
+    // Origem da compensação: usina (oUC) x geração própria no imóvel (mUC).
+    // consumo_compensado segue sendo o total; quem grava separa pela UC.
+    const origem = compensacaoDaConta(fullText);
+    if (origem) consumo_compensado = origem.compensado_usina_kwh + origem.compensado_proprio_kwh;
 
     // Saldo atualizado de créditos (kWh)
     let saldo_kwh = 0;
@@ -285,7 +290,9 @@ serve(async (req) => {
         te_apurado: te_consumo_unit,
         tusd_apurado: tusd_consumo_unit,
         tusd_consumo_unit: tusd_consumo_unit,
-        tusd_compensado_unit: tusd_compensado_unit
+        tusd_compensado_unit: tusd_compensado_unit,
+        // Conta sem compensação nenhuma: zero próprio é fato lido, não ausência.
+        ...(origem || (consumo_compensado === 0 ? { compensado_usina_kwh: 0, compensado_proprio_kwh: 0 } : {}))
     };
 
     return new Response(JSON.stringify(result), {

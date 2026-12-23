@@ -36,6 +36,7 @@ export default function ScraperQueueModal({ isOpen, onClose, onProcessed }) {
                     consumer_units!inner (
                         numero_uc,
                         numero_uc_anterior,
+                        tipo_unidade,
                         titular_fatura_id,
                         titular_fatura:titular_fatura_id(name)
                     )

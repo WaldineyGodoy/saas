@@ -57,7 +57,7 @@ export function resumoFatura(f: Fatura, tarifaCadastro?: number | null): ResumoF
   // Gravados primeiro; recalculo so quando a fatura nao trouxer o campo.
   const naoCompensada = f.tarifa_minima != null
     ? n(f.tarifa_minima)
-    : Math.max(0, (consumoKwh - compensadoKwh) * tarifa);
+    : Math.max(0, (consumoKwh - compensadoKwh - n(f.compensado_proprio_kwh)) * tarifa);
   const compensadaComDesconto = f.consumo_reais != null
     ? n(f.consumo_reais) - naoCompensada
     : compensadoKwh * tarifa * (1 - mult);
@@ -67,7 +67,8 @@ export function resumoFatura(f: Fatura, tarifaCadastro?: number | null): ResumoF
   const valorFatura = f.valor_a_pagar != null
     ? n(f.valor_a_pagar)
     : compensadaComDesconto + naoCompensada + iluminacao + outros + parcelamento;
-  const contaProjetada = consumoKwh * tarifa + iluminacao + outros + parcelamento;
+  // Geração própria do assinante existiria sem a B2W: fora da projeção.
+  const contaProjetada = Math.max(0, consumoKwh - n(f.compensado_proprio_kwh)) * tarifa + iluminacao + outros + parcelamento;
   const economia = contaProjetada - valorFatura;
 
   return {

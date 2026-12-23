@@ -21,6 +21,7 @@ import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import HistoryTimeline, { CollapsibleSection } from './HistoryTimeline';
 import UCInvoicesModal from './UCInvoicesModal';
+import GeracaoPropriaUc from './GeracaoPropriaUc';
 import InvoiceFormModal from './InvoiceFormModal';
 import ManualInvoiceUploadModal from './ManualInvoiceUploadModal';
 import PreencherUcPelaConta from './PreencherUcPelaConta';
@@ -303,6 +304,7 @@ export default function ConsumerUnitModal({ consumerUnit, onClose, onSave, onDel
         // for geradora (ver validacao no submit).
         fatura_consumo_terceiro: null,
         nao_faturavel: false,
+        geracao_propria: false,
         dia_leitura: 1,
         modalidade: 'geracao_compartilhada',
         concessionaria: '',
@@ -827,6 +829,7 @@ Qualquer dúvida, é só responder esta mensagem.`;
                 // ausencia de decisao -- so null/undefined significam "nao decidido".
                 fatura_consumo_terceiro: consumerUnit.fatura_consumo_terceiro ?? null,
                 nao_faturavel: consumerUnit.nao_faturavel || false,
+                geracao_propria: consumerUnit.geracao_propria || false,
                 dia_leitura: consumerUnit.dia_leitura || 1,
                 modalidade: consumerUnit.modalidade || 'geracao_compartilhada',
                 concessionaria: consumerUnit.concessionaria || '',
@@ -1187,6 +1190,7 @@ Qualquer dúvida, é só responder esta mensagem.`;
                     ? formData.fatura_consumo_terceiro === true
                     : false,
                 nao_faturavel: !!formData.nao_faturavel,
+                geracao_propria: formData.tipo_unidade !== 'geradora' && !!formData.geracao_propria,
                 dia_leitura: Number(formData.dia_leitura),
                 // `modalidade` NAO vai mais no payload. Quem decide ACR ou GC e a
                 // usina, e o gatilho tr_uc_modalidade_titularidade deriva no banco.
@@ -3180,6 +3184,13 @@ Qualquer dúvida, é só responder esta mensagem.`;
                                                     </div>
                                                 );
                                             })()}
+                                            {formData.tipo_unidade !== 'geradora' && (
+                                                <GeracaoPropriaUc
+                                                    ligada={!!formData.geracao_propria}
+                                                    alterado={!!formData.geracao_propria !== !!consumerUnit?.geracao_propria}
+                                                    onChange={(v) => setFormData({ ...formData, geracao_propria: v })}
+                                                />
+                                            )}
                                         </div>
                                     )}
 

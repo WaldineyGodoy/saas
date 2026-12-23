@@ -1152,6 +1152,7 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
                         tarifa_concessionaria,
                         desconto_assinante,
                         nao_faturavel,
+                        geracao_propria,
                         address,
                         subscribers!consumer_units_subscriber_id_fkey(id, name, email, phone, cpf_cnpj),
                         titular_fatura:subscribers!consumer_units_titular_fatura_id_fkey(id, name, email, phone, cpf_cnpj),

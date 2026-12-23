@@ -182,13 +182,40 @@ const numeroOuNulo = (v) => {
 };
 
 /**
+ * Mesma regra de supabase/functions/_shared/compensacao-conta.js, que é ESM e
+ * este robô é CommonJS; tests/compensacao-conta.test.js trava as duas juntas.
+ *
+ * Só a UC marcada com geração própria tem a mUC separada da cobrança. Sem a
+ * marca, e em geradora, consumo_compensado continua sendo o total.
+ */
+function separarCompensacao(campos, tipoUnidade, geracaoPropria = false) {
+    const total = numero(campos.consumo_compensado);
+    const tusdTotal = numeroOuNulo(campos.tusd_compensado_unit);
+    if (tipoUnidade === 'geradora') {
+        return { consumo_compensado: total, tusd_compensado_unit: tusdTotal, compensado_proprio_kwh: 0, tusd_compensado_proprio_unit: null };
+    }
+    if (campos.compensado_proprio_kwh == null || campos.compensado_proprio_kwh === '') {
+        return { consumo_compensado: total, tusd_compensado_unit: tusdTotal };
+    }
+    if (!geracaoPropria) {
+        const proprio = numero(campos.compensado_proprio_kwh) > 0 ? null : 0;
+        return { consumo_compensado: total, tusd_compensado_unit: tusdTotal, compensado_proprio_kwh: proprio, tusd_compensado_proprio_unit: null };
+    }
+    return {
+        consumo_compensado: numero(campos.compensado_usina_kwh),
+        tusd_compensado_unit: numeroOuNulo(campos.tusd_compensado_usina_unit),
+        compensado_proprio_kwh: numero(campos.compensado_proprio_kwh),
+        tusd_compensado_proprio_unit: numeroOuNulo(campos.tusd_compensado_proprio_unit),
+    };
+}
+
+/**
  * Converte a saída da parse-invoice nas colunas de `invoices`.
  * Só fatos da conta — nada que dependa do contrato do assinante.
  */
-function paraInvoice(campos) {
+function paraInvoice(campos, tipoUnidade, geracaoPropria) {
     return {
         consumo_kwh: numero(campos.consumo_kwh),
-        consumo_compensado: numero(campos.consumo_compensado),
         energia_injetada: numero(campos.energia_injetada),
         saldo_kwh: numero(campos.saldo_kwh),
         iluminacao_publica: numero(campos.iluminacao_publica),
@@ -205,7 +232,8 @@ function paraInvoice(campos) {
         te_apurado: numeroOuNulo(campos.te_apurado),
         tusd_apurado: numeroOuNulo(campos.tusd_apurado),
         tusd_consumo_unit: numeroOuNulo(campos.tusd_consumo_unit),
-        tusd_compensado_unit: numeroOuNulo(campos.tusd_compensado_unit),
+        // Usina (oUC) x geração própria no imóvel (mUC): ver separarCompensacao.
+        ...separarCompensacao(campos, tipoUnidade, geracaoPropria),
     };
 }
 
@@ -216,15 +244,18 @@ function paraInvoice(campos) {
  * Divergiu  -> reading_status 'error' com o motivo, e os campos vão junto:
  *              quem revisa precisa ver os números que causaram a divergência.
  */
-async function extrairFatura(pdfBuffer, { supabaseUrl, supabaseKey, valorPortal, refAlvo }) {
+async function extrairFatura(pdfBuffer, { supabaseUrl, supabaseKey, valorPortal, refAlvo, tipoUnidade, geracaoPropria }) {
     const campos = await lerPdf(pdfBuffer, { supabaseUrl, supabaseKey });
     const veredito = conferir(campos, { valorPortal, refAlvo });
+    if (tipoUnidade !== 'geradora' && !geracaoPropria && numero(campos.compensado_proprio_kwh) > 0) {
+        veredito.avisos.push(`a conta traz ${numero(campos.compensado_proprio_kwh)} kWh de geracao propria e a UC nao esta marcada: cobrados junto com a energia da usina`);
+    }
 
     return {
         campos,
         veredito,
         colunas: {
-            ...paraInvoice(campos),
+            ...paraInvoice(campos, tipoUnidade, geracaoPropria),
             reading_status: veredito.ok ? 'success' : 'error',
             // Aviso nao derruba a conta: fica registrado para quem for olhar,
             // sem marcar como problema o que so nao pode ser confirmado.
@@ -248,6 +279,7 @@ module.exports = {
     valorDoCodigoDeBarras,
     conferir,
     paraInvoice,
+    separarCompensacao,
     extrairFatura,
     extrairDoArquivo,
 };

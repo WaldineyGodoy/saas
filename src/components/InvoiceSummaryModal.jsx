@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { deriveReadingStatus } from '../lib/readingStatus';
 import { X, FileText, CreditCard, ExternalLink, Info, CheckCircle2, AlertCircle, Pencil, Trash2, Save, RotateCcw, Clock, Loader2, Search, Link as LinkIcon, QrCode } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { naoCompensado } from '../lib/geracaoPropria';
 import { valorDoCodigoDeBarras } from '../lib/codigoBarras';
 import { pagarContaPorPix } from '../lib/pixConcessionaria';
 import { getSecurePdfUrl } from '../lib/pdfHelper';
@@ -65,7 +66,9 @@ const decomporFatura = (dados, descontoPadrao = 0) => {
 
     const consumoKwh = num(dados.consumo_kwh);
     const compensadoKwh = num(dados.consumo_compensado);
-    const naoCompensadoKwh = Math.max(0, consumoKwh - compensadoKwh);
+    // Geração própria do assinante: nem cobrada, nem "não compensada".
+    const proprioKwh = num(dados.compensado_proprio_kwh);
+    const naoCompensadoKwh = Math.max(0, consumoKwh - compensadoKwh - proprioKwh);
 
     const consumoReais = num(dados.consumo_reais);
     const ip = num(dados.iluminacao_publica);
@@ -929,6 +932,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                 consumo_kwh: invoice.consumo_kwh || 0,
                 energia_injetada: invoice.energia_injetada || 0,
                 consumo_compensado: invoice.consumo_compensado || 0,
+                compensado_proprio_kwh: invoice.compensado_proprio_kwh ?? '',
                 consumo_reais: invoice.consumo_reais || 0,
                 iluminacao_publica: invoice.iluminacao_publica || 0,
                 tarifa_minima: invoice.tarifa_minima || 0,
@@ -974,6 +978,28 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
         setEditData(newData);
     };
 
+    // Exceção à trava da UC não conectada: a B2W pagou a conta e vai repassar.
+    // Só tira a trava; quem calcula o valor é a ponte no banco.
+    const handleLiberarCobranca = async () => {
+        const ok = await showConfirm(
+            'A UC ainda não recebia energia da usina nesta conta. Liberar vai calcular o valor e permitir a cobrança do assinante. Continuar?',
+            'Liberar cobrança'
+        );
+        if (!ok) return;
+        setLoading(true);
+        try {
+            const { error } = await supabase.from('invoices').update({ antes_da_conexao: false }).eq('id', invoice.id);
+            if (error) throw error;
+            showAlert('Cobrança liberada. O valor já foi calculado.', 'success');
+            onPaymentSuccess?.();
+            onClose();
+        } catch (error) {
+            showAlert('Não foi possível liberar a cobrança: ' + error.message, 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const handleSaveEdit = async () => {
         if (!editData.vencimento_concessionaria || !editData.mes_referencia) {
             showAlert('Por favor, preencha o vencimento e o mês de referência.', 'warning');
@@ -983,7 +1009,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
         setLoading(true);
         try {
             const numericFields = [
-                'consumo_kwh', 'energia_injetada', 'consumo_compensado', 
+                'consumo_kwh', 'energia_injetada', 'consumo_compensado', 'compensado_proprio_kwh',
                 'consumo_reais', 'iluminacao_publica', 'tarifa_minima', 
                 'outros_lancamentos', 'parcelamento', 'valor_concessionaria', 'valor_a_pagar'
             ];
@@ -1146,7 +1172,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
         const economiaReais = rawCompensado * rawTarifa * multiplier;
         const energiaCompensadaReais = rawCompensado * rawTarifa * (1 - multiplier);
         const ip = Number(inv.iluminacao_publica) || 0;
-        const tarifaMinimaExcedentes = Math.max(0, (rawConsumo - rawCompensado) * rawTarifa);
+        const tarifaMinimaExcedentes = naoCompensado(inv, rawTarifa).reais;
         const outros = Number(inv.outros_lancamentos) || 0;
         // Parcela nao repassada fica com a B2W: fora do PDF do assinante.
         const parcelamento = inv.parcelamento_repassado === false ? 0 : (Number(inv.parcelamento) || 0);
@@ -1807,6 +1833,12 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                     <span>Energia Compensada:</span>
                                     <input type="number" value={editData.consumo_compensado} onChange={e => handleEditChange('consumo_compensado', e.target.value)} style={{ width: '80px', border: '1px solid #cbd5e1', borderRadius: '4px', textAlign: 'right', padding: '0.2rem' }} />
                                 </div>
+                                {(consumerUnit?.geracao_propria || Number(invoice.compensado_proprio_kwh) > 0) && (
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#64748b', alignItems: 'center' }}>
+                                        <label htmlFor="resumo-compensado-proprio">Geração Própria:</label>
+                                        <input id="resumo-compensado-proprio" type="number" value={editData.compensado_proprio_kwh} onChange={e => handleEditChange('compensado_proprio_kwh', e.target.value)} style={{ width: '80px', border: '1px solid #cbd5e1', borderRadius: '4px', textAlign: 'right', padding: '0.2rem 0.4rem' }} />
+                                    </div>
+                                )}
                                 <hr style={{ border: 'none', borderTop: '1px dashed #e2e8f0', margin: '0.25rem 0' }} />
                                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', color: '#64748b', alignItems: 'center' }}>
                                     <span>Consumo em Reais:</span>
@@ -1904,6 +1936,13 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                                 <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#16a34a', fontWeight: '700', textAlign: 'center', verticalAlign: 'middle' }}>- {consumoCompensadoKwh} kwh</td>
                                                 <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#16a34a', fontWeight: '700', textAlign: 'right', verticalAlign: 'middle' }}>- {formatCurrency(valorDesconto)}</td>
                                             </tr>
+                                            {Number(invoice.compensado_proprio_kwh) > 0 && (
+                                                <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                                                    <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#64748b', fontWeight: '500', verticalAlign: 'middle' }}>Geração própria no imóvel</td>
+                                                    <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#1e293b', fontWeight: '700', textAlign: 'center', verticalAlign: 'middle' }}>{Number(invoice.compensado_proprio_kwh)} kwh</td>
+                                                    <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#64748b', textAlign: 'right', verticalAlign: 'middle' }}>não cobrada</td>
+                                                </tr>
+                                            )}
                                             <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
                                                 <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#64748b', fontWeight: '500', verticalAlign: 'middle' }}>Iluminação Pública</td>
                                                 <td style={{ padding: '0.75rem 0', fontSize: '0.85rem', color: '#64748b', textAlign: 'center', verticalAlign: 'middle' }}>—</td>
@@ -2310,8 +2349,22 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                                 <p style={{ ...nota, fontWeight: 600, color: consumerUnit?.nao_faturavel ? '#7c3aed' : '#64748b' }}>
                                                     {consumerUnit?.nao_faturavel
                                                         ? 'UC não faturável — conta não é cobrada do assinante.'
-                                                        : 'Fatura ainda não calculada.'}
+                                                        : invoice.antes_da_conexao
+                                                            ? 'UC ainda não conectada à usina — esta conta não é cobrada do assinante.'
+                                                            : invoice.calculo_pendente
+                                                                ? `Fatura ainda não calculada: ${invoice.calculo_pendente}.`
+                                                                : 'Fatura ainda não calculada.'}
                                                 </p>
+                                            )}
+                                            {invoice.antes_da_conexao && invoice.status !== 'cancelado' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleLiberarCobranca}
+                                                    disabled={loading}
+                                                    style={{ alignSelf: 'flex-start', padding: '0.35rem 0.75rem', border: '1.5px solid #cbd5e1', borderRadius: '8px', background: 'white', color: '#334155', fontSize: '0.8rem', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer' }}
+                                                >
+                                                    Liberar cobrança desta conta
+                                                </button>
                                             )}
                                             {consolidada && (
                                                 <p style={{ ...nota, color: '#c2410c' }}>

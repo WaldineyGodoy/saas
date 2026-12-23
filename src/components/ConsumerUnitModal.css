@@ -513,6 +513,8 @@
 }
 .cu-cobranca__switch[aria-checked="false"] .cu-cobranca__trilho { background: #b45309; }
 .cu-cobranca__switch[aria-checked="false"] .cu-cobranca__botao { left: 3px; }
+/* Desligado aqui é o normal, não um alerta. */
+.cu-cobranca__switch--neutro[aria-checked="false"] .cu-cobranca__trilho { background: #64748b; }
 .cu-cobranca__estado { font-size: 0.78rem; font-weight: 600; color: #334155; min-width: 4.5em; text-align: left; }
 .cu-cobranca[data-off] .cu-cobranca__estado { color: #92400e; }
 

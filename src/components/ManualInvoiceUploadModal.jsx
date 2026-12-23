@@ -1,5 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { naoCompensado } from '../lib/geracaoPropria';
+import { separarCompensacao } from '../../supabase/functions/_shared/compensacao-conta.js';
 import { Upload, FileText, CheckCircle, AlertCircle, X, Search, Check, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import { recalcularFatura } from '../lib/api';
@@ -201,6 +203,18 @@ export default function ManualInvoiceUploadModal({ uc, onClose, onSuccess, initi
             const valorTarifa = uc.tarifa_concessionaria || 0;
             const kwhMinimo = uc.tipo_ligacao === 'trifasico' ? 100 : (uc.tipo_ligacao === 'bifasico' ? 50 : 30);
 
+            // Lido na hora: a UC recebida da tela pode vir sem estes campos, e a
+            // falta da marca cobraria a geração própria.
+            const { data: ucAtual, error: ucErro } = await supabase
+                .from('consumer_units').select('tipo_unidade, geracao_propria').eq('id', uc.id).single();
+            if (ucErro) throw ucErro;
+
+            const compensacao = separarCompensacao({
+                consumo_compensado: extractedData.consumoCompensado || 0,
+                tusd_compensado_unit: extractedData.tusdCompensadoUnit || null,
+                ...(extractedData.origemCompensacao || {}),
+            }, ucAtual.tipo_unidade, ucAtual.geracao_propria);
+
             const payload = {
                 uc_id: uc.id,
                 mes_referencia: mesRefFormat,
@@ -208,9 +222,9 @@ export default function ManualInvoiceUploadModal({ uc, onClose, onSuccess, initi
                 vencimento_concessionaria: extractedData.vencimento || null,
                 data_leitura: extractedData.dataLeitura || null,
                 tarifa_concessionaria: valorTarifa,
-                tarifa_minima: Math.max(0, ((extractedData.consumoKwh || 0) - (extractedData.consumoCompensado || 0)) * valorTarifa),
+                tarifa_minima: naoCompensado({ ...compensacao, consumo_kwh: extractedData.consumoKwh, tusd_apurado: extractedData.tusdApurado }, valorTarifa).reais,
                 consumo_kwh: extractedData.consumoKwh || 0,
-                consumo_compensado: extractedData.consumoCompensado || 0,
+                ...compensacao,
                 energia_injetada: extractedData.energiaInjetada || 0,
                 iluminacao_publica: extractedData.cipValor || 0,
                 outros_lancamentos: extractedData.outrosLancamentos || 0,
@@ -228,7 +242,6 @@ export default function ManualInvoiceUploadModal({ uc, onClose, onSuccess, initi
                 te_apurado: extractedData.teApurado || null,
                 tusd_apurado: extractedData.tusdApurado || null,
                 tusd_consumo_unit: extractedData.tusdApurado || null,
-                tusd_compensado_unit: extractedData.tusdCompensadoUnit || null,
                 reading_status: 'success',
                 reading_checked_at: new Date().toISOString(),
                 is_placeholder: false
@@ -403,6 +416,13 @@ export default function ManualInvoiceUploadModal({ uc, onClose, onSuccess, initi
                                     <label style={{ fontSize: '0.8rem', color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Consumo Compensado</label>
                                     <div style={{ fontWeight: 600, color: '#16a34a' }}>{extractedData.consumoCompensado} kWh</div>
                                 </div>
+
+                                {uc.tipo_unidade !== 'geradora' && extractedData.origemCompensacao?.compensado_proprio_kwh > 0 && (
+                                    <div>
+                                        <label style={{ fontSize: '0.8rem', color: '#92400e', display: 'block', marginBottom: '0.2rem' }}>Geração própria no imóvel</label>
+                                        <div style={{ fontWeight: 600, color: '#92400e' }}>{extractedData.origemCompensacao.compensado_proprio_kwh} kWh do compensado</div>
+                                    </div>
+                                )}
 
                                 <div>
                                     <label style={{ fontSize: '0.8rem', color: '#64748b', display: 'block', marginBottom: '0.2rem' }}>Multas / Juros / Outros</label>
