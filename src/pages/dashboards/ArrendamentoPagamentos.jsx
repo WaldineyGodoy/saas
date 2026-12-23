@@ -156,7 +156,7 @@ export default function ArrendamentoPagamentos() {
                                                 </div>
                                             </div>
 
-                                            {l.status !== 'pago' && l.beneficiario?.tipo !== 'casa' && (
+                                            {(l.status !== 'pago' || (l.pago_via && l.pago_via !== 'asaas')) && l.beneficiario?.tipo !== 'casa' && (
                                                 <div style={{ marginTop: '0.9rem', paddingTop: '0.9rem', borderTop: '1px dashed #e2e8f0' }}>
                                                     <RepasseAcoes
                                                         linha={l}

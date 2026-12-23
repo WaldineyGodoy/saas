@@ -71,14 +71,14 @@ const TIPO_ROTULO = {
     casa: 'B2W (margem de intermediação)'
 };
 
-export default function ArrendamentoAreas() {
+export default function ArrendamentoAreas({ buscaInicial = '' }) {
     const { showAlert, showConfirm } = useUI();
     const [areas, setAreas] = useState([]);
     const [benefPorArea, setBenefPorArea] = useState({});
     const [usinasPorArea, setUsinasPorArea] = useState({});
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [busca, setBusca] = useState('');
+    const [busca, setBusca] = useState(buscaInicial);
     const [editando, setEditando] = useState(null);
     const [benefs, setBenefs] = useState([]);
     const [removidos, setRemovidos] = useState([]);
@@ -542,6 +542,7 @@ export default function ArrendamentoAreas() {
                                                         <BoletosDoBeneficiario
                                                             beneficiario={b}
                                                             aoMudar={() => carregarRepasses(editando.id)}
+                                                            versao={repasses}
                                                         />
                                                     ) : (
                                                         <p style={{ ...ajuda, color: '#64748b' }}>
@@ -615,7 +616,7 @@ export default function ArrendamentoAreas() {
                                                             {dinheiro(r.valor)}{r.status === 'pago' ? ' · pago' : ''}
                                                         </span>
                                                     </div>
-                                                    {r.status !== 'pago' && (
+                                                    {(r.status !== 'pago' || (r.pago_via && r.pago_via !== 'asaas')) && (
                                                         <div style={{ marginTop: '0.7rem', paddingTop: '0.7rem', borderTop: '1px dashed #e2e8f0' }}>
                                                             <RepasseAcoes
                                                                 linha={r}

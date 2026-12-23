@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
 import { dinheiro, competenciaLegivel } from '../lib/rateioArrendamento';
-import { FileText, Trash2, CheckCircle2, AlertTriangle, ClipboardPaste } from 'lucide-react';
+import { situacaoBoleto, CONTA_ROTULO } from '../lib/situacaoBoleto';
+import AcoesBoleto from './AcoesBoleto';
+import { FileText, Trash2, AlertTriangle, ClipboardPaste } from 'lucide-react';
 
 /**
  * Fila de boletos de um beneficiário.
@@ -29,7 +31,7 @@ const competenciaDoVencimento = (venc) => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 };
 
-export default function BoletosDoBeneficiario({ beneficiario, aoMudar }) {
+export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao }) {
     const { showAlert, showConfirm } = useUI();
     const [lista, setLista] = useState([]);
     const [colagem, setColagem] = useState('');
@@ -40,14 +42,15 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar }) {
         if (!beneficiario?.id) { setLista([]); return; }
         const { data, error } = await supabase
             .from('arrendamento_boletos')
-            .select('*')
+            .select('*, repasse:arrendamento_pagamentos(id, status, pago_via, pago_em, origem, observacoes)')
             .eq('beneficiary_id', beneficiario.id)
             .order('competencia');
         if (error) { console.error('Erro ao carregar boletos:', error); return; }
         setLista(data || []);
     }, [beneficiario?.id]);
 
-    useEffect(() => { carregar(); }, [carregar]);
+    // `versao` muda quando um repasse da área muda fora desta lista.
+    useEffect(() => { carregar(); }, [carregar, versao]);
 
     /**
      * Lê cada linha colada e monta a prévia. A conferência é do banco, pela
@@ -117,6 +120,8 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar }) {
         aoMudar?.();
     };
 
+    const mudou = () => { carregar(); aoMudar?.(); };
+
     const excluir = async (b) => {
         if (b.arrendamento_pagamento_id) {
             showAlert('Este boleto já está preso a um repasse. Não dá para removê-lo.', 'warning');
@@ -144,25 +149,38 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar }) {
 
             {lista.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '1rem' }}>
-                    {lista.map(b => (
-                        <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.55rem 0.7rem', background: 'white', border: '1px solid #f1f5f9', borderRadius: '8px', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '0.82rem', color: '#334155' }}>
-                                <strong>{competenciaLegivel(b.competencia)}</strong>
-                                {' · '}{dinheiro(b.valor)}
-                                {b.vencimento ? ` · vence ${new Date(b.vencimento + 'T12:00:00').toLocaleDateString('pt-BR')}` : ''}
-                            </span>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                                {b.arrendamento_pagamento_id && (
-                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.72rem', fontWeight: 700, color: '#166534' }}>
-                                        <CheckCircle2 size={12} /> em uso
+                    {lista.map(b => {
+                        const sit = situacaoBoleto({ status: b.repasse?.status, vencimento: b.vencimento });
+                        const dia = (d) => new Date(d).toLocaleDateString('pt-BR');
+                        return (
+                            <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', padding: '0.55rem 0.7rem', background: 'white', border: '1px solid #f1f5f9', borderRadius: '8px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '0.82rem', color: '#334155' }}>
+                                    <strong>{competenciaLegivel(b.competencia)}</strong>
+                                    {' · '}{dinheiro(b.valor)}
+                                    {b.vencimento ? ` · vence ${dia(b.vencimento + 'T12:00:00')}` : ''}
+                                    <span style={{ marginLeft: '0.5rem', padding: '0.15rem 0.55rem', borderRadius: '999px', background: sit.fundo, color: sit.cor, fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                        {sit.rotulo}
                                     </span>
+                                    {sit.id === 'pago' && b.repasse?.pago_em && (
+                                        <span style={{ marginLeft: '0.4rem', fontSize: '0.74rem', color: '#64748b' }}>
+                                            em {dia(b.repasse.pago_em)}, {CONTA_ROTULO[b.repasse.pago_via || 'asaas']}
+                                        </span>
+                                    )}
+                                </span>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                    <AcoesBoleto boleto={b} nome={beneficiario.nome} aoConcluir={mudou} />
+                                    {!b.arrendamento_pagamento_id && (
+                                        <button type="button" onClick={() => excluir(b)} title="Remover" style={{ padding: '0.3rem', border: '1px solid #fecaca', borderRadius: '6px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>
+                                            <Trash2 size={13} />
+                                        </button>
+                                    )}
+                                </span>
+                                {b.repasse?.status === 'falhou' && b.repasse.observacoes && (
+                                    <span style={{ width: '100%', fontSize: '0.75rem', color: '#b91c1c' }}>Última tentativa: {b.repasse.observacoes}</span>
                                 )}
-                                <button type="button" onClick={() => excluir(b)} title="Remover" style={{ padding: '0.3rem', border: '1px solid #fecaca', borderRadius: '6px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>
-                                    <Trash2 size={13} />
-                                </button>
-                            </span>
-                        </div>
-                    ))}
+                            </div>
+                        );
+                    })}
                 </div>
             )}
 
