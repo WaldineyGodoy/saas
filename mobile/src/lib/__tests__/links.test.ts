@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../env', () => ({ CRM_URL: 'https://crm.b2wenergia.com.br' }));
-const { linkIndicacao, linkParceiro, linkSiteConvite, textoContratoCliente, textoConviteParceiro, parseQrRecarga, textoIndicacao, urlCheckoutRecarga, whatsappPara } = await import('../links');
+const { linkIndicacao, linkParceiro, linkSiteConvite, textoContinuarAdesao, textoConviteParceiro, parseQrRecarga, textoIndicacao, urlCheckoutRecarga, whatsappPara } = await import('../links');
 
 const ID = '3f2b9c1e-8a4d-4e2f-9b1a-0c5d6e7f8a9b';
 
@@ -57,13 +57,15 @@ describe('link do Parceiro Power', () => {
 });
 
 describe('adesão assistida: mensagem ao cliente', () => {
-  it('chama o cliente pelo primeiro nome e leva o link de assinatura', () => {
-    const t = textoContratoCliente('Carla Mendes', 'https://assina.example/abc');
-    expect(t).toMatch(/^Oi, Carla!/);
-    expect(t).toContain('https://assina.example/abc');
+  it('leva o cliente ao app, com o nome do parceiro e o e-mail do cadastro', () => {
+    expect(textoContinuarAdesao('Carla Mendes', 'João Lima', 'carla@example.com')).toBe(
+      'Oi, Carla! Sua adesão para receber desconto na sua conta de energia foi iniciada por João Lima. '
+      + 'Continue no app B2W com o e-mail carla@example.com, para aceitar o benefício: https://apps.b2wenergia.com.br/');
   });
-  it('sem link não monta mensagem', () => {
-    expect(textoContratoCliente('Carla', '')).toBe('');
+  it('sem nome do parceiro nem e-mail, a frase continua inteira', () => {
+    const t = textoContinuarAdesao(null, null, null);
+    expect(t).toContain('iniciada por um parceiro B2W.');
+    expect(t).toContain('com o e-mail do seu cadastro');
   });
   it('WhatsApp vai direto para o celular do cliente, com o 55', () => {
     expect(whatsappPara('84999990001', 'oi')).toBe('https://wa.me/5584999990001?text=oi');

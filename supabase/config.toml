@@ -55,6 +55,10 @@ verify_jwt = true
 [functions.conciliar-pix-concessionaria]
 verify_jwt = true
 
+# Botao Conferir no Asaas dos boletos de arrendamento. requireAdmin dentro.
+[functions.conciliar-boletos-asaas]
+verify_jwt = true
+
 [functions.cancel-autentique-document]
 verify_jwt = true
 

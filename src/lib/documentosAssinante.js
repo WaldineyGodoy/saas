@@ -45,3 +45,28 @@ export async function anexarDocumentoAssinante(supabase, { subscriberId, tipo, c
 
     return path;
 }
+
+/**
+ * Abre um documento do bucket `documentos-assinante` em nova aba.
+ *
+ * A janela abre de forma síncrona (dentro do clique) para não cair no
+ * bloqueador de pop-up; o destino chega depois, com a URL assinada de 5 min.
+ * Pop-up bloqueado: devolve `{ url }` para a tela oferecer um link visível.
+ * Falha: lança, com a mensagem do Storage.
+ */
+export async function abrirDocumentoAssinante(supabase, storagePath) {
+    const w = window.open('', '_blank');
+    if (w) w.opener = null;
+    try {
+        const { data, error } = await supabase.storage.from('documentos-assinante').createSignedUrl(storagePath, 300);
+        if (error) throw error;
+        if (w) {
+            w.location.href = data.signedUrl;
+            return { url: null };
+        }
+        return { url: data.signedUrl };
+    } catch (e) {
+        if (w) w.close();
+        throw new Error(e?.message || String(e));
+    }
+}

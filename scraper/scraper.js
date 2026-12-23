@@ -69,7 +69,7 @@ function antesDaAtivacao(mesRef, dataAtivacao) {
 /**
  * Duas razões para não voltar ao portal: o PDF já está guardado, OU a
  * conta foi parcelada. No parcelamento a fatura some da lista de
- * débitos baixáveis, então insistir a cada 7 dias até desistir aos 60
+ * débitos baixáveis, então insistir até desistir aos 60
  * só gasta sessão e pinta a UC de vermelho no Calendário.
  */
 async function contaJaGuardada(ucId, mesRef) {
@@ -103,8 +103,11 @@ async function run() {
     // A leitura do dia D refere-se ao MÊS DA LEITURA (confirmado nos dados:
     // data_leitura 2026-07-09 -> mes_referencia 07/2026).
     // A concessionária publica a conta em até ~15 dias, às vezes atrasando mais.
-    const JANELA_INICIO_DIAS = 5;   // só procura a partir de D+5
-    const JANELA_RETENTATIVA  = 7;  // repete a cada 7 dias enquanto indisponível
+    // Prazos encurtados pelo dono em 23/12/2026 (eram D+5 e 7 dias): a conta da
+    // UC 169597503211 estava no portal dois dias depois da leitura.
+    const JANELA_INICIO_DIAS = 2;   // só procura a partir de D+2
+    const JANELA_RETENTATIVA  = 3;  // repete a cada 3 dias enquanto indisponível
+    const JANELA_RETENTATIVA_LOGIN = 7; // senha/credencial: insistir pode bloquear o acesso
     const JANELA_DESISTIR_DIAS = 60; // depois disso é anomalia -> exige ação humana
 
     // Datas em UTC para não variar com o fuso do runner.
@@ -115,7 +118,7 @@ async function run() {
     }
 
     // Descobre a última leitura que JÁ ocorreu e o mês de referência dela.
-    function calcularJanelaUC(diaLeitura, ultimaTentativaISO) {
+    function calcularJanelaUC(diaLeitura, ultimaTentativaISO, esperaDias = JANELA_RETENTATIVA) {
         const ano = hojeUTC.getUTCFullYear();
         const mesIdx = hojeUTC.getUTCMonth();
 
@@ -134,7 +137,9 @@ async function run() {
 
         const diasDesdeLeitura = Math.floor((hojeUTC - dataLeitura) / 86400000);
         const diasUltimaTentativa = ultimaTentativaISO
-            ? Math.floor((hojeUTC - new Date(ultimaTentativaISO)) / 86400000)
+            // Por data, não por hora: a tentativa das 08:12 comparada com a
+            // meia-noite de hoje perdia um dia e a espera saía um dia maior.
+            ? Math.round((hojeUTC - new Date(new Date(ultimaTentativaISO).toISOString().slice(0, 10))) / 86400000)
             : Infinity;
 
         const mesRef = `${String(dataLeitura.getUTCMonth() + 1).padStart(2, '0')}/${dataLeitura.getUTCFullYear()}`;
@@ -143,7 +148,7 @@ async function run() {
         let desistiu = false;
         if (diasDesdeLeitura < JANELA_INICIO_DIAS) motivo = `aguarda D+${JANELA_INICIO_DIAS} (leitura há ${diasDesdeLeitura}d)`;
         else if (diasDesdeLeitura > JANELA_DESISTIR_DIAS) { motivo = `desiste: ${diasDesdeLeitura}d sem publicar (>${JANELA_DESISTIR_DIAS}d)`; desistiu = true; }
-        else if (diasUltimaTentativa < JANELA_RETENTATIVA) motivo = `retentativa em ${JANELA_RETENTATIVA - diasUltimaTentativa}d`;
+        else if (diasUltimaTentativa < esperaDias) motivo = `retentativa em ${esperaDias - diasUltimaTentativa}d`;
 
         return { mesRef, dataLeitura, diasDesdeLeitura, elegivel: motivo === null, motivo, desistiu };
     }
@@ -185,7 +190,7 @@ async function run() {
         // Não filtra por dia de leitura: cada UC calcula seu próprio mês-alvo e
         // sua própria elegibilidade (ver calcularJanelaUC). Regra de negócio:
         // a concessionária tem até 15 dias para publicar a conta, então só faz
-        // sentido procurar a partir de D+5 da leitura, repetindo a cada 7 dias.
+        // sentido procurar a partir de D+2 da leitura, repetindo a cada 3 dias.
         modoJanela = true;
         targetedDays = [];
         currentMesRef = null; // definido POR UC
@@ -242,8 +247,8 @@ async function run() {
 
     // UC encerrada nao gera mais conta. Tentar todo dia gasta sessao no portal,
     // marca erro vermelho no Calendario de Leituras e -- pior -- grava
-    // last_scraping_at, o que joga a UC para o fim da janela de retentativa de
-    // 7 dias.
+    // last_scraping_at, o que joga a UC para o fim da janela de
+    // retentativa.
     //
     // As demais entram MESMO sem faturamento ativo (aguardando_conexao,
     // vinculado, sem_geracao, ativacao...): a concessionaria pode emitir conta
@@ -357,13 +362,20 @@ async function run() {
         // procurava 11/2026. Agora o mês anterior vai junto quando falta no CRM.
         // No modo janela o anterior só pega carona quando o atual está elegível:
         // procurá-lo sozinho gravaria last_scraping_at e empurraria a busca do
-        // mês atual para a próxima retentativa de 7 dias.
+        // mês atual para a próxima retentativa.
         if (modoJanela) {
             if (!uc.dia_leitura) {
                 console.log(`[Janela] UC ${uc.numero_uc}: sem dia_leitura cadastrado. Pulando.`);
                 continue;
             }
-            const j = calcularJanelaUC(uc.dia_leitura, uc.last_scraping_at);
+            // Tentativa que morreu no portal não conta: a conta nem chegou a ser
+            // procurada, então a UC volta à fila na rodada seguinte.
+            const portalFalhou = falhaPassageiraDoPortal(uc);
+            const j = calcularJanelaUC(
+                uc.dia_leitura,
+                portalFalhou ? null : uc.last_scraping_at,
+                falhaDeCredencial(uc) ? JANELA_RETENTATIVA_LOGIN : JANELA_RETENTATIVA,
+            );
             uc.mesRefAlvo = j.mesRef;
             if (!j.elegivel) {
                 console.log(`[Janela] UC ${uc.numero_uc} (leitura dia ${uc.dia_leitura}, ref ${j.mesRef}): ${j.motivo}`);
@@ -882,6 +894,31 @@ async function registrarSuspeitaDesligamento(uc, invoiceId) {
             ciclos: s.ciclos,
         },
     });
+}
+
+/**
+ * A última tentativa falhou por instabilidade do PORTAL (e não por falta da conta)?
+ *
+ * Em 18/12/2026 o login da Neoenergia deu "Aconteceu um erro inesperado" para
+ * todos os titulares; a falha foi gravada como tentativa e sete UCs ficaram
+ * esperando a retentativa (na época, 7 dias) com a conta já postada no portal.
+ *
+ * Só entram as mensagens de instabilidade conhecidas. O resto espera a
+ * retentativa normal; ver falhaDeCredencial para as de senha.
+ */
+function falhaPassageiraDoPortal(uc) {
+    return uc.last_scraping_status === 'error'
+        && /Portal instável|Portal travado|Portal não abriu/i.test(uc.last_scraping_error || '');
+}
+
+/**
+ * Senha recusada, credencial ausente ou login sem resposta (recusa com texto
+ * desconhecido cai aqui): repetir login errado a toda hora pode bloquear o
+ * acesso do titular, então estas esperam JANELA_RETENTATIVA_LOGIN.
+ */
+function falhaDeCredencial(uc) {
+    return uc.last_scraping_status === 'error'
+        && /recusou a credencial|Credenciais de acesso não configuradas|login enviado, mas o portal não respondeu/i.test(uc.last_scraping_error || '');
 }
 
 async function updateUCStatus(ucId, status, errorMsg = null) {

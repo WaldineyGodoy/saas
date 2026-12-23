@@ -79,6 +79,31 @@ async function esperarSpinner(page, log, tentativas = 2) {
     throw new Error('Portal travado: o carregamento não terminou nem após recarregar a página.');
 }
 
+/**
+ * Abre "Unidades Consumidoras" com a lista carregada. O portal às vezes a
+ * devolve vazia ("Ainda não possui Unidade Consumidora?") para titular que tem
+ * UCs: em 23/12/2026 a busca feita nela deu "não encontrada no painel" para a
+ * 228989503269 e a 215756303289, ambas do login da Bennaya. Pedir a mesma rota
+ * de novo não faz nada (o hash não muda), então sai para a home e volta. É o
+ * mesmo remédio do robô de TT (tt_filler.js, 18/12/2026).
+ *
+ * Só a mensagem de lista vazia aciona a repetição, e ANTES de pesquisar: depois
+ * da pesquisa ela também pode querer dizer que a UC não é deste titular.
+ */
+async function abrirListaDeUCs(page, log, tentativas = 3) {
+    for (let t = 1; t <= tentativas; t++) {
+        await irPara(page, ROTAS.meusImoveis);
+        await page.waitForTimeout(3000);
+        await esperarSpinner(page, log);
+        const texto = await page.evaluate(() => document.body.innerText || '');
+        if (!/Ainda não possui Unidade Consumidora/i.test(texto)) return;
+        if (t === tentativas) break;
+        log(`   [Faturista] Portal devolveu a lista de UCs vazia. Saindo e voltando (${t}/${tentativas - 1})...`);
+        await irPara(page, '#/home');
+    }
+    throw new Error('Portal não abriu a lista de unidades consumidoras (veio vazia). Não é UC ausente nem conta ausente.');
+}
+
 /** "1.234,56" | "1234.56" | "1234,56" -> Number */
 function parseValor(raw) {
     if (!raw) return 0;
@@ -545,9 +570,7 @@ module.exports = {
             tentados.push(paddedUC);
 
             // Fase 3: Busca de UC em meus-imoveis (Reset explícito para cada UC)
-            await irPara(page, ROTAS.meusImoveis);
-            await page.waitForTimeout(3000);
-            await esperarSpinner(page, log);
+            await abrirListaDeUCs(page, log);
 
             const ucSearchInput = page.locator('input[placeholder*="Unidade Consumidora"]').first();
             await ucSearchInput.waitFor({ state: 'visible', timeout: 15000 });

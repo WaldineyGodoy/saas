@@ -22,6 +22,8 @@ import { ASSINATURA_Y_PROCURACAO, STATUS_UC_FORA_DA_PROCURACAO } from '../_share
  * POST { token, gerar_no_servidor: true, apenas_links: true }
  *                                               (app reabrindo a assinatura: contrato ja
  *                                                pendente -> so devolve os links, sem reenviar)
+ *   Adesao assistida (feita pelo Parceiro Power): os links so saem para o
+ *   proprio assinante logado; para os demais vem o endereco do app.
  *   200 tambem traz { provedor, assinaturas: [{ tipo, titulo, url }] }: links DIRETOS
  *   (sem YOURLS) para o app abrir a assinatura dentro dele (Documenso).
  *
@@ -67,6 +69,9 @@ const corsHeaders = {
 }
 
 const PAGINA_TERMOS = 'https://www.b2wenergia.com.br/contrato/';
+/** Adesao assistida: no lugar do link de assinatura, o parceiro recebe o app
+ *  (apps ate a 9.6.0 exigem um signature_link na resposta). */
+const LINK_APP = 'https://apps.b2wenergia.com.br/';
 const ASSUNTO_EMAIL = 'Seu contrato B2W Energia est\u00e1 pronto para assinar';
 
 const soDigitos = (v: string | null | undefined) => (v || '').replace(/\D/g, '');
@@ -109,6 +114,21 @@ serve(async (req) => {
         }
         avisos.push(`YOURLS nao encurtou ${rotulo}.`);
         return null;
+    };
+
+    /** Quem chamou e o proprio assinante logado (ou chamada interna com a
+     *  chave de servico, ex.: Bia)? Sem login, ou outro login: nao. */
+    const ehOProprioAssinante = async (r: Request, sub: Record<string, any>): Promise<boolean> => {
+        const jwt = (r.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+        if (!jwt) return false;
+        if (jwt === (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '')) return true;
+        const { data } = await supabaseAdmin.auth.getUser(jwt);
+        const uid = data?.user?.id;
+        if (!uid) return false;
+        if (sub.user_id) return uid === sub.user_id;
+        if (!sub.email) return false;
+        const { data: porEmail } = await supabaseAdmin.rpc('fn_auth_user_id_por_email', { p_email: sub.email });
+        return porEmail === uid;
     };
 
     /** WhatsApp + e-mail ao assinante, os dois com os MESMOS links. */
@@ -207,6 +227,25 @@ serve(async (req) => {
             return json({ error: 'Esta ades\u00e3o n\u00e3o est\u00e1 mais aguardando contrato.' }, 409);
         }
 
+        // Adesao assistida (23/12/2026): o Parceiro Power fez a adesao pelo
+        // cliente e tem o token dela. O termo e do cliente e so ele assina:
+        // os links diretos (contrato, procuracao, pagina de termos) so saem
+        // para o proprio assinante logado no app. O parceiro gera o contrato
+        // (WhatsApp e e-mail vao para o cliente), mas nao recebe os links.
+        const podeVerLinks = !sub.adesao_assistida_por || await ehOProprioAssinante(req, sub);
+        const resposta = (r: Record<string, unknown>) => podeVerLinks ? r : {
+            ...r,
+            assinaturas: [],
+            signature_link: LINK_APP,
+            procuracao_link: null,
+            contrato_url: null,
+            contrato_url_curta: null,
+            so_o_cliente_assina: true,
+        };
+        if (apenas_links === true && !podeVerLinks) {
+            return json({ error: 'Quem assina \u00e9 o pr\u00f3prio cliente: pelo app B2W, entrando com o e-mail dele, ou pelo link que ele recebeu.' }, 403);
+        }
+
         const { data: ucs } = await supabaseAdmin
             .from('consumer_units')
             .select('numero_uc, concessionaria, desconto_assinante, created_at')
@@ -279,7 +318,7 @@ serve(async (req) => {
 
             // App reabrindo a assinatura: so os links, nada e reenviado.
             if (apenas_links === true) {
-                return json({
+                return json(resposta({
                     success: true,
                     subscriber_id,
                     provedor: pendente.provedor ?? 'autentique',
@@ -290,7 +329,7 @@ serve(async (req) => {
                     contrato_url_curta: termosCurta,
                     reenviado: false,
                     avisos
-                });
+                }));
             }
 
             const envio = await enviarAoAssinante(sub, termosCurta, uc0, sem_whatsapp === true, procuracaoLink);
@@ -314,7 +353,7 @@ serve(async (req) => {
                 }
             });
 
-            return json({
+            return json(resposta({
                 success: true,
                 subscriber_id,
                 provedor: pendente.provedor ?? 'autentique',
@@ -325,7 +364,7 @@ serve(async (req) => {
                 contrato_url_curta: termosCurta,
                 reenviado: true,
                 avisos
-            });
+            }));
         }
 
         // App (sem navegador para capturar): o termo e montado aqui, com o
@@ -661,7 +700,7 @@ serve(async (req) => {
             }
         });
 
-        return json({
+        return json(resposta({
             success: true,
             subscriber_id,
             user_id: userId,
@@ -673,7 +712,7 @@ serve(async (req) => {
             contrato_url_curta: termosCurta,
             reenviado: false,
             avisos
-        });
+        }));
 
     } catch (error) {
         console.error('onboarding-finalizar:', msg(error), error);

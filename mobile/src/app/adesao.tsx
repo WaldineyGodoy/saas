@@ -9,7 +9,7 @@ import { Button, Card, Chip, ErrorState, Hero, Icon, Loading, Row, Screen, Secti
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, linksContratoAdesao, useMinhaAdesao, usePerfil, usePlanosAdesao, useRedeParceiro,
+  criarAdesao, criarAdesaoCliente, enviarDocumentoAdesao, gerarContratoAdesao, idDaUcAdesao, lerConta, lerDocumentoAdesao, linksContratoAdesao, useMeuOriginador, useMinhaAdesao, usePerfil, usePlanosAdesao, useRedeParceiro,
   type AdesaoCliente, type ContratoGerado, type FaltaDocumento, type IdentidadeLida, type MinhaAdesao, type PlanoUc,
 } from '../lib/api';
 import { DIAS_VENCIMENTO, lerVisitaAdesao, URL_TERMOS_USO, VERSAO_TERMOS } from '../lib/adesao';
@@ -19,7 +19,7 @@ import { contaParaPedido, LIGACAO, mensagemDeErro, type ContaLida } from '../lib
 import { buscarCep, buscarCnpj, documentoValido, soDigitos, tipoDocumento, type EmpresaCnpj } from '../lib/documento';
 import { fmtPct } from '../lib/format';
 import { celularBR } from '../lib/indicacao';
-import { PRIVACIDADE_URL, textoContratoCliente, whatsappPara } from '../lib/links';
+import { PRIVACIDADE_URL, textoContinuarAdesao, whatsappPara } from '../lib/links';
 import { colors, radius, space, type } from '../theme/tokens';
 
 /**
@@ -696,6 +696,7 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
   const atualizarRef = useRef(onAtualizar);
   useEffect(() => { atualizarRef.current = onAtualizar; });
   const token = adesao.token!;
+  const parceiro = useMeuOriginador(cliente);
 
   // Voltou da assinatura dentro do app: quem marca "assinado" é o servidor
   // (documenso-webhook), que leva alguns segundos. Confere algumas vezes; se
@@ -754,8 +755,8 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
     }
   };
   // Gerar de novo devolve o mesmo documento (não cria outro).
-  // Na adesão assistida o parceiro não abre a assinatura: o link vai para o
-  // cliente, e o parceiro pode reenviar pelo WhatsApp.
+  // Na adesão assistida o servidor não devolve o link de assinatura ao
+  // parceiro (só o cliente assina): ele chama o cliente para o app.
   const gerar = async () => {
     setErro('');
     setGerando(true);
@@ -788,7 +789,7 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
 
   if (cliente && (adesao.etapa === 'enviado' || link)) {
     const c = adesao as NonNullable<AdesaoCliente>;
-    const texto = link ? textoContratoCliente(c.nome, link) : '';
+    const texto = textoContinuarAdesao(c.nome, parceiro.data?.name, c.email);
     return (
       <Screen>
         <Passo n={5} titulo="Contrato" />
@@ -796,16 +797,10 @@ export function Andamento({ adesao, onAtualizar, cliente = false }: {
           <Icon name="mark-email-read" size={44} color={colors.primary} />
           <Text style={[type.headlineMd, { color: colors.onSurface, textAlign: 'center' }]}>Contrato enviado ao cliente</Text>
           <Text style={[type.body, { color: colors.inkSecondary, textAlign: 'center' }]}>
-            {`O link de assinatura foi para o WhatsApp e o e-mail de ${nome}. Só o cliente assina; depois disso, a adesão segue para ativação.`}
+            {`O link de assinatura foi para o WhatsApp e o e-mail de ${nome}. Só o cliente assina: pelo link ou no app B2W, entrando com ${c.email ? `o e-mail ${c.email}` : 'o e-mail do cadastro'}. Depois disso, a adesão segue para ativação.`}
           </Text>
-          {link ? (
-            <>
-              <Button label="Enviar pelo WhatsApp" iconeCustom={(cor) => <WhatsAppIcon color={cor} />} onPress={() => Linking.openURL(whatsappPara(c.phone, texto))} style={{ marginTop: 8, alignSelf: 'stretch' }} />
-              <Button label="Compartilhar link" icon="share" variant="secondary" onPress={() => Share.share({ message: texto })} style={{ alignSelf: 'stretch' }} />
-            </>
-          ) : (
-            <Button label="Ver link de assinatura" icon="link" variant="secondary" onPress={gerar} style={{ marginTop: 8, alignSelf: 'stretch' }} />
-          )}
+          <Button label="Chamar pelo WhatsApp" iconeCustom={(cor) => <WhatsAppIcon color={cor} />} onPress={() => Linking.openURL(whatsappPara(c.phone, texto))} style={{ marginTop: 8, alignSelf: 'stretch' }} />
+          <Button label="Compartilhar convite" icon="share" variant="secondary" onPress={() => Share.share({ message: texto })} style={{ alignSelf: 'stretch' }} />
           <Button label="Atualizar situação" icon="refresh" variant="ghost" onPress={onAtualizar} style={{ alignSelf: 'stretch' }} />
         </Card>
         <Erro texto={erro} />

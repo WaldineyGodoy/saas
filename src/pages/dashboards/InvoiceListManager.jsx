@@ -13,7 +13,7 @@ import { useUI } from '../../contexts/UIContext';
 import InvoiceSummaryModal from '../../components/InvoiceSummaryModal';
 import { useAuth } from '../../contexts/AuthContext';
 import AuditGraphViewInvoiceSummary from './AuditGraphViewInvoiceSummary';
-import { ENERGY_PAID_DIVERGENT, energyStatusMatchesFilter, isEnergyBillPaid } from '../../lib/energyBillStatus';
+import { ENERGY_PAID_DIVERGENT, energyStatusMatchesFilter, isEnergyBillPaid, pagamentoEmAndamento, PROCESSANDO_PAGTO, PROCESSANDO_PAGTO_ESTILO } from '../../lib/energyBillStatus';
 import { ESTADOS_COLETA, ESTADOS_PENDENCIA, configEstado, diaDeLeituraNoMes, estadoDaColeta, isoLocal } from '../../lib/coletaConta';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -131,6 +131,11 @@ const ucCasaComBusca = (numeroUc, termo) => {
 };
 
 export const resolveEnergyStatus = (inv) => {
+    // Pix ou boleto enviado à Asaas, esperando autorização no app ou a
+    // confirmação do webhook. Vence qualquer outro status a pagar: mostrar
+    // "Atrasada" aqui convidava a pagar a mesma conta duas vezes.
+    if (pagamentoEmAndamento(inv)) return PROCESSANDO_PAGTO;
+
     let ebStatus = (inv.energy_bill_status || 'pendente').toLowerCase().trim();
     
     // Auto-correção para contas do legado que ficaram presas como 'pendente' mas já foram extraídas/processadas
@@ -200,6 +205,7 @@ export const contasStatuses = [
     { key: 'contestada_pago', label: 'Contestado Pago', color: ENERGY_PAID_DIVERGENT.contestada_pago.color, bg: ENERGY_PAID_DIVERGENT.contestada_pago.bg },
     { key: 'parcelada', label: 'Parcelada', color: '#ca8a04', bg: '#fef9c3' },
     { key: 'atrasada', label: 'Atrasada', color: '#dc2626', bg: '#fee2e2' },
+    { key: PROCESSANDO_PAGTO, label: PROCESSANDO_PAGTO_ESTILO.label, color: PROCESSANDO_PAGTO_ESTILO.color, bg: PROCESSANDO_PAGTO_ESTILO.bg },
     { key: 'pago', label: 'Paga', color: '#166534', bg: '#dcfce7' }
 ];
 
@@ -1274,6 +1280,12 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
     };
 
     const handlePayBill = async (inv) => {
+        const andamento = pagamentoEmAndamento(inv);
+        if (andamento) {
+            showAlert(`Já há um pagamento por ${andamento.via === 'pix' ? 'Pix' : 'boleto'} em andamento nesta conta. Autorize no app da Asaas e aguarde a confirmação.`, 'warning');
+            return;
+        }
+
         // O que se paga a concessionaria e a CONTA INTEIRA.
         //
         // Isto somava tarifa_minima + iluminacao + outros e deixava a energia
@@ -1306,47 +1318,29 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
 
         setPayingId(inv.id);
         try {
+            // Com invoiceId a Edge Function lê linha digitável e valor do banco,
+            // trava a conta (nada de segundo envio enquanto este estiver em
+            // andamento) e guarda o id do boleto na Asaas. A conta fica
+            // "Processando Pagto" até o webhook BILL_PAID marcá-la paga e lançar
+            // a baixa no razão. A tela não lança nada: lançaria em dobro.
             const { data, error } = await supabase.functions.invoke('pay-asaas-bill', {
-                body: {
-                    identification: inv.linha_digitavel,
-                    value: utilityValue,
-                    description: `Pagamendo Conta Energia - ${inv.consumer_units?.titular_conta || 'UC'}`,
-                    scheduleDate: null
-                }
+                body: { invoiceId: inv.id }
             });
 
             if (error) throw error;
+            if (!data?.success) throw new Error(data?.message || 'Falha ao processar pagamento');
 
-            if (data?.data?.id || data?.success) {
-                // Marcar como pago no CRM
-                const { error: updateError } = await supabase
-                    .from('invoices')
-                    .update({ energy_bill_status: 'pago' })
-                    .eq('id', inv.id);
-                
-                if (updateError) throw updateError;
-
-                // Registrar liquidação no Ledger (Livro Razão)
-                const { error: ledgerError } = await supabase.rpc('liquidate_concessionaria_payment', {
-                    p_invoice_id: inv.id,
-                    p_amount: utilityValue
-                });
-
-                if (ledgerError) {
-                    console.error('Erro ao registrar no ledger:', ledgerError);
-                    // Não travamos o fluxo aqui pois o pagamento já foi feito, mas avisamos o admin
-                    showAlert('Pagamento concluído, mas houve um erro ao registrar no Livro Razão.', 'warning');
-                } else {
-                    showAlert('Pagamento agendado e liquidado no Livro Razão!', 'success');
-                }
-                
-                fetchInvoices();
-            } else {
-                throw new Error(data?.message || 'Falha ao processar pagamento');
-            }
+            showAlert(
+                data.conta === 'pago'
+                    ? 'Pagamento concluído na Asaas. Conta paga e baixa lançada no razão.'
+                    : 'Boleto enviado à Asaas. Autorize no app: a conta fica "Processando Pagto" até a confirmação.',
+                'success'
+            );
+            fetchInvoices();
         } catch (error) {
             console.error('Erro ao pagar conta:', error);
             showAlert('Erro ao processar pagamento: ' + error.message, 'error');
+            fetchInvoices();
         } finally {
             setPayingId(null);
         }
@@ -1395,6 +1389,18 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
 
         const inv = invoices.find(i => i.id === invoiceId);
         if (!inv) return;
+
+        // "Processando Pagto" vem do Pix/boleto na Asaas, não de um status
+        // gravado: não se entra nem se sai dele arrastando. Arrastar para
+        // "Paga" pularia a baixa no razão que o webhook vai lançar.
+        if (newStatus === PROCESSANDO_PAGTO) {
+            showAlert('"Processando Pagto" é definido pelo pagamento enviado à Asaas. Use o botão de pagar.', 'warning');
+            return;
+        }
+        if (pagamentoEmAndamento(inv)) {
+            showAlert('Esta conta tem pagamento em andamento na Asaas. Aguarde a confirmação antes de mudar o status.', 'warning');
+            return;
+        }
 
         let dbStatus = newStatus;
         if (newStatus === 'a_vencer' || newStatus === 'atrasada') {
@@ -1466,6 +1472,7 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
             'contestada_pago': { ...ENERGY_PAID_DIVERGENT.contestada_pago, dot: ENERGY_PAID_DIVERGENT.contestada_pago.color, border: `${ENERGY_PAID_DIVERGENT.contestada_pago.color}35`, icon: CheckCircle },
             'parcelada': { color: '#854d0e', dot: '#ca8a04', bg: '#fef9c3', border: '#fde047', label: 'Parcelado', icon: Info },
             'atrasada': { color: '#b91c1c', dot: '#dc2626', bg: '#fee2e2', border: '#fecaca', label: 'Atrasado', icon: AlertCircle },
+            [PROCESSANDO_PAGTO]: { color: PROCESSANDO_PAGTO_ESTILO.color, dot: '#06b6d4', bg: PROCESSANDO_PAGTO_ESTILO.bg, border: PROCESSANDO_PAGTO_ESTILO.border, label: PROCESSANDO_PAGTO_ESTILO.label, icon: Clock },
             'pago': { color: '#166534', dot: '#16a34a', bg: '#dcfce7', border: '#bbf7d0', label: 'Pago', icon: CheckCircle }
         };
         const s = map[resolved] || map['pendente'];
@@ -2094,7 +2101,15 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
                                                     </div>
 
                                                     {/* Botão de Pagamento Concessionária */}
-                                                    {!isEnergyBillPaid(ebStatus) && inv.linha_digitavel && (
+                                                    {ebStatus === PROCESSANDO_PAGTO && (
+                                                        <div
+                                                            title="Enviado à Asaas. Aguarda a autorização no app e a confirmação do pagamento."
+                                                            style={{ marginTop: '0.25rem', padding: '0.38rem', background: PROCESSANDO_PAGTO_ESTILO.bg, color: PROCESSANDO_PAGTO_ESTILO.color, border: `1px solid ${PROCESSANDO_PAGTO_ESTILO.border}`, borderRadius: '6px', fontSize: '0.66rem', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.3rem' }}
+                                                        >
+                                                            <Clock size={12} /> PROCESSANDO PAGTO
+                                                        </div>
+                                                    )}
+                                                    {!isEnergyBillPaid(ebStatus) && ebStatus !== PROCESSANDO_PAGTO && inv.linha_digitavel && (
                                                         <button 
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
@@ -3341,6 +3356,8 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
                                                                         <span style={{ display: 'inline-block', width: '100%', color: '#854d0e', background: '#fef9c3', padding: '0.22rem 0.4rem', borderRadius: '6px', fontSize: '0.65rem', fontWeight: 800, border: '1px solid #fde047' }}>PARCELADA</span>
                                                                     ) : inv.energy_bill_status === 'contestada' ? (
                                                                         <span style={{ display: 'inline-block', width: '100%', color: '#6d28d9', background: '#f3e8ff', padding: '0.22rem 0.4rem', borderRadius: '6px', fontSize: '0.65rem', fontWeight: 800, border: '1px solid #ddd6fe' }}>CONTESTADA</span>
+                                                                    ) : pagamentoEmAndamento(inv) ? (
+                                                                        <span title="Enviado à Asaas. Aguarda a autorização no app e a confirmação do pagamento." style={{ display: 'inline-block', width: '100%', color: PROCESSANDO_PAGTO_ESTILO.color, background: PROCESSANDO_PAGTO_ESTILO.bg, padding: '0.22rem 0.4rem', borderRadius: '6px', fontSize: '0.6rem', fontWeight: 800, border: `1px solid ${PROCESSANDO_PAGTO_ESTILO.border}` }}>PROCESSANDO</span>
                                                                     ) : (inv.linha_digitavel && ['auto_consumo_remoto', 'geracao_compartilhada'].includes(inv.consumer_units?.modalidade)) ? (
                                                                         <button 
                                                                             onClick={() => handlePayBill(inv)}
@@ -3740,7 +3757,7 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
                     ) : viewMode === 'energy_kanban' ? (
                         <div className="kanban-box">
                             <div className="kanban-board">
-                                {['pendente', 'indisponivel', 'baixada', 'processada', 'a_vencer', 'inconsistente', 'inconsistente_pago', 'contestada', 'contestada_pago', 'parcelada', 'atrasada', 'pago']
+                                {['pendente', 'indisponivel', 'baixada', 'processada', 'a_vencer', 'inconsistente', 'inconsistente_pago', 'contestada', 'contestada_pago', 'parcelada', 'atrasada', PROCESSANDO_PAGTO, 'pago']
                                     .filter(col => energyStatusMatchesFilter(col, statusFilter))
                                     .map(col => {
                                     const invoicesInCol = filteredInvoices.filter(inv => {
@@ -3762,6 +3779,7 @@ export default function InvoiceListManager({ initialTab = 'faturas', hideTabs = 
                                         'contestada_pago': { color: ENERGY_PAID_DIVERGENT.contestada_pago.color, dot: ENERGY_PAID_DIVERGENT.contestada_pago.color, bg: ENERGY_PAID_DIVERGENT.contestada_pago.bg, label: 'Contestado Pago' },
                                         'parcelada': { color: '#854d0e', dot: '#ca8a04', bg: '#fef9c3', label: 'Parcelada' }, 
                                         'atrasada': { color: '#b91c1c', dot: '#dc2626', bg: '#fee2e2', label: 'Atrasada' },
+                                        [PROCESSANDO_PAGTO]: { color: PROCESSANDO_PAGTO_ESTILO.color, dot: '#06b6d4', bg: PROCESSANDO_PAGTO_ESTILO.bg, label: PROCESSANDO_PAGTO_ESTILO.label },
                                         'pago': { color: '#166534', dot: '#16a34a', bg: '#dcfce7', label: 'Paga' }
                                     };
                                     const s = colMap[col];

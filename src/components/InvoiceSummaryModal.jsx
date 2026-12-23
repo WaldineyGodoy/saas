@@ -18,7 +18,7 @@ import { useBranding } from '../contexts/BrandingContext';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
 import { ehPapelInterno } from '../lib/papeis';
-import { ENERGY_PAID_DIVERGENT } from '../lib/energyBillStatus';
+import { ENERGY_PAID_DIVERGENT, pagamentoEmAndamento, PROCESSANDO_PAGTO_ESTILO as PROCESSANDO_SELO } from '../lib/energyBillStatus';
 
 const energyStatusColors = { 
     'a_vencer': { color: '#2563eb', bg: '#eff6ff', label: 'A Vencer' }, 
@@ -170,6 +170,9 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
     // "Processando..." enquanto o outro apenas fica desabilitado.
     const [pagandoPor, setPagandoPor] = useState(null); // 'boleto' | 'pix' | null
     const [conferindoPix, setConferindoPix] = useState(false);
+    // Boleto enviado nesta abertura do modal: o `invoice` recebido é uma foto
+    // de antes do envio e não traz o id nem o status do boleto na Asaas.
+    const [boletoEnviado, setBoletoEnviado] = useState(null); // { id, status }
     const [isEditing, setIsEditing] = useState(false);
     const [editData, setEditData] = useState(null);
 
@@ -370,12 +373,21 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
     };
 
     const handlePay = async () => {
-        const utilityValue = Number(invoice.valor_concessionaria) || ((Number(invoice.iluminacao_publica) || 0) + (Number(invoice.tarifa_minima) || 0) + (Number(invoice.outros_lancamentos) || 0) + (Number(invoice.consumo_reais) || 0));
+        const andamento = pagamentoEmAndamento(invoice);
+        if (andamento || boletoEnviado) {
+            showAlert('Já há um pagamento em andamento nesta conta na Asaas. Autorize no app e aguarde a confirmação.', 'warning');
+            return;
+        }
+        const utilityValue = Number(invoice.valor_concessionaria) || 0;
+        if (utilityValue <= 0) {
+            showAlert('Conta sem valor apurado. Confira a fatura antes de pagar.', 'warning');
+            return;
+        }
 
         // O valor a debitar esta dentro do proprio codigo de barras
         // (arrecadacao FEBRABAN, posicoes 5 a 15). Divergiu do que o CRM
         // registrou, alguma das duas leituras esta errada e nao se paga por
-        // nenhuma das duas.
+        // nenhuma das duas. A Edge Function confere de novo no servidor.
         const valorBarras = valorDoCodigoDeBarras(invoice.linha_digitavel);
         if (valorBarras !== null && Math.abs(valorBarras - utilityValue) > 0.02) {
             showAlert(
@@ -394,59 +406,33 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
         setPaymentStatus(null);
 
         try {
+            // Com invoiceId a Edge Function lê linha digitável e valor do
+            // banco, trava a conta contra segundo envio e guarda o boleto. A
+            // conta fica "Processando Pagto" até o webhook BILL_PAID marcá-la
+            // paga e lançar a baixa no razão. Nada é gravado daqui: a tela
+            // lançava a baixa antes de o dinheiro sair.
             const { data, error } = await supabase.functions.invoke('pay-asaas-bill', {
-                body: {
-                    identification: invoice.linha_digitavel,
-                    value: utilityValue,
-                    description: `Pagamento Conta Energia - ${consumerUnit?.titular_conta || 'UC'}`,
-                    scheduleDate: null,
-                    dueDate: invoice.vencimento_concessionaria || invoice.vencimento
-                }
+                body: { invoiceId: invoice.id }
             });
 
             if (error) throw error;
+            if (!data?.success) throw new Error(data?.message || 'Falha ao processar pagamento');
 
-            if (data?.data?.id || data?.success) {
-                // Update local status - IMPORTANT: Also update energy_bill_status to 'pago'
-                const { error: updateError } = await supabase
-                    .from('invoices')
-                    .update({
-                        // NAO mexer em `status` nem em `asaas_status` aqui.
-                        // Sao a cobranca AO ASSINANTE; quem acabou de ser pago
-                        // foi a concessionaria. Marcar 'pago' tira a fatura da
-                        // fila de faturamento como se tivesse sido recebida e
-                        // injeta recebimento fantasma no Livro Razao -- ja
-                        // contaminou o razao duas vezes por este caminho.
-                        energy_bill_status: 'pago',
-                        reading_status: 'success',
-                        reading_checked_at: new Date().toISOString()
-                    })
-                    .eq('id', invoice.id);
-
-                if (updateError) throw updateError;
-
-                // Registrar liquidação no Ledger (Livro Razão)
-                const { error: ledgerError } = await supabase.rpc('liquidate_concessionaria_payment', {
-                    p_invoice_id: invoice.id,
-                    p_amount: utilityValue
-                });
-
-                if (ledgerError) {
-                    console.error('Erro ao registrar no ledger:', ledgerError);
-                    showAlert('Pagamento concluído, mas houve um erro ao registrar no Livro Razão.', 'warning');
-                }
-
+            if (data.conta === 'pago') {
                 setEnergyStatus('pago');
                 setPaymentStatus('success');
                 if (onPaymentSuccess) onPaymentSuccess();
-                
-                setTimeout(() => {
-                    onClose();
-                }, 3000);
-            } else {
-                throw new Error(data?.message || 'Falha ao processar pagamento');
+                setTimeout(() => { onClose(); }, 3000);
+                return;
             }
 
+            setBoletoEnviado({ id: data.data?.id, status: data.data?.status || 'PENDING' });
+            showAlert(
+                'O boleto foi aceito pela Asaas e aguarda autorização no aplicativo da Asaas. '
+                + 'Depois de autorizar, o CRM marca a conta como paga e lança a baixa no razão sozinho.',
+                'warning'
+            );
+            if (onPaymentSuccess) onPaymentSuccess();
         } catch (error) {
             console.error('Erro no pagamento:', error);
             setPaymentStatus('error');
@@ -513,17 +499,19 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
             if (r?.erro) throw new Error(r.erro);
             if (r?.resultado === 'pago') {
                 setEnergyStatus('pago');
-                showAlert('Pix concluído: conta marcada como paga e baixa lançada no razão.', 'success');
+                setBoletoEnviado(null);
+                showAlert('Pagamento concluído: conta marcada como paga e baixa lançada no razão.', 'success');
             } else if (r?.resultado === 'falhou') {
-                showAlert(`A Asaas não concluiu o Pix (${r.status}). A conta foi liberada para novo pagamento.`, 'warning');
+                setBoletoEnviado(null);
+                showAlert(`A Asaas não concluiu o pagamento (${r.status}). A conta foi liberada para novo pagamento.`, 'warning');
             } else if (r?.resultado === 'divergente') {
-                showAlert('Pix concluído com valor diferente da conta. Baixa não lançada: confira o histórico.', 'warning');
+                showAlert('Pagamento concluído com valor diferente da conta. Baixa não lançada: confira o histórico.', 'warning');
             } else {
-                showAlert('O Pix ainda não foi concluído na Asaas. Autorize no aplicativo da Asaas.', 'info');
+                showAlert('O pagamento ainda não foi concluído na Asaas. Autorize no aplicativo da Asaas.', 'info');
             }
             if (onPaymentSuccess) onPaymentSuccess();
         } catch (e) {
-            showAlert(`Não foi possível conferir o Pix: ${e.message}`, 'error');
+            showAlert(`Não foi possível conferir o pagamento: ${e.message}`, 'error');
         } finally {
             setConferindoPix(false);
         }
@@ -2104,6 +2092,36 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                         </div>
                                     );
                                 }
+                                // Boleto ja' enviado (pay-asaas-bill trava a conta): mostra o
+                                // estado ate' o webhook BILL_PAID, em vez dos botoes.
+                                const andamentoBoleto = boletoEnviado
+                                    || (pagamentoEmAndamento(invoice)?.via === 'boleto'
+                                        ? { status: invoice.boleto_concessionaria_status } : null);
+                                if (andamentoBoleto) {
+                                    const st = andamentoBoleto.status;
+                                    const rotulo = st === 'enviando' ? 'Boleto sendo enviado à Asaas'
+                                        : st === 'PAID' ? 'Boleto pago com valor diferente: conferir histórico'
+                                        : st === 'BANK_PROCESSING' ? 'Boleto em processamento no banco'
+                                        : 'Boleto aguardando autorização no app da Asaas';
+                                    return (
+                                        <div style={grupo}>
+                                            <span style={selo(PROCESSANDO_SELO.bg, PROCESSANDO_SELO.color, PROCESSANDO_SELO.border)}>
+                                                <Clock size={14} /> {rotulo}
+                                            </span>
+                                            {podeEscrever && (
+                                                <button
+                                                    onClick={handleConferirPix}
+                                                    disabled={conferindoPix}
+                                                    title="Consultar a Asaas agora (o CRM também confere sozinho a cada 10 minutos)"
+                                                    style={{ ...botaoBase, border: '1.5px solid #cbd5e1', background: '#fff', color: '#475569', cursor: conferindoPix ? 'wait' : 'pointer' }}
+                                                >
+                                                    {conferindoPix ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+                                                    {conferindoPix ? 'Consultando...' : 'Atualizar'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                }
                                 // Pagar a conta da concessionaria move dinheiro e grava em
                                 // `invoices`: nao e' acao de fornecedor nem de assinante.
                                 if (!podeEscrever) return null;
@@ -2244,6 +2262,7 @@ export default function InvoiceSummaryModal({ invoice, consumerUnit, onClose, on
                                     ) : <div />}
 
                                     {!isEditing && podeEscrever && energyStatus !== 'pago' && !invoice.pix_concessionaria_transacao_id
+                                        && !boletoEnviado && !pagamentoEmAndamento(invoice)
                                         && invoice.concessionaria_pdf_url && invoice.linha_digitavel ? (
                                         <p style={nota}>
                                             Pix paga a qualquer dia e hora. O boleto de conta vencida só passa em dia útil, até as 22h.

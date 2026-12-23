@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
 import { useBranding } from '../contexts/BrandingContext';
@@ -10,6 +10,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import HistoryTimeline from './HistoryTimeline';
 import RateioAcompanhamento from './RateioAcompanhamento';
+import RateioUCsTable from './RateioUCsTable';
 
 const STATUS_CONFIG = {
     criada: {
@@ -76,21 +77,6 @@ function formatDateBR(isoString) {
     });
 }
 
-function getUCStatusBadge(status) {
-    const map = {
-        ativo: { bg: '#dcfce7', color: '#166534', label: 'Ativo' },
-        ativacao: { bg: '#dbeafe', color: '#1d4ed8', label: 'Aguardando Conexão' },
-        em_ativacao: { bg: '#dbeafe', color: '#1d4ed8', label: 'Aguardando Conexão' },
-        vinculado: { bg: '#ede9fe', color: '#6d28d9', label: 'Vinculado' },
-        aguardando_conexao: { bg: '#fef9c3', color: '#92400e', label: 'Lista de Rateio' },
-        desconectado: { bg: '#fee2e2', color: '#991b1b', label: 'Desconectado' },
-        desligado_por_tt: { bg: '#ede9fe', color: '#5b21b6', label: 'Desligado por TT' },
-        cancelado: { bg: '#f1f5f9', color: '#64748b', label: 'Cancelado' },
-        cancelado_inadimplente: { bg: '#fee2e2', color: '#991b1b', label: 'Canc. Inadim.' },
-    };
-    return map[status] || { bg: '#f1f5f9', color: '#64748b', label: status || '-' };
-}
-
 export default function RateioListModal({ rateio, onClose, onUpdated }) {
     const { showAlert, showConfirm } = useUI();
     const { branding } = useBranding();
@@ -110,6 +96,33 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
         uc.tipo_unidade === 'geradora' || ALLOWED_RATEIO_STATUSES.includes(uc.status)
     );
     const excludedCount = ucs.length - eligibleUCs.length;
+
+    // O retrato (ucs_snapshot) não guarda o assinante: o nome vem do cadastro da
+    // UC. null = ainda carregando; { erro: true } = a consulta falhou.
+    const [assinantes, setAssinantes] = useState(null);
+    const idsDasUCs = useMemo(
+        () => (rateio.ucs_snapshot || []).map(uc => uc.id).filter(Boolean),
+        [rateio.ucs_snapshot]
+    );
+    useEffect(() => {
+        let vivo = true;
+        (async () => {
+            const { data, error } = idsDasUCs.length
+                ? await supabase
+                    .from('consumer_units')
+                    .select(`id,
+                        subscriber:subscribers!consumer_units_subscriber_id_fkey(name),
+                        titular_fatura:subscribers!consumer_units_titular_fatura_id_fkey(name)`)
+                    .in('id', idsDasUCs)
+                : { data: [], error: null };
+            if (!vivo) return;
+            if (error) console.error('Assinantes da lista de rateio:', error);
+            setAssinantes(error
+                ? { erro: true, porUc: {} }
+                : { erro: false, porUc: Object.fromEntries((data || []).map(u => [u.id, u])) });
+        })();
+        return () => { vivo = false; };
+    }, [idsDasUCs]);
 
     /* ── Save Protocolo ────────────────────────────────────────── */
     const handleSaveProtocolo = async () => {
@@ -327,7 +340,7 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
                 background: '#f8fafc',
                 borderRadius: '18px',
                 width: '95%',
-                maxWidth: '860px',
+                maxWidth: '1200px',
                 maxHeight: '93vh',
                 overflowY: 'auto',
                 boxShadow: '0 30px 80px rgba(0,0,0,0.3)',
@@ -508,6 +521,8 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
                         )}
                     </div>
 
+                    {/* Lado a lado no modal largo; empilham quando não cabem. */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))', gap: '1.25rem', alignItems: 'stretch' }}>
                     {/* ── Status Progress + Dates ──────────────────────── */}
                     <div style={{
                         background: 'white', borderRadius: '14px', padding: '1.25rem 1.5rem',
@@ -613,6 +628,7 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
                             hideHeader={true}
                         />
                     </div>
+                    </div>
 
                     {/* ── UCs Table ─────────────────────────────────────── */}
                     <div style={{
@@ -653,57 +669,12 @@ export default function RateioListModal({ rateio, onClose, onUpdated }) {
                                 <p style={{ margin: 0, fontSize: '0.85rem' }}>Nenhuma UC elegível (Ativa, Em Atraso ou Lista de Rateio) neste rateio.</p>
                             </div>
                         ) : (
-                            <div style={{ overflowX: 'auto' }}>
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
-                                    <thead>
-                                        <tr style={{ background: '#f8fafc' }}>
-                                            {['Nº UC', 'CPF/CNPJ', 'Tipo', isPorcentagem ? 'Percentual' : 'Prioridade', 'Status', 'Franquia'].map((h, i) => (
-                                                <th key={i} style={{
-                                                    padding: '0.75rem 1rem', textAlign: i >= 3 ? 'center' : 'left',
-                                                    color: '#64748b', fontWeight: 700, fontSize: '0.72rem',
-                                                    textTransform: 'uppercase', letterSpacing: '0.04em',
-                                                    borderBottom: '1px solid #e2e8f0',
-                                                    ...(i === 5 ? { textAlign: 'right' } : {})
-                                                }}>{h}</th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {eligibleUCs.map((uc, idx) => {
-                                            const ucBadge = getUCStatusBadge(uc.status);
-                                            const isGeradora = uc.tipo_unidade === 'geradora';
-                                            return (
-                                                <tr key={uc.id || idx} className="rml-row" style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s' }}>
-                                                    <td style={{ padding: '0.8rem 1rem', fontWeight: 700, color: '#1e293b' }}>
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                                                            {isGeradora && (
-                                                                <span style={{ fontSize: '0.62rem', background: '#fef9c3', color: '#92400e', padding: '0.1rem 0.4rem', borderRadius: '4px', fontWeight: 800 }}>UG</span>
-                                                            )}
-                                                            {uc.numero_uc || '-'}
-                                                        </div>
-                                                    </td>
-                                                    <td style={{ padding: '0.8rem 1rem', color: '#475569' }}>{uc.cpf_cnpj || '-'}</td>
-                                                    <td style={{ padding: '0.8rem 1rem', color: '#475569' }}>{isGeradora ? 'Principal (Geradora)' : 'Compensação'}</td>
-                                                    <td style={{ padding: '0.8rem 1rem', textAlign: 'center', fontWeight: 700, color: primaryColor }}>
-                                                        {isPorcentagem ? `${Number(uc.calculatedPercentage || 0).toFixed(2)}%` : (uc.prioridade || idx + 1)}
-                                                        {uc.saldo_remanescente && <span style={{ fontSize: '0.62rem', color: '#10b981', marginLeft: '0.3rem', fontWeight: 800 }}>SR</span>}
-                                                    </td>
-                                                    <td style={{ padding: '0.8rem 1rem', textAlign: 'center' }}>
-                                                        <span style={{
-                                                            display: 'inline-block', padding: '0.22rem 0.65rem',
-                                                            borderRadius: '99px', fontSize: '0.7rem', fontWeight: 700,
-                                                            background: ucBadge.bg, color: ucBadge.color
-                                                        }}>{ucBadge.label}</span>
-                                                    </td>
-                                                    <td style={{ padding: '0.8rem 1rem', textAlign: 'right', fontWeight: 700, color: '#059669' }}>
-                                                        {uc.franquia ? `${Math.round(uc.franquia)} kWh` : '-'}
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                            </div>
+                            <RateioUCsTable
+                                ucs={eligibleUCs}
+                                assinantes={assinantes}
+                                isPorcentagem={isPorcentagem}
+                                primaryColor={primaryColor}
+                            />
                         )}
                     </div>
 

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import SubscriberModal from '../../components/SubscriberModal';
@@ -6,6 +6,9 @@ import { CreditCard, X, Eye, Pencil, RefreshCw, CheckCircle, AlertCircle, Clock,
 import { createAsaasCharge } from '../../lib/api';
 import { etapaDoAssinante } from '../../lib/etapaAtivacao';
 import EtapaAtivacaoTag from '../../components/subscriber/EtapaAtivacaoTag';
+import ConsumerUnitModal from '../../components/ConsumerUnitModal';
+import CancelarAssinanteUCsDialog from '../../components/subscriber/CancelarAssinanteUCsDialog';
+import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasAtualizadas } from '../../lib/cancelamentoAssinante';
 import {
     DndContext,
     PointerSensor,
@@ -32,6 +35,11 @@ export default function SubscriberList() {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingSubscriber, setEditingSubscriber] = useState(null);
     const [viewMode, setViewMode] = useState('list'); // 'list' | 'kanban'
+    // Cancelamento com UCs vinculadas: pergunta antes (cancelar ou transferir).
+    const [cancelPend, setCancelPend] = useState(null); // { sub, status, ucs }
+    const [cancelando, setCancelando] = useState(false);
+    const [ucTransferir, setUcTransferir] = useState(null);
+    const statusAntesDoArraste = useRef(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [generatingId, setGeneratingId] = useState(null);
     const [activeId, setActiveId] = useState(null);
@@ -53,6 +61,7 @@ export default function SubscriberList() {
     );
 
     const handleDragStart = (event) => {
+        statusAntesDoArraste.current = subscribers.find(s => s.id === event.active.id)?.status || null;
         setActiveId(event.active.id);
     };
 
@@ -108,25 +117,74 @@ export default function SubscriberList() {
         }
 
         try {
-            const { error } = await supabase
-                .from('subscribers')
-                .update({ status: newStatus })
-                .eq('id', activeId);
-
-            if (error) throw error;
+            if (statusCancelaAssinante(statusAntesDoArraste.current, newStatus)) {
+                const ucs = await buscarUCsAbertas(supabase, activeId);
+                if (ucs.length) {
+                    const sub = subscribers.find(s => s.id === activeId);
+                    setCancelPend({ sub, status: newStatus, ucs });
+                    return;
+                }
+            }
+            await gravarStatus(activeId, newStatus);
         } catch (error) {
             console.error('Error updating status:', error);
             fetchSubscribers();
         }
     };
 
+    const gravarStatus = async (id, status) => {
+        const { error } = await supabase.from('subscribers').update({ status }).eq('id', id);
+        if (error) throw error;
+        fetchSubscribers();
+    };
+
+    const cancelarComUCs = async () => {
+        setCancelando(true);
+        try {
+            const res = await cancelarUCsDoAssinante(supabase, cancelPend.sub.id);
+            await gravarStatus(cancelPend.sub.id, cancelPend.status);
+            const aviso = avisoListasAtualizadas(res);
+            if (aviso) window.alert(aviso);
+            setCancelPend(null);
+        } catch (error) {
+            window.alert('Erro ao cancelar: ' + (error.message || error));
+            fetchSubscribers();
+            setCancelPend(null);
+        } finally {
+            setCancelando(false);
+        }
+    };
+
+    const transferirUCs = async () => {
+        const { data } = await supabase.from('consumer_units').select('*').eq('id', cancelPend.ucs[0].id).single();
+        if (data) setUcTransferir(data);
+    };
+
+    // Depois do modal da UC: se ainda sobrou UC, pergunta de novo; se não, conclui o cancelamento.
+    const aposTransferir = async () => {
+        setUcTransferir(null);
+        if (!cancelPend) return;
+        try {
+            const ucs = await buscarUCsAbertas(supabase, cancelPend.sub.id);
+            if (ucs.length) { setCancelPend({ ...cancelPend, ucs }); return; }
+            await gravarStatus(cancelPend.sub.id, cancelPend.status);
+            setCancelPend(null);
+        } catch (error) {
+            window.alert('Erro ao concluir: ' + (error.message || error));
+            fetchSubscribers();
+            setCancelPend(null);
+        }
+    };
+
+    const voltarDoCancelamento = () => { setCancelPend(null); fetchSubscribers(); };
+
     const filteredSubscribers = useMemo(() => {
         return subscribers.filter(sub => {
             const isCancelled = sub.status?.toLowerCase().includes('cancelado');
             
             if (!searchTerm) {
-                // Se não houver busca, oculta assinantes cancelados por padrão
-                return !isCancelled;
+                // Sem busca: a lista oculta os cancelados; o kanban os mostra nas colunas deles.
+                return viewMode === 'kanban' || !isCancelled;
             }
 
             const lowerTerm = searchTerm.toLowerCase();
@@ -139,7 +197,7 @@ export default function SubscriberList() {
                 etapaDoAssinante(sub, { pendentes, ucs: ucsPorAssinante.get(sub.id) })?.rotulo.toLowerCase().includes(lowerTerm)
             );
         });
-    }, [subscribers, searchTerm, pendentes, ucsPorAssinante]);
+    }, [subscribers, searchTerm, pendentes, ucsPorAssinante, viewMode]);
 
     const sortedSubscribers = useMemo(() => {
         const sorted = [...filteredSubscribers];
@@ -809,6 +867,19 @@ export default function SubscriberList() {
                     onSave={handleSave}
                     onDelete={handleDelete}
                 />
+            )}
+            {cancelPend && !ucTransferir && (
+                <CancelarAssinanteUCsDialog
+                    assinante={cancelPend.sub?.name}
+                    ucs={cancelPend.ucs}
+                    ocupado={cancelando}
+                    onCancelar={cancelarComUCs}
+                    onTransferir={transferirUCs}
+                    onVoltar={voltarDoCancelamento}
+                />
+            )}
+            {ucTransferir && (
+                <ConsumerUnitModal consumerUnit={ucTransferir} onClose={aposTransferir} onSave={aposTransferir} />
             )}
         </div>
     );
