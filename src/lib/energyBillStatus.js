@@ -49,3 +49,39 @@ export const energyStatusMatchesFilter = (resolved, filterKey) => {
     const variant = ENERGY_PAID_DIVERGENT[resolved];
     return !!variant && variant.base === filterKey;
 };
+
+/**
+ * Pagamento à concessionária enviado à Asaas e ainda não concluído.
+ *
+ * Pix (pagar-conta-pix) e boleto (pay-asaas-bill com invoiceId) nascem
+ * esperando a autorização no app da Asaas. Até o Pix concluir ou o webhook
+ * BILL_PAID chegar, a conta segue a pagar no banco -- mas mostrá-la como
+ * "Atrasada" com o botão de pagar convidava a mandar o mesmo pagamento de
+ * novo (pedido do dono, 23/12/2026).
+ *
+ * Devolve { via: 'pix' | 'boleto', status } ou null. Conta já paga nunca está
+ * em andamento.
+ */
+export const PROCESSANDO_PAGTO = 'processando_pagto';
+
+
+export const pagamentoEmAndamento = (inv) => {
+    if (!inv || isEnergyBillPaid(inv.energy_bill_status)) return null;
+    const pix = inv.pix_concessionaria_status;
+    if (pix === 'enviando' || (inv.pix_concessionaria_transacao_id && pix !== 'falhou')) {
+        return { via: 'pix', status: pix || 'REQUESTED' };
+    }
+    const boleto = inv.boleto_concessionaria_status;
+    // PAID sem a conta paga = valor divergente: o dinheiro saiu, não reoferecer.
+    if (boleto && boleto !== 'falhou') {
+        return { via: 'boleto', status: boleto };
+    }
+    return null;
+};
+
+export const PROCESSANDO_PAGTO_ESTILO = {
+    label: 'Processando Pagto',
+    color: '#0e7490',
+    bg: '#cffafe',
+    border: '#a5f3fc',
+};

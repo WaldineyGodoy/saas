@@ -12,6 +12,10 @@ import { corsHeaders } from "../_shared/cors.ts"
  * fn_conciliar_pix_concessionaria, que marca a conta paga e lança a baixa no
  * razão quando o Pix conclui, ou libera a conta quando ele é recusado.
  *
+ * Faz o mesmo com o boleto da conta enviado por pay-asaas-bill (GET /bill/{id}
+ * e fn_conciliar_boleto_concessionaria). O normal é o webhook BILL_* dar a
+ * baixa; aqui é a rede de segurança.
+ *
  * Quem chama:
  *   - o cron (fn_disparar_conciliador_pix), com x-conciliador-token;
  *   - um admin pela tela (botão "Atualizar status do Pix"), com { invoiceId }.
@@ -55,7 +59,16 @@ serve(async (req) => {
             : q.or('pix_concessionaria_status.is.null,pix_concessionaria_status.not.in.(DONE,falhou)')
         const { data: pendentes, error } = await q.limit(50)
         if (error) throw new Error(`Falha ao ler as contas: ${error.message}`)
-        if (!pendentes?.length) return resposta({ success: true, resultados: [] })
+
+        let qb = supabase
+            .from('invoices')
+            .select('id, linha_digitavel, boleto_concessionaria_id, boleto_concessionaria_enviado_em')
+            .not('boleto_concessionaria_status', 'is', null)
+            .not('boleto_concessionaria_status', 'in', '(PAID,falhou)')
+        if (corpo.invoiceId) qb = qb.eq('id', corpo.invoiceId)
+        const { data: boletos, error: bolErr } = await qb.limit(50)
+        if (bolErr) throw new Error(`Falha ao ler os boletos: ${bolErr.message}`)
+        if (!pendentes?.length && !boletos?.length) return resposta({ success: true, resultados: [] })
 
         const { data: cfg, error: cfgErr } = await supabase
             .from('integrations_config')
@@ -69,7 +82,7 @@ serve(async (req) => {
         if (!asaasKey || !asaasUrl) throw new Error('Configurações da Asaas incompletas.')
 
         const resultados = []
-        for (const inv of pendentes) {
+        for (const inv of pendentes ?? []) {
             const id = inv.pix_concessionaria_transacao_id
             try {
                 const r = await fetch(`${asaasUrl}/pix/transactions/${encodeURIComponent(id)}`, {
@@ -98,6 +111,36 @@ serve(async (req) => {
                 } else {
                     resultados.push({ invoiceId: inv.id, status: t.status, resultado: res })
                 }
+            } catch (e) {
+                resultados.push({ invoiceId: inv.id, erro: (e as Error).message })
+            }
+        }
+
+        const consultar = async (caminho: string) => {
+            const r = await fetch(`${asaasUrl}${caminho}`, { headers: { 'access_token': asaasKey } })
+            const c = await r.json().catch(() => null)
+            if (!r.ok || !c || c.errors) throw new Error(`Asaas respondeu ${r.status}`)
+            return c
+        }
+        const digitos = (s: unknown) => String(s ?? '').replace(/\D/g, '')
+        for (const inv of boletos ?? []) {
+            try {
+                let bill: any
+                if (inv.boleto_concessionaria_id) {
+                    bill = await consultar(`/bill/${encodeURIComponent(inv.boleto_concessionaria_id)}`)
+                } else {
+                    // Envio que ficou sem resposta: procura pela linha digitável.
+                    const lista = (await consultar('/bill?limit=100')).data ?? []
+                    bill = lista.find((b: any) => digitos(b.identificationField) === digitos(inv.linha_digitavel)
+                        && !['FAILED', 'CANCELLED', 'REFUNDED'].includes(b.status))
+                }
+                if (!bill) {
+                    resultados.push({ invoiceId: inv.id, erro: 'Envio sem resposta e boleto não encontrado na Asaas. Confira o extrato antes de pagar de novo.' })
+                    continue
+                }
+                const { data: res, error: rpcErr } = await supabase.rpc('fn_conciliar_boleto_concessionaria', { p_bill: bill })
+                if (rpcErr) throw new Error(rpcErr.message)
+                resultados.push({ invoiceId: inv.id, status: bill.status, resultado: res?.resultado })
             } catch (e) {
                 resultados.push({ invoiceId: inv.id, erro: (e as Error).message })
             }
