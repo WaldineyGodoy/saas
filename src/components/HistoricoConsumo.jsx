@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Loader2, RefreshCw, Upload, Info } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
+import ContaDoCadastro from './ContaDoCadastro';
 import { parseEnergyBill } from '../lib/energyBillParser';
 import { parseEnergyBillImage } from '../lib/energyBillImage';
 import { classificarRegime } from '../lib/regimeConsumo';
@@ -174,6 +175,8 @@ export default function HistoricoConsumo({ ucId, numerosUc = [], podeImportar = 
                     </button>
                 )}
             </div>
+
+            <ContaDoCadastro ucId={ucId} />
 
             {carregando ? (
                 <div style={{ display: 'flex', justifyContent: 'center', padding: '2rem', color: '#64748b' }}>
