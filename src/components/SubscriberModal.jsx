@@ -19,6 +19,8 @@ import { urlTermosDoContrato, linkDeAssinaturaDaSig, textoLinkContratoCrm, texto
 import { gerarPdfProcuracaoBase64, paginasProcuracao, ASSINATURA_Y_PROCURACAO } from '../lib/procuracaoAssinante';
 import { CreditCard, Plus, Trash2, History, User, Home, Zap, X, Eye, EyeOff, Key, DollarSign, Calendar, FileText, CheckCircle, Clock, AlertCircle, Ban, TicketCheck, TicketMinus, Download, Loader2, ArrowLeft, Info, RefreshCw, Send, MessageSquare, Paperclip, MessageCircle, Copy, Pencil, Printer, Share2 } from 'lucide-react';
 import ConsumerUnitModal from './ConsumerUnitModal';
+import CancelarAssinanteUCsDialog from './subscriber/CancelarAssinanteUCsDialog';
+import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasEnviadas } from '../lib/cancelamentoAssinante';
 import ContratoAdesao from './ContratoAdesao';
 import ProcuracaoAssinante from './ProcuracaoAssinante';
 import { enviarProcuracao, resumoEnvio, algumCanalFalhou } from '../lib/enviarProcuracao';
@@ -76,6 +78,10 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [previewUC, setPreviewUC] = useState(null);
     const [showPreviewModal, setShowPreviewModal] = useState(false);
     const [editingUC, setEditingUC] = useState(null);
+    // Cancelamento com UCs vinculadas: pergunta antes de gravar (cancelar ou transferir).
+    const [cancelDialog, setCancelDialog] = useState(null); // { ucs }
+    const [cancelando, setCancelando] = useState(false);
+    const [transferindoUCs, setTransferindoUCs] = useState(false);
     const [ucModalMode, setUcModalMode] = useState('geral'); // 'geral' | 'tecnico'
     const [invoices, setInvoices] = useState([]);
     const [loadingInvoices, setLoadingInvoices] = useState(false);
@@ -2148,6 +2154,46 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     };
 
 
+    const cancelarUCsESalvar = async () => {
+        setCancelando(true);
+        try {
+            const res = await cancelarUCsDoAssinante(supabase, subscriber.id);
+            const aviso = avisoListasEnviadas(res);
+            if (aviso) showAlert(aviso, 'warning');
+            setCancelDialog(null);
+            fetchConsumerUnits(subscriber.id);
+        } catch (err) {
+            showAlert('Erro ao cancelar as UCs: ' + err.message, 'error');
+            setCancelando(false);
+            return;
+        }
+        setCancelando(false);
+        handleSubmit({ preventDefault: () => {} });
+    };
+
+    const transferirUCs = async () => {
+        const { data } = await supabase.from('consumer_units').select('*').eq('id', cancelDialog.ucs[0].id).single();
+        if (!data) return;
+        setCancelDialog(null);
+        setTransferindoUCs(true);
+        setEditingUC(data);
+        setUcModalMode('geral');
+        setShowUcModal(true);
+    };
+
+    // Fechou o modal da UC durante a transferência: pergunta de novo se sobrou UC.
+    const aposTransferirUC = async () => {
+        if (!transferindoUCs) return;
+        setTransferindoUCs(false);
+        try {
+            const ucs = await buscarUCsAbertas(supabase, subscriber.id);
+            if (ucs.length) setCancelDialog({ ucs });
+            else showAlert('Todas as UCs foram transferidas. Clique em Salvar para concluir o cancelamento.', 'success');
+        } catch (err) {
+            showAlert('Erro ao verificar as UCs: ' + err.message, 'error');
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
@@ -2163,6 +2209,17 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
         if (erroRepresentante) {
             showAlert(erroRepresentante, 'warning');
             return;
+        }
+
+        // Cancelar o assinante com UC aberta: o dono decide o destino das UCs.
+        if (subscriber?.id && statusCancelaAssinante(subscriber.status, formData.status)) {
+            try {
+                const ucs = await buscarUCsAbertas(supabase, subscriber.id);
+                if (ucs.length) { setCancelDialog({ ucs }); return; }
+            } catch (err) {
+                showAlert('Erro ao verificar as UCs do assinante: ' + err.message, 'error');
+                return;
+            }
         }
 
         setLoading(true);
@@ -4425,13 +4482,26 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                         setShowUcModal(false);
                         setEditingUC(null);
                         setUcModalMode('geral');
+                        aposTransferirUC();
                     }}
                     onSave={() => {
                         fetchConsumerUnits(subscriber.id);
                         setShowUcModal(false);
                         setEditingUC(null);
                         setUcModalMode('geral');
+                        aposTransferirUC();
                     }}
+                />
+            )}
+
+            {cancelDialog && (
+                <CancelarAssinanteUCsDialog
+                    assinante={formData.name}
+                    ucs={cancelDialog.ucs}
+                    ocupado={cancelando}
+                    onCancelar={cancelarUCsESalvar}
+                    onTransferir={transferirUCs}
+                    onVoltar={() => setCancelDialog(null)}
                 />
             )}
 
