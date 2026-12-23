@@ -92,10 +92,10 @@ function Cartao({ item: i, aoConcluir, aoCadastrar }) {
                 <>
                     <div>{d.beneficiario?.nome || 'Beneficiário removido'}</div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', margin: '0.35rem 0', color: '#1e293b' }}>
-                        <span>{competenciaLegivel(d.competencia)}</span><strong>{dinheiro(i.valor)}</strong>
+                        <strong>{i.vencimento ? `Vence ${dia(i.vencimento)}` : 'Sem vencimento'}</strong><strong>{dinheiro(i.valor)}</strong>
                     </div>
                     <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
-                        {i.vencimento ? `Vence ${dia(i.vencimento)}` : 'Sem vencimento'}
+                        Aluguel de {competenciaLegivel(d.competencia)}
                         {i.coluna === 'pago' && repasse?.pago_em ? ` · pago em ${dia(repasse.pago_em)}, ${CONTA_ROTULO[repasse.pago_via || 'asaas']}` : ''}
                     </div>
                     {repasse?.status === 'falhou' && repasse.observacoes && (

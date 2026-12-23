@@ -164,7 +164,9 @@ export default function ArrendamentoAreas({ buscaInicial = '' }) {
         // a mesma empresa nos dois polos. E ela não recebe nada, porque o
         // dinheiro já está na conta dela.
         if (chave === 'tipo') {
-            if (valor !== 'terceiro') novo.assina_contrato = false;
+            // Vale nos dois sentidos: não há campo na tela para religar, e quem
+            // voltava a ser arrendante ficava fora da assinatura do contrato.
+            novo.assina_contrato = valor === 'terceiro';
             if (valor === 'casa') {
                 novo.forma_pagamento = '';
                 novo.pix_key = '';
