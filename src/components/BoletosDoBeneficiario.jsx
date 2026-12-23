@@ -71,7 +71,7 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, repasses 
         if (!beneficiario?.id) { setLista([]); return; }
         const { data, error } = await supabase
             .from('arrendamento_boletos')
-            .select('*, repasse:arrendamento_pagamentos(id, status, pago_via, pago_em, origem, observacoes)')
+            .select('*, repasse:arrendamento_pagamentos(id, status, pago_via, pago_em, origem, observacoes, encargos)')
             .eq('beneficiary_id', beneficiario.id)
             .order('competencia');
         if (error) { console.error('Erro ao carregar boletos:', error); return; }
@@ -210,6 +210,7 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, repasses 
                                     {sit.id === 'pago' && b.repasse?.pago_em && (
                                         <span style={{ marginLeft: '0.5rem', fontSize: '0.76rem', color: '#64748b' }}>
                                             em {dia(b.repasse.pago_em)}, {CONTA_ROTULO[b.repasse.pago_via || 'asaas']}
+                                            {Number(b.repasse.encargos) ? `, mais ${dinheiro(b.repasse.encargos)} de juros e multa` : ''}
                                         </span>
                                     )}
                                 </span>

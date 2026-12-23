@@ -140,6 +140,7 @@ export default function RepasseAcoes({ linha, beneficiario, usinaNome, aoConclui
 
     const statusManual = (
         <StatusManualRepasse
+            boleto={linha.forma_pagamento === 'boleto'}
             status={linha.status} pagoVia={linha.pago_via} origem={linha.origem}
             obterRepasseId={async () => linha.id} aoConcluir={aoConcluir}
         />

@@ -43,6 +43,7 @@ export default function AcoesBoleto({ boleto: b, nome, aoConcluir }) {
                 </button>
             )}
             <StatusManualRepasse
+                boleto
                 status={b.repasse?.status} pagoVia={b.repasse?.pago_via} origem={b.repasse?.origem}
                 obterRepasseId={obterRepasseId} aoConcluir={aoConcluir}
             />

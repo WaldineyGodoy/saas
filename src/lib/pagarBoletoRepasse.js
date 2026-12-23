@@ -106,19 +106,41 @@ export async function pagarBoletoRepasse({ linhaDigitavel, valor, competencia, v
         });
         if (error || data?.success === false) throw new Error(await motivoDaFalha(error, data));
 
-        // O Asaas aceita o boleto e paga depois. Só PAID tira o dinheiro do
-        // razão; antes disso o saldo do Banco Asaas passaria a mentir.
-        if (String(data?.data?.status || '').toUpperCase() === 'PAID') {
-            await marcar('pago');
-            showAlert(`Boleto de ${dinheiro(valor)} pago para ${nome}.`, 'success');
-        } else {
-            showAlert(
-                `Boleto de ${dinheiro(valor)} enviado ao Asaas. Autorize por lá se ele pedir. `
-                + 'Quando o pagamento sair, use "Alterar status" para confirmar.', 'info');
+        // O Asaas aceita o boleto e paga depois. A baixa vem do webhook, com os
+        // juros e a multa que ele cobrou; o identificador é o elo entre os dois.
+        // Falha ao gravá-lo não é falha do pagamento: a linha digitável também acha.
+        // Sem tocar no status: se o aviso de pago chegou antes, não se desfaz.
+        if (data?.data?.id) {
+            await supabase.from('arrendamento_pagamentos').update({ asaas_bill_id: data.data.id }).eq('id', id);
         }
+        showAlert(
+            `Boleto de ${dinheiro(valor)} enviado ao Asaas. Autorize por lá se ele pedir. `
+            + 'Quando o pagamento sair, o status muda sozinho para Pago.', 'info');
     } catch (e) {
         if (id) { try { await marcar('falhou', { observacoes: e.message }); } catch { /* o alerta abaixo já reporta */ } }
         showAlert('Falha no pagamento do boleto: ' + e.message, 'error');
     }
     return Boolean(id);
+}
+
+const RESUMO = {
+    pago: (r) => `${dinheiro(r.valor)} pago${Number(r.encargos) ? `, mais ${dinheiro(r.encargos)} de juros e multa` : ''}.`,
+    ja_pago: () => 'Já estava pago.',
+    pendente: () => 'Ainda em processamento no Asaas.',
+    falhou: () => 'O Asaas não concluiu o pagamento. O boleto voltou para a lista de abertos.',
+    divergente: (r) => `Pago com ${dinheiro(r.valor)}, valor distante do aluguel. Baixa não lançada: confira.`,
+    nao_encontrado: () => 'Não encontrado nos últimos pagamentos do Asaas.',
+    erro: (r) => `Erro: ${r.erro}`
+};
+
+/** Confere no Asaas todos os boletos de arrendamento enviados e ainda sem baixa. */
+export async function conferirBoletosNoAsaas(showAlert) {
+    const { data, error } = await supabase.functions.invoke('conciliar-boletos-asaas', { body: {} });
+    if (error || data?.error) {
+        showAlert('Não foi possível conferir no Asaas: ' + await motivoDaFalha(error, data), 'error');
+        return false;
+    }
+    const linhas = (data?.resultados || []).map(r => RESUMO[r.resultado]?.(r) || 'Sem alteração.');
+    showAlert(linhas.length ? linhas.join('\n') : 'Nenhum boleto aguardando confirmação.', 'info', 'Conferência no Asaas');
+    return true;
 }
