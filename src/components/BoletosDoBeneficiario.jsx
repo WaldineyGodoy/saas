@@ -105,12 +105,17 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao })
                 competencia: b.competencia,
                 linha_digitavel: b.linha
             });
-            if (error) falhas.push(`${competenciaLegivel(b.competencia)}: ${error.message}`);
+            if (error) {
+                // 23505 = já existe boleto deste beneficiário nesta competência.
+                const motivo = error.code === '23505' ? 'já existe um boleto guardado para este mês' : error.message;
+                const venc = b.vencimento ? `vence ${new Date(b.vencimento + 'T12:00:00').toLocaleDateString('pt-BR')}, ` : '';
+                falhas.push(`Boleto (${venc}aluguel de ${competenciaLegivel(b.competencia)}): ${motivo}.`);
+            }
         }
         setOcupado(false);
 
         if (falhas.length) {
-            showAlert(`${bons.length - falhas.length} salvos. Falharam:\n\n` + falhas.join('\n'), 'warning');
+            showAlert(`${bons.length - falhas.length} guardado(s). Não entraram:\n\n` + falhas.join('\n'), 'warning');
         } else {
             showAlert(`${bons.length} boleto(s) guardado(s).`, 'success');
         }
@@ -155,9 +160,9 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao })
                         return (
                             <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', padding: '0.55rem 0.7rem', background: 'white', border: '1px solid #f1f5f9', borderRadius: '8px', flexWrap: 'wrap' }}>
                                 <span style={{ fontSize: '0.82rem', color: '#334155' }}>
-                                    <strong>{competenciaLegivel(b.competencia)}</strong>
+                                    <strong>{b.vencimento ? `Vence ${dia(b.vencimento + 'T12:00:00')}` : 'Sem vencimento'}</strong>
                                     {' · '}{dinheiro(b.valor)}
-                                    {b.vencimento ? ` · vence ${dia(b.vencimento + 'T12:00:00')}` : ''}
+                                    <span style={{ color: '#64748b' }}> · aluguel de {competenciaLegivel(b.competencia)}</span>
                                     <span style={{ marginLeft: '0.5rem', padding: '0.15rem 0.55rem', borderRadius: '999px', background: sit.fundo, color: sit.cor, fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
                                         {sit.rotulo}
                                     </span>
