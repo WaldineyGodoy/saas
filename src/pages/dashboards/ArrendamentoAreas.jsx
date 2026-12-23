@@ -71,14 +71,14 @@ const TIPO_ROTULO = {
     casa: 'B2W (margem de intermediação)'
 };
 
-export default function ArrendamentoAreas() {
+export default function ArrendamentoAreas({ buscaInicial = '' }) {
     const { showAlert, showConfirm } = useUI();
     const [areas, setAreas] = useState([]);
     const [benefPorArea, setBenefPorArea] = useState({});
     const [usinasPorArea, setUsinasPorArea] = useState({});
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
-    const [busca, setBusca] = useState('');
+    const [busca, setBusca] = useState(buscaInicial);
     const [editando, setEditando] = useState(null);
     const [benefs, setBenefs] = useState([]);
     const [removidos, setRemovidos] = useState([]);
