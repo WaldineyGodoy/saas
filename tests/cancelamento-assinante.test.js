@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ehStatusCancelado, statusCancelaAssinante, avisoListasEnviadas } from '../src/lib/cancelamentoAssinante.js';
+import { ehStatusCancelado, statusCancelaAssinante, avisoListasAtualizadas } from '../src/lib/cancelamentoAssinante.js';
 
 describe('cancelamento de assinante', () => {
     it('reconhece os dois status de cancelado', () => {
@@ -16,9 +16,12 @@ describe('cancelamento de assinante', () => {
         expect(statusCancelaAssinante('ativo', 'ativo_inadimplente')).toBe(false);
     });
 
-    it('avisa quando a UC estava em lista já enviada à concessionária', () => {
-        expect(avisoListasEnviadas({ listas_ja_enviadas: [] })).toBeNull();
-        expect(avisoListasEnviadas(undefined)).toBeNull();
-        expect(avisoListasEnviadas({ listas_ja_enviadas: [{ uc: '123', usina: 'UFV X' }] })).toContain('123 (UFV X)');
+    it('avisa que a concessionária só retira a UC com a lista nova', () => {
+        expect(avisoListasAtualizadas({ listas: [] })).toBeNull();
+        expect(avisoListasAtualizadas(undefined)).toBeNull();
+        expect(avisoListasAtualizadas({ listas: [{ usina: 'UFV X', situacao: 'card', corte: '2026-12-31' }] }))
+            .toContain('UFV X: lista "Criada" atualizada sem a UC, segue no corte de 31/12');
+        expect(avisoListasAtualizadas({ listas: [{ usina: 'UFV Y', situacao: 'pendente', corte: null }] }))
+            .toContain('lista em processamento');
     });
 });

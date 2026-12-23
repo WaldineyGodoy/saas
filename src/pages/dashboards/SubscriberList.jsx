@@ -8,7 +8,7 @@ import { etapaDoAssinante } from '../../lib/etapaAtivacao';
 import EtapaAtivacaoTag from '../../components/subscriber/EtapaAtivacaoTag';
 import ConsumerUnitModal from '../../components/ConsumerUnitModal';
 import CancelarAssinanteUCsDialog from '../../components/subscriber/CancelarAssinanteUCsDialog';
-import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasEnviadas } from '../../lib/cancelamentoAssinante';
+import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasAtualizadas } from '../../lib/cancelamentoAssinante';
 import {
     DndContext,
     PointerSensor,
@@ -143,7 +143,7 @@ export default function SubscriberList() {
         try {
             const res = await cancelarUCsDoAssinante(supabase, cancelPend.sub.id);
             await gravarStatus(cancelPend.sub.id, cancelPend.status);
-            const aviso = avisoListasEnviadas(res);
+            const aviso = avisoListasAtualizadas(res);
             if (aviso) window.alert(aviso);
             setCancelPend(null);
         } catch (error) {

@@ -25,10 +25,17 @@ export async function cancelarUCsDoAssinante(supabase, subscriberId) {
     return data || {};
 }
 
-/** Texto do aviso quando alguma UC já estava numa lista enviada à concessionária. */
-export function avisoListasEnviadas(resultado) {
-    const lista = resultado?.listas_ja_enviadas || [];
-    if (!lista.length) return null;
-    const itens = lista.map(l => `${l.uc} (${l.usina})`).join(', ');
-    return `UC já constava em lista de rateio enviada à concessionária: ${itens}. O CRM soltou a UC da usina, mas a retirada na concessionária precisa ser pedida por fora.`;
+/**
+ * Aviso depois de cancelar UC que estava numa usina: a concessionária só retira
+ * a UC com uma nova lista de rateio, que o CRM gera/atualiza na usina.
+ */
+export function avisoListasAtualizadas(resultado) {
+    const listas = resultado?.listas || [];
+    if (!listas.length) return null;
+    const linhas = listas.map(l => {
+        if (l.situacao === 'pendente') return `${l.usina}: há lista em processamento na concessionária; a nova lista, sem a UC, sai quando ela fechar.`;
+        const corte = l.corte ? l.corte.split('-').reverse().slice(0, 2).join('/') : null;
+        return `${l.usina}: lista "Criada" atualizada sem a UC${corte ? `, segue no corte de ${corte}` : ''}.`;
+    });
+    return `A UC só deixa de receber créditos quando a concessionária receber a lista nova.\n${linhas.join('\n')}`;
 }

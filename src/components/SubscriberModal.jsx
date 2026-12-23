@@ -20,7 +20,7 @@ import { gerarPdfProcuracaoBase64, paginasProcuracao, ASSINATURA_Y_PROCURACAO } 
 import { CreditCard, Plus, Trash2, History, User, Home, Zap, X, Eye, EyeOff, Key, DollarSign, Calendar, FileText, CheckCircle, Clock, AlertCircle, Ban, TicketCheck, TicketMinus, Download, Loader2, ArrowLeft, Info, RefreshCw, Send, MessageSquare, Paperclip, MessageCircle, Copy, Pencil, Printer, Share2 } from 'lucide-react';
 import ConsumerUnitModal from './ConsumerUnitModal';
 import CancelarAssinanteUCsDialog from './subscriber/CancelarAssinanteUCsDialog';
-import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasEnviadas } from '../lib/cancelamentoAssinante';
+import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasAtualizadas } from '../lib/cancelamentoAssinante';
 import ContratoAdesao from './ContratoAdesao';
 import ProcuracaoAssinante from './ProcuracaoAssinante';
 import { enviarProcuracao, resumoEnvio, algumCanalFalhou } from '../lib/enviarProcuracao';
@@ -2158,7 +2158,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
         setCancelando(true);
         try {
             const res = await cancelarUCsDoAssinante(supabase, subscriber.id);
-            const aviso = avisoListasEnviadas(res);
+            const aviso = avisoListasAtualizadas(res);
             if (aviso) showAlert(aviso, 'warning');
             setCancelDialog(null);
             fetchConsumerUnits(subscriber.id);
