@@ -57,9 +57,18 @@ serve(async (req) => {
         }
 
         const eventData = JSON.parse(rawBody);
-        const { event, payment, transfer } = eventData;
+        const { event, payment, transfer, bill } = eventData;
 
         console.log(`Webhook Event: ${event}`, payment || transfer);
+
+        // Boleto pago por nós (pague contas). Só o de arrendamento tem baixa por
+        // aqui; os demais a RPC devolve como 'ignorado'.
+        if (event?.startsWith('BILL_') && bill) {
+            const { data, error } = await supabase.rpc('fn_conciliar_boleto_arrendamento', { p_bill: bill });
+            if (error) throw new Error('Falha ao conciliar boleto: ' + error.message);
+            console.log('[Asaas Webhook] Boleto:', bill.id, JSON.stringify(data));
+            return new Response(JSON.stringify({ received: true, status: 'bill_processed' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
 
         if (event.startsWith('TRANSFER_') && transfer && transfer.id) {
             // Process Transfer Event

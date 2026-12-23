@@ -25,7 +25,7 @@ export default function ArrendamentoKanban({ aoCadastrar }) {
     const buscar = useCallback(async () => {
         const rs = await Promise.all([
             supabase.from('leased_areas').select('id, nome, valor_aluguel').order('nome'),
-            supabase.from('arrendamento_boletos').select(`*, repasse:arrendamento_pagamentos(id, status, pago_via, pago_em, origem, observacoes), ${BENEF}`),
+            supabase.from('arrendamento_boletos').select(`*, repasse:arrendamento_pagamentos(id, status, pago_via, pago_em, origem, observacoes, encargos), ${BENEF}`),
             supabase.from('arrendamento_pagamentos').select(`*, ${BENEF}, usina:usinas(id, name)`),
             supabase.from('usinas').select('id, name, status, leased_area_id').not('leased_area_id', 'is', null)
         ]);
@@ -97,6 +97,7 @@ function Cartao({ item: i, aoConcluir, aoCadastrar }) {
                     <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
                         Aluguel de {competenciaLegivel(d.competencia)}
                         {i.coluna === 'pago' && repasse?.pago_em ? ` · pago em ${dia(repasse.pago_em)}, ${CONTA_ROTULO[repasse.pago_via || 'asaas']}` : ''}
+                        {i.coluna === 'pago' && Number(repasse?.encargos) ? `, mais ${dinheiro(repasse.encargos)} de juros e multa` : ''}
                     </div>
                     {repasse?.status === 'falhou' && repasse.observacoes && (
                         <div style={{ marginTop: '0.35rem', fontSize: '0.75rem', color: '#b91c1c' }}>Última tentativa: {repasse.observacoes}</div>

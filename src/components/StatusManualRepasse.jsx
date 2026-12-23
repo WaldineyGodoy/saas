@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
+import { conferirBoletosNoAsaas } from '../lib/pagarBoletoRepasse';
 import { hojeEmBrasilia, CONTA_ROTULO } from '../lib/situacaoBoleto';
 
 const campo = { padding: '0.5rem', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '0.82rem', background: 'white' };
@@ -13,7 +14,7 @@ const botao = { padding: '0.45rem 0.8rem', border: '1px solid #cbd5e1', borderRa
  * saiu. Baixar como Asaas algo pago por outro banco derruba um saldo que não
  * se mexeu.
  */
-export default function StatusManualRepasse({ status, pagoVia, origem = 'b2w_pre_operacao', obterRepasseId, aoConcluir }) {
+export default function StatusManualRepasse({ status, pagoVia, boleto = false, origem = 'b2w_pre_operacao', obterRepasseId, aoConcluir }) {
     const { showAlert, showConfirm } = useUI();
     const [aberto, setAberto] = useState(false);
     const [via, setVia] = useState('');
@@ -77,6 +78,14 @@ export default function StatusManualRepasse({ status, pagoVia, origem = 'b2w_pre
                 style={{ ...botao, border: 'none', color: 'white', background: ocupado || !via || !data ? '#94a3b8' : '#16a34a' }}>
                 Marcar como pago
             </button>
+            {enviado && boleto && (
+                <button type="button" style={botao} disabled={ocupado} onClick={async () => {
+                    setOcupado(true);
+                    const ok = await conferirBoletosNoAsaas(showAlert);
+                    setOcupado(false);
+                    if (ok) { setAberto(false); aoConcluir?.(); }
+                }}>{ocupado ? 'Conferindo…' : 'Conferir no Asaas'}</button>
+            )}
             {enviado && <button type="button" style={botao} disabled={ocupado} onClick={voltar}>Voltar para a pagar</button>}
             <button type="button" style={botao} disabled={ocupado} onClick={() => setAberto(false)}>Cancelar</button>
             {via === 'externa' && (
