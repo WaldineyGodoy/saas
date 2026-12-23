@@ -24,6 +24,9 @@ export default function PainelDocumentos({
     onAbrir,
 }) {
     const pendentes = itens.filter(i => !i.enviado).length;
+    // A conta de energia se abre no modal da UC (Histórico de consumo), junto
+    // do consumo que saiu dela. Aqui fica só a situação no checklist.
+    const arquivos = docs.filter(d => d.tipo !== 'conta_energia');
 
     return (
         <div>
@@ -50,7 +53,7 @@ export default function PainelDocumentos({
                                         <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{item.rotulo}</div>
                                         <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
                                             {item.enviado
-                                                ? `Recebido${item.quantidade > 1 ? ` (${item.quantidade} arquivos)` : ''}`
+                                                ? `Recebido${item.quantidade > 1 ? ` (${item.quantidade} arquivos)` : ''}${item.tipo === 'conta_energia' ? ' · abra na UC, em Histórico de consumo' : ''}`
                                                 : 'Pendente'}
                                         </div>
                                     </div>
@@ -103,12 +106,12 @@ export default function PainelDocumentos({
 
             {openErro && <p style={{ color: '#b91c1c', marginBottom: '0.75rem' }}>{openErro}</p>}
 
-            {docs.length === 0 ? (
-                <p style={{ color: '#64748b', margin: 0 }}>Nenhum documento enviado.</p>
+            {arquivos.length === 0 ? (
+                docs.length === 0 && <p style={{ color: '#64748b', margin: 0 }}>Nenhum documento enviado.</p>
             ) : (
                 <table style={{ width: '100%', fontSize: '0.9rem' }}>
                     <thead><tr><th align="left">Documento</th><th align="left">UC</th><th align="left">Enviado em</th><th /></tr></thead>
-                    <tbody>{docs.map(d => (
+                    <tbody>{arquivos.map(d => (
                         <tr key={d.id}>
                             <td>{ROTULO[d.tipo] || d.tipo}</td>
                             <td>{d.consumer_units?.numero_uc || '—'}</td>

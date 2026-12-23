@@ -1,0 +1,84 @@
+/* Conta de energia do cadastro, no topo do Histórico de consumo da UC. */
+.conta-cadastro {
+    display: grid;
+    gap: 0.5rem;
+    container-type: inline-size;
+}
+.conta-cadastro__linha {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    row-gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+.conta-cadastro__icone {
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: var(--color-blue);
+}
+.conta-cadastro__texto {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+}
+.conta-cadastro__titulo {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #1e293b;
+}
+.conta-cadastro__meta {
+    font-size: 0.75rem;
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+}
+.conta-cadastro__abrir {
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.4rem 0.8rem;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    color: var(--color-blue);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease-out, border-color 0.15s ease-out;
+}
+.conta-cadastro__abrir:hover:not(:disabled) {
+    background: #eff6ff;
+    border-color: var(--color-blue);
+}
+.conta-cadastro__abrir:focus-visible {
+    outline: 2px solid var(--color-blue);
+    outline-offset: 2px;
+}
+.conta-cadastro__abrir:disabled {
+    color: #94a3b8;
+    cursor: wait;
+}
+.conta-cadastro__erro {
+    margin: 0;
+    font-size: 0.8rem;
+    color: #b91c1c;
+}
+@container (max-width: 440px) {
+    .conta-cadastro__linha { grid-template-columns: auto minmax(0, 1fr); }
+    .conta-cadastro__abrir { grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .conta-cadastro__abrir { transition: none; }
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { chaveDocumento, situacaoDocumentos } from '../../lib/onboarding';
-import { anexarDocumentoAssinante } from '../../lib/documentosAssinante';
+import { anexarDocumentoAssinante, abrirDocumentoAssinante } from '../../lib/documentosAssinante';
 import PainelDocumentos from './PainelDocumentos';
 
 /**
@@ -40,26 +40,12 @@ export default function DocumentosAssinante({ subscriberId, cpfCnpj, ucs = [], p
 
     const abrir = async (doc) => {
         setOpenErro('');
-        // Abre a janela de forma sincrona (dentro do handler de clique) para nao ser bloqueada
-        // por bloqueadores de pop-up; o destino e definido depois que a URL assinada chega.
-        const w = window.open('', '_blank');
-        if (w) w.opener = null;
         try {
-            const { data, error } = await supabase.storage.from('documentos-assinante').createSignedUrl(doc.storage_path, 300);
-            if (error) {
-                if (w) w.close();
-                setOpenErro(error.message);
-                return;
-            }
-            if (w) {
-                w.location.href = data.signedUrl;
-            } else {
-                // Pop-up bloqueado: oferece um link visivel em vez da janela.
-                setFallbackLinks(prev => ({ ...prev, [doc.id]: data.signedUrl }));
-            }
+            const { url } = await abrirDocumentoAssinante(supabase, doc.storage_path);
+            // Pop-up bloqueado: oferece um link visivel em vez da janela.
+            if (url) setFallbackLinks(prev => ({ ...prev, [doc.id]: url }));
         } catch (e) {
-            if (w) w.close();
-            setOpenErro(e?.message || String(e));
+            setOpenErro(e.message);
         }
     };
 

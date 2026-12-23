@@ -63,4 +63,25 @@ describe('PainelDocumentos (aba Documentos do modal do assinante)', () => {
     const html = render(<PainelDocumentos itens={itens('52998224725')} podeEnviar errosEnvio={{ 'identidade:': 'O arquivo deve ter até 10 MB.' }} />);
     expect(html).toContain('O arquivo deve ter até 10 MB.');
   });
+
+  it('conta de energia fica só no checklist: o arquivo se abre pela UC', () => {
+    const ucs = [{ id: 'u1', numero_uc: '687460032-56' }];
+    const docs = [
+      { id: 'd1', tipo: 'conta_energia', consumer_unit_id: 'u1', criado_em: '2026-12-18T23:06:17Z', consumer_units: { numero_uc: '687460032-56' } },
+      { id: 'd2', tipo: 'identidade', consumer_unit_id: null, criado_em: '2026-12-18T23:06:18Z', consumer_units: null },
+    ];
+    const html = render(<PainelDocumentos itens={itens('52998224725', ucs, docs)} docs={docs} temUcs podeEnviar onAbrir={() => {}} />);
+    expect(html).toContain('abra na UC, em Histórico de consumo');
+    expect(html).toContain('Identidade (CNH/RG)');
+    expect(html).not.toContain('<td>Conta de energia</td>');
+    expect(html.match(/>Abrir</g)).toHaveLength(1);
+  });
+
+  it('só conta de energia enviada: sem tabela e sem "Nenhum documento enviado"', () => {
+    const ucs = [{ id: 'u1', numero_uc: '687460032-56' }];
+    const docs = [{ id: 'd1', tipo: 'conta_energia', consumer_unit_id: 'u1', criado_em: '2026-12-18T23:06:17Z', consumer_units: null }];
+    const html = render(<PainelDocumentos itens={itens('52998224725', ucs, docs)} docs={docs} temUcs podeEnviar />);
+    expect(html).not.toContain('<table');
+    expect(html).not.toContain('Nenhum documento enviado.');
+  });
 });
