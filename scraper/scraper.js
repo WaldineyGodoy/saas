@@ -361,7 +361,10 @@ async function run() {
                 console.log(`[Janela] UC ${uc.numero_uc}: sem dia_leitura cadastrado. Pulando.`);
                 continue;
             }
-            const j = calcularJanelaUC(uc.dia_leitura, uc.last_scraping_at);
+            // Tentativa que morreu no portal não conta: a conta nem chegou a ser
+            // procurada, então a UC volta à fila na rodada seguinte.
+            const portalFalhou = falhaPassageiraDoPortal(uc);
+            const j = calcularJanelaUC(uc.dia_leitura, portalFalhou ? null : uc.last_scraping_at);
             uc.mesRefAlvo = j.mesRef;
             if (!j.elegivel) {
                 console.log(`[Janela] UC ${uc.numero_uc} (leitura dia ${uc.dia_leitura}, ref ${j.mesRef}): ${j.motivo}`);
@@ -878,6 +881,22 @@ async function registrarSuspeitaDesligamento(uc, invoiceId) {
             ciclos: s.ciclos,
         },
     });
+}
+
+/**
+ * A última tentativa falhou por instabilidade do PORTAL (e não por falta da conta)?
+ *
+ * Em 18/12/2026 o login da Neoenergia deu "Aconteceu um erro inesperado" para
+ * todos os titulares; a falha foi gravada como tentativa e sete UCs ficaram
+ * esperando os 7 dias da retentativa com a conta já postada no portal.
+ *
+ * Só entram as mensagens de instabilidade conhecidas. Senha recusada, credencial
+ * ausente e UC fora do painel continuam na espera de 7 dias: repetir login
+ * errado todo dia pode bloquear o acesso do titular.
+ */
+function falhaPassageiraDoPortal(uc) {
+    return uc.last_scraping_status === 'error'
+        && /Portal instável|Portal travado|Portal não abriu/i.test(uc.last_scraping_error || '');
 }
 
 async function updateUCStatus(ucId, status, errorMsg = null) {
