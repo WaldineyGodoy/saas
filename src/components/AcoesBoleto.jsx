@@ -33,7 +33,12 @@ export default function AcoesBoleto({ boleto: b, nome, aoConcluir }) {
     return (
         <>
             {(sit.id === 'atrasado' || sit.id === 'a_vencer') && (
-                <button type="button" disabled={ocupado} onClick={pagar} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.8rem', border: 'none', borderRadius: '8px', background: ocupado ? '#94a3b8' : '#16a34a', color: 'white', fontWeight: 700, fontSize: '0.78rem', cursor: ocupado ? 'not-allowed' : 'pointer' }}>
+                <button type="button" className="acao-pagar" disabled={ocupado} onClick={pagar} style={{
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.45rem 0.8rem', borderRadius: '8px',
+                    // Cheio só no que está atrasado: doze botões cheios não destacam nenhum.
+                    border: '1px solid #15803d', background: sit.id === 'atrasado' ? '#15803d' : 'white', color: sit.id === 'atrasado' ? 'white' : '#15803d',
+                    opacity: ocupado ? 0.5 : 1, fontWeight: 700, fontSize: '0.78rem', whiteSpace: 'nowrap', cursor: ocupado ? 'not-allowed' : 'pointer'
+                }}>
                     <Send size={13} /> Pagar pelo Asaas
                 </button>
             )}

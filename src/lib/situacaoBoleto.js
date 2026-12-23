@@ -24,3 +24,14 @@ export function situacaoBoleto({ status, vencimento }, hoje = hojeEmBrasilia()) 
 }
 
 export const CONTA_ROTULO = { asaas: 'Asaas', btg: 'Banco BTG', externa: 'conta de terceiro' };
+
+/**
+ * Uma lista só: o que falta pagar primeiro, do vencimento mais próximo (os
+ * atrasados abrem a lista) ao mais distante; os pagos fecham, do mais recente.
+ */
+export function ordenarBoletos(lista) {
+    const pago = (b) => b.repasse?.status === 'pago';
+    const data = (b) => b.vencimento || '9999-12-31';
+    return [...lista].sort((a, b) =>
+        pago(a) - pago(b) || (pago(a) ? data(b).localeCompare(data(a)) : data(a).localeCompare(data(b))));
+}

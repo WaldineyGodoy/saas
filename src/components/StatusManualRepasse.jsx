@@ -4,7 +4,7 @@ import { useUI } from '../contexts/UIContext';
 import { hojeEmBrasilia, CONTA_ROTULO } from '../lib/situacaoBoleto';
 
 const campo = { padding: '0.5rem', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '0.82rem', background: 'white' };
-const botao = { padding: '0.45rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '8px', background: 'white', color: '#475569', fontWeight: 600, fontSize: '0.78rem', cursor: 'pointer' };
+const botao = { padding: '0.45rem 0.8rem', border: '1px solid #cbd5e1', borderRadius: '8px', background: 'white', color: '#475569', fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', cursor: 'pointer' };
 
 /**
  * Muda a situação do repasse quando o pagamento não passou por aqui.
@@ -53,15 +53,15 @@ export default function StatusManualRepasse({ status, pagoVia, origem = 'b2w_pre
     // Pago pelo Asaas não se desfaz à mão: o dinheiro saiu de lá de verdade.
     if (pago) {
         if (!pagoVia || pagoVia === 'asaas') return null;
-        return <button type="button" style={botao} disabled={ocupado} onClick={voltar}>Desfazer baixa ({CONTA_ROTULO[pagoVia]})</button>;
+        return <button type="button" className="acao-status" style={botao} disabled={ocupado} onClick={voltar} title={`Pago por ${CONTA_ROTULO[pagoVia]}`}>Desfazer baixa</button>;
     }
 
     if (!aberto) {
-        return <button type="button" style={botao} onClick={() => { setVia(enviado ? 'asaas' : ''); setAberto(true); }}>Alterar status</button>;
+        return <button type="button" className="acao-status" style={botao} onClick={() => { setVia(enviado ? 'asaas' : ''); setAberto(true); }}>Alterar status</button>;
     }
 
     return (
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', width: '100%', marginTop: '0.5rem', padding: '0.7rem', background: '#f1f5f9', borderRadius: '10px' }}>
+        <div className="acao-painel" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', width: '100%', boxSizing: 'border-box', padding: '0.7rem', background: '#f1f5f9', borderRadius: '10px' }}>
             <label style={{ fontSize: '0.8rem', color: '#475569' }}>Pago pela conta{' '}
                 <select style={campo} value={via} onChange={e => setVia(e.target.value)}>
                     <option value="">Escolha…</option>
