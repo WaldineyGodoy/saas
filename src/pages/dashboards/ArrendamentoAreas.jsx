@@ -154,6 +154,9 @@ export default function ArrendamentoAreas({ buscaInicial = '' }) {
         }
     };
 
+    const comListaDeBoletos = new Set(benefs.filter(b => b.id && b.forma_pagamento === 'boleto').map(b => b.id));
+    const repassesSemBoleto = repasses.filter(r => !(r.forma_pagamento === 'boleto' && comListaDeBoletos.has(r.beneficiary_id)));
+
     const setCampo = (chave, valor) => setEditando(prev => ({ ...prev, [chave]: valor }));
     const setEnd = (chave, valor) => setEditando(prev => ({ ...prev, endereco: { ...prev.endereco, [chave]: valor } }));
 
@@ -385,7 +388,7 @@ export default function ArrendamentoAreas({ buscaInicial = '' }) {
 
             {editando && (
                 <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' }}>
-                    <div style={{ background: '#f8fafc', borderRadius: '18px', width: '100%', maxWidth: '900px', maxHeight: '92vh', overflowY: 'auto' }}>
+                    <div style={{ background: '#f8fafc', borderRadius: '18px', width: '100%', maxWidth: '1240px', maxHeight: '94vh', overflowY: 'auto' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.25rem 1.5rem', background: 'white', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, zIndex: 1 }}>
                             <h3 style={{ margin: 0, color: '#1e293b' }}>{editando.id ? 'Editar área arrendada' : 'Nova área arrendada'}</h3>
                             <button type="button" onClick={() => setEditando(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}><X size={22} /></button>
@@ -544,7 +547,7 @@ export default function ArrendamentoAreas({ buscaInicial = '' }) {
                                                         <BoletosDoBeneficiario
                                                             beneficiario={b}
                                                             aoMudar={() => carregarRepasses(editando.id)}
-                                                            versao={repasses}
+                                                            repasses={repasses}
                                                         />
                                                     ) : (
                                                         <p style={{ ...ajuda, color: '#64748b' }}>
@@ -590,24 +593,24 @@ export default function ArrendamentoAreas({ buscaInicial = '' }) {
                                 )}
                             </div>
 
-                            {editando.id && (
+                            {/* Os de boleto já estão na lista de boletos do beneficiário. */}
+                            {editando.id && (repassesSemBoleto.length > 0 || !benefs.some(b => b.forma_pagamento === 'boleto')) && (
                                 <div style={card}>
                                     <h4 style={{ margin: '0 0 0.5rem 0', display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#1e293b', fontSize: '0.95rem' }}>
                                         <Banknote size={18} color="#3b82f6" /> Repasses desta área
                                     </h4>
                                     <p style={{ ...ajuda, marginTop: 0, marginBottom: '1rem' }}>
-                                        Cada competência é paga por beneficiário. A linha digitável do boleto se cola aqui,
-                                        na competência certa, porque ela muda todo mês.
+                                        Cada competência é paga por beneficiário.
                                     </p>
 
-                                    {repasses.length === 0 ? (
+                                    {repassesSemBoleto.length === 0 ? (
                                         <p style={{ margin: 0, fontSize: '0.85rem', color: '#94a3b8' }}>
                                             Nenhum repasse reconhecido para esta área ainda. A obrigação nasce no fechamento
                                             da usina ou no reconhecimento de pré-operação.
                                         </p>
                                     ) : (
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
-                                            {repasses.map(r => (
+                                            {repassesSemBoleto.map(r => (
                                                 <div key={r.id} style={{ border: '1px solid #f1f5f9', borderRadius: '10px', padding: '0.85rem', background: r.status === 'pago' ? '#f8fafc' : 'white' }}>
                                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '1rem', flexWrap: 'wrap' }}>
                                                         <span style={{ fontSize: '0.85rem', color: '#334155' }}>

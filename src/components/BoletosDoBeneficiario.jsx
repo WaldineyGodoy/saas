@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
 import { dinheiro, competenciaLegivel } from '../lib/rateioArrendamento';
-import { situacaoBoleto, CONTA_ROTULO } from '../lib/situacaoBoleto';
+import { situacaoBoleto, ordenarBoletos, CONTA_ROTULO } from '../lib/situacaoBoleto';
 import AcoesBoleto from './AcoesBoleto';
 import { FileText, Trash2, AlertTriangle, ClipboardPaste } from 'lucide-react';
 
@@ -23,6 +23,35 @@ import { FileText, Trash2, AlertTriangle, ClipboardPaste } from 'lucide-react';
 const campo = { width: '100%', padding: '0.6rem', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '0.85rem', outline: 'none', boxSizing: 'border-box' };
 const rotulo = { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: '#475569', marginBottom: '0.35rem' };
 
+const dia = (d) => new Date(String(d).length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('pt-BR');
+
+// Colunas fixas: cada dado e cada ação cai sempre na mesma vertical, tenha a
+// linha botão ou não. Mede o próprio espaço, porque o modal é que limita.
+const CSS = `
+.boletos { container-type: inline-size; }
+.boletos-tabela { background: white; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+.boletos-linha { display: grid; grid-template-columns: 5.4rem 4.8rem 5.4rem minmax(6.5rem, 1fr) 9.6rem 7.8rem 2rem; column-gap: 0.9rem; row-gap: 0.6rem;
+    min-height: 2.1rem; align-items: center; padding: 0.6rem 1rem; font-size: 0.84rem; color: #334155; font-variant-numeric: tabular-nums; }
+.boletos-linha + .boletos-linha { border-top: 1px solid #eef2f6; }
+.boletos-cabeca { background: #f8fafc; color: #64748b; font-size: 0.75rem; font-weight: 600; padding-block: 0.5rem; }
+.boletos-valor { text-align: right; }
+.boletos-pago { grid-column: 4 / 6; }
+.boletos .acao-pagar { grid-column: 5; grid-row: 1; }
+.boletos .acao-status { grid-column: 6; grid-row: 1; }
+.boletos .acao-remover { grid-column: 7; grid-row: 1; }
+.boletos .acao-painel, .boletos-erro { grid-column: 1 / -1; }
+.boletos button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+@container (max-width: 51rem) {
+    .boletos-cabeca { display: none; }
+    .boletos-linha { grid-template-columns: 1fr 1fr 2rem; }
+    .boletos .boletos-situacao { text-align: right; grid-column: 2 / -1; grid-row: 1; }
+    .boletos-aluguel::before { content: 'Aluguel de '; }
+    .boletos-valor { grid-column: 2 / -1; }
+    .boletos .acao-pagar { grid-column: 1; grid-row: 3; }
+    .boletos .acao-status { grid-column: 2; grid-row: 3; }
+    .boletos .acao-remover { grid-column: 3; grid-row: 3; }
+}`;
+
 /** A competência é o mês anterior ao vencimento, igual ao reconhecimento. */
 const competenciaDoVencimento = (venc) => {
     if (!venc) return '';
@@ -31,7 +60,7 @@ const competenciaDoVencimento = (venc) => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 };
 
-export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao }) {
+export default function BoletosDoBeneficiario({ beneficiario, aoMudar, repasses }) {
     const { showAlert, showConfirm } = useUI();
     const [lista, setLista] = useState([]);
     const [colagem, setColagem] = useState('');
@@ -49,8 +78,18 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao })
         setLista(data || []);
     }, [beneficiario?.id]);
 
-    // `versao` muda quando um repasse da área muda fora desta lista.
-    useEffect(() => { carregar(); }, [carregar, versao]);
+    // `repasses` muda quando algo é pago fora desta lista.
+    useEffect(() => { carregar(); }, [carregar, repasses]);
+
+    // Repasse pago por boleto colado direto nele não tem linha na fila; entra
+    // aqui para o histórico não ficar repartido em dois blocos.
+    const naFila = new Set(lista.map(b => b.arrendamento_pagamento_id));
+    const todos = ordenarBoletos([
+        ...lista,
+        ...(repasses || [])
+            .filter(r => r.beneficiary_id === beneficiario?.id && r.forma_pagamento === 'boleto' && !naFila.has(r.id))
+            .map(r => ({ ...r, arrendamento_pagamento_id: r.id, repasse: r }))
+    ]);
 
     /**
      * Lê cada linha colada e monta a prévia. A conferência é do banco, pela
@@ -132,7 +171,7 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao })
             showAlert('Este boleto já está preso a um repasse. Não dá para removê-lo.', 'warning');
             return;
         }
-        const ok = await showConfirm(`Remover o boleto de ${competenciaLegivel(b.competencia)}?`, 'Remover boleto');
+        const ok = await showConfirm(`Remover o boleto que vence em ${dia(b.vencimento)}?`, 'Remover boleto');
         if (!ok) return;
         const { error } = await supabase.from('arrendamento_boletos').delete().eq('id', b.id);
         if (error) { showAlert('Erro ao remover: ' + error.message, 'error'); return; }
@@ -143,45 +182,45 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao })
     const setCompetencia = (i, valor) => setPrevia(prev => prev.map((p, j) => j === i ? { ...p, competencia: valor } : p));
 
     return (
-        <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1rem', background: '#f8fafc' }}>
-            <h5 style={{ margin: '0 0 0.3rem 0', display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#334155', fontSize: '0.88rem' }}>
+        <div className="boletos" style={{ borderTop: '1px solid #e2e8f0', paddingTop: '1.1rem' }}>
+            <style>{CSS}</style>
+            <h5 style={{ margin: '0 0 0.7rem 0', display: 'flex', alignItems: 'center', gap: '0.45rem', color: '#1e293b', fontSize: '0.92rem' }}>
                 <FileText size={16} color="#3b82f6" /> Boletos de {beneficiario?.nome || 'beneficiário'}
             </h5>
-            <p style={{ margin: '0 0 0.9rem 0', fontSize: '0.75rem', color: '#94a3b8', lineHeight: 1.4 }}>
-                Cole os 12 boletos do ano de uma vez, um por linha. A competência sai do vencimento que está
-                dentro de cada boleto, e você ajusta se algum vier diferente.
-            </p>
 
-            {lista.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '1rem' }}>
-                    {lista.map(b => {
+            {todos.length > 0 && (
+                <div className="boletos-tabela" role="table" aria-label="Boletos por vencimento" style={{ marginBottom: '1.4rem' }}>
+                    <div className="boletos-linha boletos-cabeca" role="row">
+                        <span role="columnheader">Vencimento</span>
+                        <span role="columnheader">Aluguel de</span>
+                        <span role="columnheader" className="boletos-valor">Valor</span>
+                        <span role="columnheader">Situação</span>
+                    </div>
+                    {todos.map(b => {
                         const sit = situacaoBoleto({ status: b.repasse?.status, vencimento: b.vencimento });
-                        const dia = (d) => new Date(d).toLocaleDateString('pt-BR');
                         return (
-                            <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', padding: '0.55rem 0.7rem', background: 'white', border: '1px solid #f1f5f9', borderRadius: '8px', flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '0.82rem', color: '#334155' }}>
-                                    <strong>{b.vencimento ? `Vence ${dia(b.vencimento + 'T12:00:00')}` : 'Sem vencimento'}</strong>
-                                    {' · '}{dinheiro(b.valor)}
-                                    <span style={{ color: '#64748b' }}> · aluguel de {competenciaLegivel(b.competencia)}</span>
-                                    <span style={{ marginLeft: '0.5rem', padding: '0.15rem 0.55rem', borderRadius: '999px', background: sit.fundo, color: sit.cor, fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                            <div key={b.id} className="boletos-linha" role="row">
+                                <strong role="cell" style={{ color: '#1e293b' }}>{b.vencimento ? dia(b.vencimento) : 'Sem data'}</strong>
+                                <span role="cell" className="boletos-aluguel">{competenciaLegivel(b.competencia)}</span>
+                                <span role="cell" className="boletos-valor">{dinheiro(b.valor)}</span>
+                                <span role="cell" className={`boletos-situacao${sit.id === 'pago' ? ' boletos-pago' : ''}`}>
+                                    <span style={{ display: 'inline-block', padding: '0.15rem 0.6rem', borderRadius: '999px', background: sit.fundo, color: sit.cor, fontSize: '0.74rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
                                         {sit.rotulo}
                                     </span>
                                     {sit.id === 'pago' && b.repasse?.pago_em && (
-                                        <span style={{ marginLeft: '0.4rem', fontSize: '0.74rem', color: '#64748b' }}>
+                                        <span style={{ marginLeft: '0.5rem', fontSize: '0.76rem', color: '#64748b' }}>
                                             em {dia(b.repasse.pago_em)}, {CONTA_ROTULO[b.repasse.pago_via || 'asaas']}
                                         </span>
                                     )}
                                 </span>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                    <AcoesBoleto boleto={b} nome={beneficiario.nome} aoConcluir={mudou} />
-                                    {!b.arrendamento_pagamento_id && (
-                                        <button type="button" onClick={() => excluir(b)} title="Remover" style={{ padding: '0.3rem', border: '1px solid #fecaca', borderRadius: '6px', background: '#fef2f2', color: '#b91c1c', cursor: 'pointer' }}>
-                                            <Trash2 size={13} />
-                                        </button>
-                                    )}
-                                </span>
+                                <AcoesBoleto boleto={b} nome={beneficiario.nome} aoConcluir={mudou} />
+                                {!b.arrendamento_pagamento_id && (
+                                    <button type="button" className="acao-remover" onClick={() => excluir(b)} title="Remover boleto" aria-label={`Remover boleto que vence em ${dia(b.vencimento)}`} style={{ display: 'grid', placeItems: 'center', width: '2rem', height: '2rem', padding: 0, border: 'none', borderRadius: '6px', background: 'none', color: '#b91c1c', cursor: 'pointer' }}>
+                                        <Trash2 size={15} />
+                                    </button>
+                                )}
                                 {b.repasse?.status === 'falhou' && b.repasse.observacoes && (
-                                    <span style={{ width: '100%', fontSize: '0.75rem', color: '#b91c1c' }}>Última tentativa: {b.repasse.observacoes}</span>
+                                    <span className="boletos-erro" style={{ fontSize: '0.76rem', color: '#b91c1c' }}>Última tentativa: {b.repasse.observacoes}</span>
                                 )}
                             </div>
                         );
@@ -191,8 +230,13 @@ export default function BoletosDoBeneficiario({ beneficiario, aoMudar, versao })
 
             {!previa ? (
                 <>
-                    <label style={rotulo}>Linhas digitáveis, uma por linha</label>
+                    <label style={rotulo}>Adicionar boletos</label>
+                    <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.78rem', color: '#64748b', lineHeight: 1.45, maxWidth: '70ch' }}>
+                        Cole as linhas digitáveis, uma por linha. Pode ser o ano inteiro de uma vez. O vencimento e o valor
+                        são lidos do próprio boleto, e o mês do aluguel você ajusta antes de guardar.
+                    </p>
                     <textarea
+                        aria-label="Linhas digitáveis, uma por linha"
                         style={{ ...campo, minHeight: '90px', resize: 'vertical', fontFamily: 'monospace', fontSize: '0.78rem' }}
                         value={colagem}
                         onChange={e => setColagem(e.target.value)}
