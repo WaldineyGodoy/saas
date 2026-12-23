@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useUI } from '../contexts/UIContext';
 import { dinheiro, competenciaLegivel } from '../lib/rateioArrendamento';
+import { motivoDaFalha, pagarBoletoRepasse } from '../lib/pagarBoletoRepasse';
+import StatusManualRepasse from './StatusManualRepasse';
 import { Send, AlertTriangle } from 'lucide-react';
 
 /**
@@ -17,62 +19,6 @@ import { Send, AlertTriangle } from 'lucide-react';
  */
 
 const campo = { width: '100%', padding: '0.6rem', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '0.85rem', outline: 'none', boxSizing: 'border-box' };
-
-/**
- * O motivo real, e não "Edge Function returned a non-2xx status code".
- *
- * Quando a função responde 4xx, o supabase-js entrega um FunctionsHttpError
- * cuja mensagem só diz que houve erro; o que aconteceu está no corpo da
- * resposta, pendurado em `error.context`. Sem ler esse corpo, a recusa do
- * Asaas — chave inexistente, saldo insuficiente, transferência sem token
- * configurado — chega ao operador como uma frase que não ajuda em nada.
- */
-async function motivoDaFalha(error, data) {
-    let bruto = null;
-
-    if (data?.error) {
-        bruto = data.error;
-    } else {
-        try {
-            const corpo = await error?.context?.json?.();
-            bruto = corpo?.error || corpo?.message || null;
-        } catch {
-            try {
-                const texto = await error?.context?.text?.();
-                if (texto) bruto = texto.slice(0, 400);
-            } catch { /* sem corpo legível: fica a mensagem original */ }
-        }
-    }
-
-    return traduzir(bruto || error?.message || 'falha desconhecida');
-}
-
-/**
- * Duas recusas previsíveis merecem uma frase que diga o que fazer.
- *
- * O Asaas recusa com 409 qualquer transferência idêntica a outra dos últimos
- * 15 minutos, e a mensagem crua cita um identificador que não diz nada a quem
- * está pagando. Duas competências do mesmo arrendante são idênticas para ele:
- * mesma chave, mesmo valor. A descrição, que para nós separa os meses, ele
- * não compara.
- */
-function traduzir(mensagem) {
-    const m = String(mensagem);
-
-    if (/j[áa]\s+solicitad/i.test(m)) {
-        return 'O Asaas recusou por duplicidade: ele bloqueia toda transferência idêntica a outra '
-             + 'dos últimos 15 minutos, e duas competências do mesmo arrendante são idênticas para ele '
-             + '(mesma chave, mesmo valor). Espere 15 minutos desde o repasse anterior desta pessoa e '
-             + 'tente de novo. Nada foi enviado agora.';
-    }
-
-    if (/bloqueio de seguran/i.test(m)) {
-        return 'Nossa própria trava antifraude barrou: já houve um repasse a este beneficiário nos '
-             + 'últimos 2 minutos. Espere e tente de novo. Nada foi enviado agora.';
-    }
-
-    return m;
-}
 
 export default function RepasseAcoes({ linha, beneficiario, usinaNome, aoConcluir }) {
     const { showAlert, showConfirm } = useUI();
@@ -179,75 +125,35 @@ export default function RepasseAcoes({ linha, beneficiario, usinaNome, aoConclui
     };
 
     const pagarBoleto = async () => {
-        const linhaDigitavel = boleto.trim();
-        if (!linhaDigitavel) {
-            showAlert('Cole a linha digitável do boleto desta competência.', 'warning');
-            return;
-        }
-
-        // Trava de graça: a linha digitável carrega o valor dentro dela. Colar
-        // o boleto do mês errado ou de outro credor para aqui, antes do Asaas.
-        const { data: v, error: ve } = await supabase.rpc('fn_validar_linha_digitavel', {
-            p_linha: linhaDigitavel,
-            p_valor: Number(linha.valor),
-            p_vencimento: linha.vencimento
-        });
-        if (ve) { showAlert('Erro ao conferir o boleto: ' + ve.message, 'error'); return; }
-
-        if (!v?.ok) {
-            showAlert('Boleto recusado:\n\n' + (v?.divergencias || []).join('\n'), 'error');
-            return;
-        }
-        if ((v.divergencias || []).length) {
-            const segue = await showConfirm(
-                (v.divergencias || []).join('\n') + '\n\nPagar assim mesmo?',
-                'Divergência no boleto'
-            );
-            if (!segue) return;
-        }
-
-        const ok = await showConfirm(
-            `Pagar ${dinheiro(linha.valor)} a ${beneficiario?.nome}, `
-            + `competência ${competenciaLegivel(linha.competencia)}, pelo boleto colado?`,
-            'Confirmar repasse'
-        );
-        if (!ok) return;
-
         setOcupado(true);
-        try {
-            await marcar('enfileirado', { linha_digitavel: linhaDigitavel });
-
-            const { data, error } = await supabase.functions.invoke('pay-asaas-bill', {
-                body: {
-                    identification: linhaDigitavel,
-                    value: Number(linha.valor),
-                    description: `Arrendamento ${competenciaLegivel(linha.competencia)}`,
-                    dueDate: linha.vencimento
-                }
-            });
-
-            if (error || data?.success === false) throw new Error(await motivoDaFalha(error, data));
-
-            await marcar('pago');
-            showAlert(`Boleto de ${dinheiro(linha.valor)} pago para ${beneficiario?.nome}.`, 'success');
-            aoConcluir?.();
-        } catch (e) {
-            try { await marcar('falhou', { observacoes: e.message }); } catch { /* o erro abaixo ja' reporta */ }
-            showAlert('Falha no pagamento do boleto: ' + e.message, 'error');
-            aoConcluir?.();
-        } finally {
-            setOcupado(false);
-        }
+        const mudou = await pagarBoletoRepasse({
+            linhaDigitavel: boleto, valor: linha.valor, competencia: linha.competencia,
+            vencimento: linha.vencimento, nome: beneficiario?.nome,
+            obterRepasseId: async () => linha.id, showAlert, showConfirm
+        });
+        setOcupado(false);
+        if (mudou) aoConcluir?.();
     };
 
     // A casa não recebe: o dinheiro dela já está na conta.
-    if (beneficiario?.tipo === 'casa' || linha.status === 'pago') return null;
+    if (beneficiario?.tipo === 'casa') return null;
+
+    const statusManual = (
+        <StatusManualRepasse
+            status={linha.status} pagoVia={linha.pago_via} origem={linha.origem}
+            obterRepasseId={async () => linha.id} aoConcluir={aoConcluir}
+        />
+    );
+
+    // Pago ou já no banco: oferecer "pagar" de novo aqui é pagar duas vezes.
+    if (linha.status === 'pago' || linha.status === 'enfileirado') return statusManual;
 
     if (!trilho) {
         return (
             <div style={{ fontSize: '0.83rem', color: '#b45309', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 <AlertTriangle size={15} />
                 Sem forma de pagamento cadastrada. Defina no cadastro do beneficiário antes de repassar.
+                {statusManual}
             </div>
         );
     }
@@ -259,6 +165,7 @@ export default function RepasseAcoes({ linha, beneficiario, usinaNome, aoConclui
                     PIX {beneficiario?.pix_key_type}: {beneficiario?.pix_key
                         || <strong style={{ color: '#b45309' }}>chave não cadastrada</strong>}
                 </span>
+                {statusManual}
                 <button
                     type="button"
                     disabled={ocupado || !beneficiario?.pix_key}
@@ -295,6 +202,7 @@ export default function RepasseAcoes({ linha, beneficiario, usinaNome, aoConclui
             <p style={{ margin: '0.4rem 0 0 0', fontSize: '0.74rem', color: '#94a3b8' }}>
                 O valor é conferido contra o que está no boleto antes de mandar ao banco.
             </p>
+            {statusManual}
         </div>
     );
 }
