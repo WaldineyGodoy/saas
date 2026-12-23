@@ -1,6 +1,10 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
-import { TIPOS_DOCUMENTO, caminhoDocumento, validarArquivo, metadadosDoObjeto } from '../_shared/onboarding-regras.ts'
+import {
+  TIPOS_DOCUMENTO, caminhoDocumento, validarArquivo, metadadosDoObjeto,
+  APP_URL, ASSUNTO_ADESAO_INICIADA, textoAdesaoIniciada, textoWhatsappAdesaoIniciada,
+} from '../_shared/onboarding-regras.ts'
+import { htmlEmailAdesaoIniciada } from '../_shared/email-contrato.ts'
 
 // Upload de documentos da ades\u00e3o p\u00fablica. An\u00f4nima: o port\u00e3o \u00e9 o
 // onboarding_token, que s\u00f3 o dono do link tem. O navegador nunca escreve
@@ -8,6 +12,51 @@ import { TIPOS_DOCUMENTO, caminhoDocumento, validarArquivo, metadadosDoObjeto } 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' }
 const BUCKET = 'documentos-assinante'
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
+
+/**
+ * Adesao assistida: no primeiro documento que chega (o app do parceiro envia
+ * logo depois de criar o cadastro), avisa o cliente por WhatsApp e e-mail,
+ * uma vez so. O registro no historico vem ANTES do envio, para um segundo
+ * documento nao mandar de novo. Nunca derruba o upload.
+ */
+// deno-lint-ignore no-explicit-any
+async function avisarAdesaoIniciada(db: any, subscriberId: string) {
+  try {
+    const { data: s } = await db.from('subscribers')
+      .select('name, email, phone, status, adesao_assistida_por').eq('id', subscriberId).maybeSingle()
+    if (!s?.adesao_assistida_por || s.status !== 'ativacao' || !s.email) return
+    const { count, error: jaErr } = await db.from('crm_history').select('id', { count: 'exact', head: true })
+      .eq('entity_type', 'subscriber').eq('entity_id', subscriberId).eq('metadata->>acao', 'aviso_adesao_iniciada')
+    if (jaErr || count) return
+    const { data: par } = await db.from('originators_v2').select('name').eq('id', s.adesao_assistida_por).maybeSingle()
+    const { data: hist, error: histErr } = await db.from('crm_history').insert({
+      entity_type: 'subscriber', entity_id: subscriberId,
+      content: 'Ades\u00e3o iniciada pelo parceiro: cliente avisado para continuar no app.',
+      metadata: { acao: 'aviso_adesao_iniciada', parceiro_id: s.adesao_assistida_por },
+    }).select('id').single()
+    if (histErr) throw histErr
+
+    const envio = { whatsapp: false, email: false }
+    if (s.phone) {
+      const { data, error } = await db.functions.invoke('send-whatsapp', {
+        body: { phone: String(s.phone).replace(/\D/g, ''), text: textoWhatsappAdesaoIniciada(par?.name, s.email) } })
+      envio.whatsapp = !error && !data?.error
+      if (!envio.whatsapp) console.error('onboarding-documentos: aviso WhatsApp', error ?? data?.error)
+    }
+    const { data, error } = await db.functions.invoke('send-email', {
+      body: { to: s.email, subject: ASSUNTO_ADESAO_INICIADA,
+        html: htmlEmailAdesaoIniciada({ nome: s.name, texto: textoAdesaoIniciada(par?.name), link: APP_URL }) } })
+    envio.email = !error && !data?.error
+    if (!envio.email) console.error('onboarding-documentos: aviso e-mail', error ?? data?.error)
+
+    await db.from('crm_history').update({
+      metadata: { acao: 'aviso_adesao_iniciada', parceiro_id: s.adesao_assistida_por, envio },
+      ...(envio.whatsapp || envio.email ? {} : { content: 'Ades\u00e3o iniciada pelo parceiro: o aviso ao cliente N\u00c3O foi entregue.' }),
+    }).eq('id', hist.id)
+  } catch (e) {
+    console.error('onboarding-documentos: aviso de adesao iniciada', e)
+  }
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -47,6 +96,11 @@ serve(async (req) => {
         subscriber_id: sub, consumer_unit_id: b.tipo === 'conta_energia' ? b.consumer_unit_id : null,
         tipo: b.tipo, storage_path: b.path, mime: meta.mime, tamanho: meta.tamanho }, { onConflict: 'storage_path' })
       if (error) throw error
+      // Em segundo plano: a confirmacao do e-mail leva alguns segundos.
+      const aviso = avisarAdesaoIniciada(db, sub as string)
+      // deno-lint-ignore no-explicit-any
+      const rt = (globalThis as any).EdgeRuntime
+      if (rt?.waitUntil) rt.waitUntil(aviso); else await aviso
       const { data: faltantes } = await db.rpc('fn_onboarding_documentos_faltantes', { p_subscriber: sub })
       return json({ ok: true, faltantes })
     }

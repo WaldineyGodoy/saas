@@ -73,6 +73,17 @@ export const textoWhatsappContrato = (nome: string, url: string, procuracaoUrl?:
 // Link curto da procuracao (documento proprio desde 30/11/2026).
 export const keywordProcuracao = (sub: string, _agora: Date) => keywordCom('procuracao', sub);
 
+// Adesao assistida: aviso ao cliente quando o Parceiro Power comeca a adesao
+// por ele. Texto do dono (18/12/2026); no WhatsApp o e-mail vai escrito,
+// porque "este e-mail" so faz sentido dentro do proprio e-mail.
+export const APP_URL = 'https://apps.b2wenergia.com.br/';
+export const ASSUNTO_ADESAO_INICIADA = 'Sua ades\u00e3o \u00e0 B2W Energia foi iniciada';
+export const textoAdesaoIniciada = (parceiro: string | null | undefined, email?: string | null) =>
+  `Sua ades\u00e3o para receber desconto na sua conta de energia foi iniciada por ${(parceiro || '').trim() || 'um parceiro B2W'}. ` +
+  `Continue no app B2W com ${email ? `o e-mail ${email}` : 'este e-mail'}, para aceitar o benef\u00edcio.`;
+export const textoWhatsappAdesaoIniciada = (parceiro: string | null | undefined, email: string) =>
+  `${textoAdesaoIniciada(parceiro, email)}\n\nAbra ou baixe o app: ${APP_URL}`;
+
 export const textoOriginador = (cliente: string) =>
   `\ud83d\ude80 Novo cliente pelo seu link!\n\n${cliente} concluiu a ades\u00e3o e recebeu o contrato para assinar.\nAcompanhe pelo CRM.`;
 
