@@ -61,12 +61,31 @@ serve(async (req) => {
 
         console.log(`Webhook Event: ${event}`, payment || transfer);
 
-        // Pix Automático: autorização do assinante e instruções de débito.
+        // Pix Automático. Um erro aqui nunca devolve 400: a Asaas pausaria a fila
+        // e as baixas dos boletos reais parariam junto. O que se perder volta
+        // pela ação "sincronizar"; o evento cru está em webhook_logs.
+        const pixAutomatico = async (nome: string, args: Record<string, unknown>) => {
+            const { data, error } = await supabase.rpc(nome, args);
+            if (error) console.error('[Asaas Webhook] Pix Automatico:', event, error.message);
+            else console.log('[Asaas Webhook] Pix Automatico:', event, JSON.stringify(data));
+            return error ? null : data;
+        };
+        const primeiraPaga = (sandbox: boolean) => pixAutomatico('fn_pix_automatico_primeira_paga', {
+            p_qrcode_id: payment.pixQrCodeId, p_payment_id: payment.id, p_valor: payment.value,
+            p_url: payment.invoiceUrl ?? null, p_sandbox: sandbox
+        });
+        const responder = (status: string) => new Response(JSON.stringify({ received: true, status }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
         if (event?.startsWith('PIX_AUTOMATIC_')) {
-            const { data, error } = await supabase.rpc('fn_pix_automatico_evento', { p_evento: eventData });
-            if (error) throw new Error('Falha no evento de Pix Automatico: ' + error.message);
-            console.log('[Asaas Webhook] Pix Automatico:', event, data);
-            return new Response(JSON.stringify({ received: true, status: 'pix_automatico_processed' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+            await pixAutomatico('fn_pix_automatico_evento', { p_evento: eventData });
+            return responder('pix_automatico_processed');
+        }
+
+        // Com o CRM em produção, evento do sandbox para aqui: não chega a
+        // fatura, boleto, transferência nem licença.
+        if (finConfig.environment === 'production' && receivedToken !== finConfig.secret_key && receivedToken === finConfig.sandbox_secret_key) {
+            if (event === 'PAYMENT_RECEIVED' && payment?.pixQrCodeId) await primeiraPaga(true);
+            return responder('sandbox_ignored');
         }
 
         // Boleto pago por nós (pague contas): conta de energia ou arrendamento.
@@ -169,6 +188,7 @@ serve(async (req) => {
         let invoicesToProcess = [];
         let isConsolidated = false;
 
+        const identificar = async () => {
         // Try individual first
         const { data: individualInvoice } = await supabase
             .from('invoices')
@@ -200,6 +220,27 @@ serve(async (req) => {
                     .eq('consolidated_invoice_id', consolidatedInvoice.id);
                 
                 invoicesToProcess = linkedInvoices || [];
+            }
+        }
+        };
+        await identificar();
+
+        // Pagamento sem fatura: pode ser o primeiro QR do Pix Automático. Ele
+        // assume o lugar do boleto e a baixa segue pelo caminho de sempre.
+        if (invoicesToProcess.length === 0 && event === 'PAYMENT_RECEIVED' && payment.pixQrCodeId) {
+            const primeira = await primeiraPaga(false);
+            if (primeira?.resultado === 'trocada') {
+                await identificar();
+                if (primeira.payment_anterior) {
+                    const ok = await fetch(`${finConfig.endpoint_url}/payments/${primeira.payment_anterior}`, {
+                        method: 'DELETE', headers: { 'User-Agent': 'crm', access_token: finConfig.api_key }
+                    }).then((r) => r.ok).catch(() => false);
+                    if (!ok) await supabase.from('crm_history').insert({
+                        entity_type: 'consolidated_invoice', entity_id: invoicesToProcess[0]?.consolidated_invoice_id,
+                        content: 'ATENÇÃO: fatura paga pelo Pix Automático, mas o boleto antigo não foi cancelado na Asaas. Cancelar à mão.',
+                        metadata: { asaas_payment_id: primeira.payment_anterior }
+                    });
+                }
             }
         }
 
