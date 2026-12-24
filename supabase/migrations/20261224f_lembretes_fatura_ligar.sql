@@ -1,4 +1,5 @@
--- Liga os lembretes de fatura: textos novos e envio diário às 9h30.
+-- Liga os lembretes de fatura: textos novos e envio diário às 9h30,
+-- a partir de 28/12/2026.
 -- Véspera e 1 dia são avisos (Evolution). 7, 15 e 30 dias são conversa: saem
 -- pela Clara (Deskcomm), que segue com quem responder.
 -- Aplicar só depois da 20261224e e com os textos aprovados.
@@ -61,4 +62,7 @@ O link para pagar é este:
 O que está dificultando o pagamento? Me conta, que eu levo para a equipe buscar uma saída com você.$t$
  where id = '18f4678d-c180-4647-8283-573cc194e7cd';
 
-select cron.schedule('lembretes-fatura', '30 12 * * *', $$ select public.fn_enviar_lembretes_fatura(p_aplicar => true) $$);
+select cron.schedule('lembretes-fatura', '30 12 * * *', $$
+    select public.fn_enviar_lembretes_fatura(p_aplicar => true)
+     where (now() at time zone 'America/Sao_Paulo')::date >= date '2026-12-28'
+$$);
