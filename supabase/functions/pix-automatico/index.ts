@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "npm:@supabase/supabase-js@2.45.0"
 import { requireUser } from "../_shared/auth.ts"
 import { corsHeaders } from "../_shared/cors.ts"
-import { disponivelPara, idDoContrato, inicioDaVigencia, lerConfig, PRODUCAO_LIBERADA } from "../_shared/pix-automatico.js"
+import { disponivelPara, idDoContrato, inicioDaVigencia, lerConfig, montarDebitos, PRODUCAO_LIBERADA } from "../_shared/pix-automatico.js"
 
 /**
  * Pix Automático do assinante, na Asaas.
@@ -111,28 +111,28 @@ serve(async (req) => {
             motivo_encerramento: a.motivo_encerramento, criada_em: a.created_at,
             primeira_paga: !!a.primeira_paga_em,
         }
-        // Faturas cujo boleto já virou débito: o app deixa de oferecer boleto nelas.
-        const debitos = async (a: any) => {
-            if (!a || sandbox) return []
-            const { data, error } = await supabase.from('pix_automatico_trocas')
-                .select('payment_novo, consolidated_invoices!inner(id, due_date, total_value, status)')
-                .eq('autorizacao_id', a.id).eq('situacao', 'feita').eq('tipo', 'recorrente')
+        // Busca pelo assinante, não pela autorização atual: quem cancela e gera
+        // outro QR continua com a fatura trocada pela autorização anterior.
+        const debitos = async () => {
+            if (sandbox) return []
+            const { data: trocas, error } = await supabase.from('pix_automatico_trocas')
+                .select('payment_novo, pix_automatico_autorizacoes!inner(subscriber_id, status), consolidated_invoices!inner(id, due_date, total_value, status)')
+                .eq('pix_automatico_autorizacoes.subscriber_id', sub.id).eq('situacao', 'feita').eq('tipo', 'recorrente')
                 .eq('consolidated_invoices.status', 'pending')
             if (error) throw new Error(`leitura dos débitos: ${error.message}`)
-            const { data: ordens, error: ordErr } = await supabase.from('pix_automatico_instrucoes')
-                .select('asaas_payment_id, status').eq('autorizacao_id', a.id).order('created_at')
-            if (ordErr) throw new Error(`leitura das ordens de débito: ${ordErr.message}`)
-            const ordem = new Map((ordens || []).map((o: any) => [o.asaas_payment_id, o.status]))
-            return (data || []).map((t: any) => ({
-                consolidated_invoice_id: t.consolidated_invoices.id, vencimento: t.consolidated_invoices.due_date,
-                valor: Number(t.consolidated_invoices.total_value),
-                // Recusado ou cancelado pelo banco: o assinante precisa pagar de outro jeito.
-                situacao: ['REFUSED', 'CANCELLED'].includes(ordem.get(t.payment_novo)) ? 'recusado' : 'agendado',
-            }))
+            if (!trocas?.length) return []
+            const [ordens, faturas] = await Promise.all([
+                supabase.from('pix_automatico_instrucoes').select('asaas_payment_id, status')
+                    .in('asaas_payment_id', trocas.map((t: any) => t.payment_novo)).order('created_at'),
+                supabase.from('invoices').select('id, consolidated_invoice_id')
+                    .in('consolidated_invoice_id', trocas.map((t: any) => t.consolidated_invoices.id)),
+            ])
+            if (ordens.error || faturas.error) throw new Error(`leitura dos débitos: ${(ordens.error || faturas.error)!.message}`)
+            return montarDebitos(trocas, ordens.data || [], faturas.data || [])
         }
         const devolver = async (extra = {}) => {
             const a = await atual()
-            return resposta({ success: true, disponivel: true, ambiente, autorizacao: publico(a), debitos: await debitos(a), ...extra })
+            return resposta({ success: true, disponivel: true, ambiente, autorizacao: publico(a), debitos: await debitos(), ...extra })
         }
 
         const sincronizar = async (a: any) => {
