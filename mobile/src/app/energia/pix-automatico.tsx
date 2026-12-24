@@ -12,7 +12,8 @@ import { estadoPix, fmtQuando, rotuloPix, type AcaoPix } from '../../lib/pixAuto
 import { colors, space, type } from '../../theme/tokens';
 
 /**
- * Pix Automático pelo próprio assinante (dono, 24/12/2026). Um pagamento só:
+ * Débito automático (Pix Automático) pelo próprio assinante (dono, 24/12/2026).
+ * Abre pelo bloco "Pagar fatura" da UC. Um pagamento só:
  * o código Pix paga a cobrança e, no mesmo ato, autoriza no banco o débito das
  * próximas faturas. Vale para o assinante (fatura única com todas as UCs), não
  * por UC. No celular o caminho é copiar o código; o QR Code fica para quem abre
@@ -58,18 +59,18 @@ export default function PixAutomaticoTela() {
         avisar('Pagamento ainda não confirmado', 'O banco pode levar alguns minutos para confirmar. Espere um pouco e confira de novo.');
       }
     } catch (e) {
-      avisar('Pix Automático', e instanceof Error ? e.message : String(e));
+      avisar('Débito automático', e instanceof Error ? e.message : String(e));
     } finally {
       setOcupado(null);
     }
   };
 
   const cancelar = () => confirmar(
-    estado === 'ativo' ? 'Cancelar o Pix Automático' : 'Cancelar este código',
+    estado === 'ativo' ? 'Cancelar o débito automático' : 'Cancelar este código',
     estado === 'ativo'
       ? 'As próximas faturas deixam de ser debitadas e você volta a pagar cada uma por Pix ou boleto. Para ligar de novo, será preciso autorizar outra vez.'
       : 'O código Pix deixa de valer. Se você já pagou, não cancele: toque em "Já paguei" para confirmar.',
-    estado === 'ativo' ? 'Cancelar Pix Automático' : 'Cancelar código',
+    estado === 'ativo' ? 'Cancelar débito automático' : 'Cancelar código',
     () => { agir('cancelar'); },
     'Manter',
   );
@@ -84,7 +85,7 @@ export default function PixAutomaticoTela() {
   if (consulta.isLoading) return <Loading label="Carregando…" />;
   if (consulta.error) return <Screen><ErrorState error={consulta.error} onRetry={() => consulta.refetch()} /></Screen>;
   if (!dados?.disponivel) {
-    return <Screen><Empty icon="autorenew" title="Ainda não disponível" text="O Pix Automático ainda não foi liberado para a sua conta. Continue pagando pela fatura." /></Screen>;
+    return <Screen><Empty icon="autorenew" title="Ainda não disponível" text="O débito automático ainda não foi liberado para a sua conta. Continue pagando pela fatura." /></Screen>;
   }
 
   const texto = [type.body, { color: colors.inkSecondary }];
@@ -111,7 +112,7 @@ export default function PixAutomaticoTela() {
             {aut!.qr_expira_em ? <Text style={[type.bodySm, { color: colors.inkSecondary }]}>{`Pague até ${fmtQuando(aut!.qr_expira_em)}`}</Text> : null}
           </View>
           <Text style={texto}>
-            Copie o código e cole no Pix do seu banco. É um pagamento único: ao confirmar, você também autoriza o débito das próximas faturas.
+            Copie o código e cole no Pix do seu banco. É um pagamento único: ao confirmar, você também autoriza o débito das próximas faturas. Se o banco perguntar, deixe marcada a autorização do Pix Automático.
           </Text>
           <Button label={copiado ? 'Código copiado!' : 'Copiar código Pix'} icon={copiado ? 'check' : 'content-copy'} onPress={copiar} disabled={Boolean(ocupado)} />
           <Button label="Já paguei" icon="refresh" variant="secondary" onPress={() => agir('sincronizar')} loading={ocupado === 'sincronizar'} disabled={Boolean(ocupado)} />
@@ -145,17 +146,17 @@ export default function PixAutomaticoTela() {
             <Text style={texto}>O código anterior venceu antes do pagamento. Gere outro para continuar.</Text>
           ) : null}
           <Text style={texto}>
-            Você paga um código Pix uma única vez. No mesmo ato, autoriza o seu banco a debitar as próximas faturas da B2W.
+            Você paga um código Pix uma única vez. No mesmo ato, autoriza o seu banco a debitar as próximas faturas da B2W, pelo Pix Automático.
           </Text>
           <Text style={texto}>
             É um débito por mês, com todas as suas unidades juntas. Você pode cancelar quando quiser.
           </Text>
-          <Button label={estado === 'desligado' ? 'Ativar Pix Automático' : 'Gerar novo código'} icon="autorenew" onPress={() => agir('criar')} loading={ocupado === 'criar'} disabled={Boolean(ocupado)} />
+          <Button label={estado === 'desligado' ? 'Ativar débito automático' : 'Gerar novo código'} icon="autorenew" onPress={() => agir('criar')} loading={ocupado === 'criar'} disabled={Boolean(ocupado)} />
         </Card>
       )}
 
       {estado === 'ativo' || estado === 'aguardando' ? (
-        <Button label={estado === 'ativo' ? 'Cancelar Pix Automático' : 'Cancelar código'} variant={estado === 'ativo' ? 'danger' : 'ghost'}
+        <Button label={estado === 'ativo' ? 'Cancelar débito automático' : 'Cancelar código'} variant={estado === 'ativo' ? 'danger' : 'ghost'}
           onPress={cancelar} loading={ocupado === 'cancelar'} disabled={Boolean(ocupado)} />
       ) : null}
     </Screen>

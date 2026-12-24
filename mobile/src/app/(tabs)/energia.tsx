@@ -3,9 +3,8 @@ import * as WebBrowser from 'expo-web-browser';
 import { useMemo, useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorState, Hero, ListItem, Loading, Metric, Row, Screen, SearchInput, SectionLabel } from '../../components/ui';
 import { BotaoConvite, ConviteRodape, useDestinoAssinarEnergia } from '../../components/Convites';
-import { useMeusPedidosUc, useMinhasUcs, usePerfil, usePixAutomatico } from '../../lib/api';
+import { useMeusPedidosUc, useMinhasUcs, usePerfil } from '../../lib/api';
 import { enderecoCurto, fmtBRL, fmtKwh, primeiroNome } from '../../lib/format';
-import { estadoPix, rotuloPix } from '../../lib/pixAutomatico';
 import { pedidoUcStatus, ucStatus } from '../../lib/status';
 import { colors, type } from '../../theme/tokens';
 import { Text, View } from 'react-native';
@@ -17,9 +16,6 @@ export default function Energia() {
   // Pedidos de nova UC ainda sem UC: a que ja virou UC aparece na lista normal.
   const pedidos = useMeusPedidosUc(ehAssinante);
   const pendentes = (pedidos.data ?? []).filter((p) => p.situacao !== 'uc_criada');
-  // Só aparece para quem o servidor liberou; erro na leitura também esconde.
-  const pix = usePixAutomatico(ehAssinante);
-  const estadoDoPix = estadoPix(pix.data?.autorizacao);
   const [busca, setBusca] = useState('');
   const assinar = useDestinoAssinarEnergia();
 
@@ -35,7 +31,7 @@ export default function Energia() {
   });
 
   return (
-    <Screen refreshing={ucs.isRefetching} onRefresh={() => { ucs.refetch(); if (ehAssinante) { pedidos.refetch(); pix.refetch(); } }}>
+    <Screen refreshing={ucs.isRefetching} onRefresh={() => { ucs.refetch(); pedidos.refetch(); }}>
       <Hero
         kicker={`Olá, ${primeiroNome(perfil.data?.name)}`}
         title="Energia por assinatura"
@@ -98,19 +94,6 @@ export default function Energia() {
           })}
         </>
       )}
-      {ehAssinante && pix.data?.disponivel ? (
-        <>
-          <SectionLabel title="Pagamento" />
-          <ListItem
-            icon="autorenew"
-            iconColor={colors.accentEnergy}
-            title="Pix Automático"
-            subtitle={estadoDoPix === 'ativo' ? 'Suas faturas são pagas no débito automático' : 'Pague a fatura sem precisar lembrar'}
-            right={estadoDoPix === 'desligado' ? undefined : <Badge label={rotuloPix(estadoDoPix)[0]} tone={rotuloPix(estadoDoPix)[1]} />}
-            onPress={() => router.push('/energia/pix-automatico')}
-          />
-        </>
-      ) : null}
       {ehAssinante ? (
         <Card style={{ gap: 10 }}>
           <Text style={[type.headlineSm, { color: colors.onSurface }]}>Cadastrar nova UC</Text>
