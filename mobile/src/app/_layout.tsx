@@ -86,6 +86,7 @@ function RootStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="energia/[ucId]" options={comVoltar('Unidade consumidora', '/energia')} />
         <Stack.Screen name="energia/nova-uc" options={comVoltar('Nova UC', '/energia')} />
+        <Stack.Screen name="energia/pix-automatico" options={comVoltar('Débito automático', '/energia')} />
         <Stack.Screen name="invest/[usinaId]" options={comVoltar('Detalhamento da usina', '/invest')} />
         <Stack.Screen name="scan" options={{ title: 'Escanear carregador', presentation: 'modal' }} />
         <Stack.Screen name="indicacao" options={comVoltar('Indicação', '/')} />
