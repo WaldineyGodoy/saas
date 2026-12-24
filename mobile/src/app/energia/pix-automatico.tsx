@@ -55,7 +55,7 @@ export default function PixAutomaticoTela() {
     try {
       const r = await executar(acao);
       if (acao === 'sincronizar' && estadoPix(r.autorizacao) === 'aguardando') {
-        avisar('Pagamento ainda não confirmado', 'Se você acabou de pagar, espere um minuto e confira de novo.');
+        avisar('Pagamento ainda não confirmado', 'O banco pode levar alguns minutos para confirmar. Espere um pouco e confira de novo.');
       }
     } catch (e) {
       avisar('Pix Automático', e instanceof Error ? e.message : String(e));
