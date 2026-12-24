@@ -226,8 +226,14 @@ export default function MessageTriggerModal({ isOpen, onClose, onSave, trigger }
             { label: 'Mês de Ref.', key: 'Mês de Referência da Fatura' },
             { label: 'Vencimento', key: 'Vencimento da Fatura' },
             { label: 'Concessionária', key: 'Concessionária' },
-            { label: 'Valor Total', key: 'Valor Total' },
-            { label: 'Linha Digitável', key: 'Linha Digitável de Pagamento' },
+            { label: 'Valor', key: 'Valor da Fatura' },
+            { label: 'Link do Boleto', key: 'Link do Boleto' },
+            { label: 'Nome do Assinante', key: 'Nome do Assinante' },
+            { label: 'Unidades', key: 'Unidade Consumidora' },
+            { label: 'Primeiro Nome', key: 'Primeiro Nome' },
+            { label: 'Mês por Extenso', key: 'Mês por Extenso' },
+            { label: 'Imóvel', key: 'Imóvel' },
+            { label: 'Dia do Venc.', key: 'Dia do Vencimento' },
             { label: 'Status da Fatura', key: 'Status da Fatura' }
         ],
         originator: [
