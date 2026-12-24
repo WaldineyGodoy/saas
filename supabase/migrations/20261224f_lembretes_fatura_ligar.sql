@@ -1,4 +1,6 @@
 -- Liga os lembretes de fatura: textos novos e envio diário às 9h30.
+-- Véspera e 1 dia são avisos (Evolution). 7, 15 e 30 dias são conversa: saem
+-- pela Clara (Deskcomm), que segue com quem responder.
 -- Aplicar só depois da 20261224e e com os textos aprovados.
 
 -- véspera
@@ -21,33 +23,42 @@ Boleto e Pix: {{Link do Boleto}}
 Se já pagou, desconsidere: o boleto pode levar até 2 dias úteis para ser confirmado. Dúvidas: WhatsApp (31) 99536-7744.$t$
  where id = 'e90d9ec4-2a86-4dd9-bdad-b8eeaca4deed';
 
--- 7 dias
-update public.notification_triggers set message_body = $t$Olá, {{Nome do Assinante}}. Sua fatura da B2W Energia, vencida em {{Vencimento da Fatura}}, continua em aberto. ⚠️
+-- 7 dias (Clara)
+update public.notification_triggers set enviar_por = 'deskcomm', message_body = $t$Oi, {{Primeiro Nome}}! Aqui é a Clara, do atendimento ao assinante da B2W Energia 😊
+---
+Passei para falar da sua fatura de {{Mês por Extenso}} ({{Imóvel}}), de R$ {{Valor da Fatura}}. Ela venceu em {{Dia do Vencimento}} e ainda não apareceu como paga por aqui.
+---
+Se ficou para depois na correria, o boleto com o Pix está aqui:
 
-Valor: R$ {{Valor da Fatura}}
-Boleto e Pix: {{Link do Boleto}}
-
-Se houve algum problema com o pagamento, chame a gente no WhatsApp (31) 99536-7744. A fatura também está no app: https://apps.b2wenergia.com.br$t$
+{{Link do Boleto}}
+---
+Ou aconteceu alguma coisa com o pagamento? Se você já pagou, me conta o dia e se foi por Pix ou boleto, que eu confiro.$t$
  where id = 'e094d029-cae6-4eb5-8e56-3dc6df191c60';
 
--- 15 dias
-update public.notification_triggers set message_body = $t$Olá, {{Nome do Assinante}}. Sua fatura da B2W Energia, vencida em {{Vencimento da Fatura}}, está em aberto há mais de duas semanas. ⚠️
+-- 15 dias (Clara)
+update public.notification_triggers set enviar_por = 'deskcomm', message_body = $t$Oi, {{Primeiro Nome}}! É a Clara, do atendimento ao assinante da B2W Energia.
+---
+Sua fatura de {{Mês por Extenso}} ({{Imóvel}}), que venceu em {{Dia do Vencimento}}, continua em aberto. Queria entender o que houve para ver como posso ajudar.
+---
+Se quiser resolver agora, são R$ {{Valor da Fatura}} neste link:
 
-Valor: R$ {{Valor da Fatura}}
-Unidade consumidora: {{Unidade Consumidora}}
-Boleto e Pix: {{Link do Boleto}}
-
-Se não conseguir pagar agora, chame a gente no WhatsApp (31) 99536-7744 para combinarmos uma solução.$t$
+{{Link do Boleto}}
+---
+Foi algum imprevisto, ou ficou alguma dúvida sobre o valor? Pode me contar. Se precisar de outra condição para pagar, eu levo o seu pedido para a equipe avaliar.$t$
  where id = '84d5bfa9-364f-467e-8c57-ae794c721d1a';
 
--- 30 dias
-update public.notification_triggers set message_body = $t${{Nome do Assinante}}, sua fatura da B2W Energia, vencida em {{Vencimento da Fatura}}, completou um mês em aberto. ⚠️
+-- 30 dias (Clara)
+update public.notification_triggers set enviar_por = 'deskcomm', message_body = $t$Oi, {{Primeiro Nome}}. É a Clara, do atendimento ao assinante da B2W Energia.
+---
+Sua fatura de {{Mês por Extenso}} ({{Imóvel}}), de R$ {{Valor da Fatura}}, completou um mês em aberto, e eu quis falar com você antes de qualquer outra medida.
+---
+Sem a regularização, sua participação na energia por assinatura pode ser suspensa, como previsto no contrato, e o desconto para junto. Prefiro que a gente resolva antes disso.
+---
+O link para pagar é este:
 
-Valor: R$ {{Valor da Fatura}}
-Unidade consumidora: {{Unidade Consumidora}}
-Boleto e Pix: {{Link do Boleto}}
-
-Sem a regularização, sua participação na energia por assinatura pode ser suspensa, como previsto no contrato. Para resolver, chame a gente no WhatsApp (31) 99536-7744.$t$
+{{Link do Boleto}}
+---
+O que está dificultando o pagamento? Me conta, que eu levo para a equipe buscar uma saída com você.$t$
  where id = '18f4678d-c180-4647-8283-573cc194e7cd';
 
 select cron.schedule('lembretes-fatura', '30 12 * * *', $$ select public.fn_enviar_lembretes_fatura(p_aplicar => true) $$);

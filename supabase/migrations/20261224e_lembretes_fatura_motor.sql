@@ -10,7 +10,8 @@
 
 create or replace function public.fn_dados_cobranca(p_invoice uuid)
 returns table (assinante text, email text, telefone text, mes text, vencimento date, valor text,
-               link text, ucs text, status text, concessionaria text)
+               link text, ucs text, status text, concessionaria text,
+               primeiro_nome text, mes_extenso text, imovel text)
 language sql stable security definer set search_path = public, pg_temp
 as $$
     with base as (select * from public.invoices where id = p_invoice),
@@ -28,7 +29,18 @@ as $$
            translate(to_char(round(coalesce(c.total_value, b.valor_a_pagar), 2), 'FM999,999,990.00'), ',.', '.,'),
            nullif(coalesce(c.asaas_boleto_url, b.asaas_boleto_url), ''),
            (select string_agg(distinct u2.numero_uc, ', ') from grupo g join public.consumer_units u2 on u2.id = g.uc_id),
-           b.status::text, coalesce(b.concessionaria, u.concessionaria)
+           b.status::text, coalesce(b.concessionaria, u.concessionaria),
+           -- Empresa é chamada pelo nome inteiro.
+           case when length(regexp_replace(coalesce(s.cpf_cnpj, ''), '\D', '', 'g')) = 14 then btrim(s.name)
+                else initcap(split_part(btrim(s.name), ' ', 1)) end,
+           (select string_agg(m, ' e ' order by o) from (
+                select distinct (array['janeiro','fevereiro','março','abril','maio','junho','julho','agosto',
+                                       'setembro','outubro','novembro','dezembro'])[extract(month from g.mes_referencia)::int] m,
+                       date_trunc('month', g.mes_referencia) o from grupo g where g.mes_referencia is not null) x),
+           case when (select count(distinct g.uc_id) from grupo g) > 1
+                then (select count(distinct g.uc_id) from grupo g) || ' unidades'
+                else 'UC ' || concat_ws(', ', u.numero_uc, nullif(btrim(u.address ->> 'rua'), ''),
+                                        nullif(btrim(u.address ->> 'numero'), ''), nullif(btrim(u.address ->> 'complemento'), '')) end
       from base b
       join public.consumer_units u on u.id = b.uc_id
       left join public.consolidated_invoices c on c.id = b.consolidated_invoice_id
@@ -97,6 +109,10 @@ BEGIN
         SELECT f.*, f.telefone AS phone INTO v_data FROM public.fn_dados_cobranca(p_entity_id) f;
         IF FOUND THEN
             v_result := REPLACE(v_result, '{{Nome do Assinante}}', COALESCE(v_data.assinante, ''));
+            v_result := REPLACE(v_result, '{{Primeiro Nome}}', COALESCE(v_data.primeiro_nome, ''));
+            v_result := REPLACE(v_result, '{{Mês por Extenso}}', COALESCE(v_data.mes_extenso, ''));
+            v_result := REPLACE(v_result, '{{Imóvel}}', COALESCE(v_data.imovel, ''));
+            v_result := REPLACE(v_result, '{{Dia do Vencimento}}', COALESCE(to_char(v_data.vencimento, 'DD/MM'), ''));
             v_result := REPLACE(v_result, '{{Mês de Referência da Fatura}}', COALESCE(v_data.mes, ''));
             v_result := REPLACE(v_result, '{{Mês de Referência}}', COALESCE(v_data.mes, ''));
             v_result := REPLACE(v_result, '{{Vencimento da Fatura}}', COALESCE(to_char(v_data.vencimento, 'DD/MM/YYYY'), ''));
@@ -367,20 +383,26 @@ as $$
 $$;
 
 -- Sem p_aplicar só mostra. Fora do horário do gatilho não envia.
+-- Uma linha '---' no texto separa mensagens: a Clara manda uma de cada vez e
+-- para se a pessoa responder no meio (metadata.partes, em aviso-assinante).
 create or replace function public.fn_enviar_lembretes_fatura(p_aplicar boolean default false)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp
 as $$
-declare r record; v_fila jsonb := '[]'; v_n int := 0; v_hora time := (now() at time zone 'America/Sao_Paulo')::time;
+declare r record; v_partes jsonb; v_fila jsonb := '[]'; v_n int := 0; v_hora time := (now() at time zone 'America/Sao_Paulo')::time;
 begin
     perform pg_advisory_xact_lock(hashtext('lembretes_fatura'));
-    for r in select l.*, v_hora between coalesce(t.start_time::time, '00:00') and coalesce(t.end_time::time, '23:59') no_horario
+    for r in select l.*, t.enviar_por, v_hora between coalesce(t.start_time::time, '00:00') and coalesce(t.end_time::time, '23:59') no_horario
                from public.fn_lembretes_fatura() l join public.notification_triggers t on t.id = l.trigger_id loop
         v_fila := v_fila || jsonb_build_object('gatilho', r.gatilho, 'fatura', r.invoice_id,
             'impedimento', coalesce(r.impedimento, case when not r.no_horario then 'fora do horário' end));
+        v_partes := to_jsonb(regexp_split_to_array(r.texto, '\s*\n---\n\s*'));
         if p_aplicar and r.impedimento is null and r.no_horario then
             insert into public.notification_logs (trigger_id, entity_type, entity_id, channel, recipient, body, status, metadata)
-            values (r.trigger_id, 'invoice', r.invoice_id, r.canal, r.telefone, r.texto, 'pending',
-                    jsonb_build_object('recipient_role', 'self'));
+            values (r.trigger_id, 'invoice', r.invoice_id, r.canal, r.telefone,
+                    regexp_replace(r.texto, '\s*\n---\n\s*', E'\n\n', 'g'), 'pending',
+                    jsonb_build_object('recipient_role', 'self')
+                    || case when r.enviar_por = 'deskcomm' and jsonb_array_length(v_partes) > 1
+                            then jsonb_build_object('partes', v_partes) else '{}' end);
             v_n := v_n + 1;
         end if;
     end loop;
