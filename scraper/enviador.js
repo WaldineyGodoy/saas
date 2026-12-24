@@ -40,11 +40,11 @@
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config();
+const { montarHtml, textoWhatsapp, emailSemBoleto, moeda, dataBR } = require('./demonstrativo');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 
 const LIMITE_PADRAO = 30;
-const PORTAL = 'https://app.b2wenergia.com.br';
 
 // ---------------------------------------------------------------- argumentos
 const argv = process.argv.slice(2);
@@ -57,184 +57,6 @@ const FATURA_ALVO = opcao('--fatura');
 const FATURAS_ALVO = FATURA_ALVO ? FATURA_ALVO.split(',').map((s) => s.trim()).filter(Boolean) : [];
 const SO_WHATSAPP = argv.includes('--so-whatsapp');
 const LIMITE = Number(opcao('--limite')) || LIMITE_PADRAO;
-
-// ------------------------------------------------------------------ formato
-const moeda = (v) =>
-    Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-
-const dataBR = (iso) => {
-    if (!iso) return '—';
-    const [a, m, d] = String(iso).slice(0, 10).split('-');
-    return `${d}/${m}/${a}`;
-};
-
-const kwh = (v) => `${Math.round(Number(v) || 0).toLocaleString('pt-BR')} kWh`;
-
-// Texto vindo do banco entra no HTML do demonstrativo. Nome de titular com "&"
-// ou "<" quebraria a página — e um nome que alguém digitou é entrada, não
-// marcação.
-const escapar = (s) =>
-    String(s == null ? '' : s)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-
-// A concessionaria devolve o titular mascarado ("U***", "THIJS ***") e o robo
-// grava como veio. Mostrar isso ao lado da UC nao informa nada e parece defeito
-// de renderizacao -- o nome do assinante ja esta no cabecalho.
-const nomeTitular = (nome) => (nome && !String(nome).includes('*') ? nome : '');
-
-const enderecoDaUC = (addr) => {
-    if (!addr || typeof addr !== 'object') return '';
-    const partes = [];
-    if (addr.rua) partes.push(addr.numero ? `${addr.rua}, ${addr.numero}` : addr.rua);
-    if (addr.bairro) partes.push(addr.bairro);
-    if (addr.cidade) partes.push(addr.uf ? `${addr.cidade}/${addr.uf}` : addr.cidade);
-    return partes.join(' — ');
-};
-
-// ------------------------------------------------------------ o demonstrativo
-/**
- * A página que o assinante lê antes do boleto.
- *
- * Os números NÃO são recalculados aqui. Vêm decompostos da
- * `fn_demonstrativo_fatura`, que lê as mesmas colunas gravadas de onde saiu o
- * valor do boleto — é a única forma de o demonstrativo não ter como discordar
- * da cobrança. A versão da tela (`renderHiddenInvoiceDetail`) faz o contrário:
- * refaz a conta a partir de `consumo_kwh × tarifa`, e por isso mostra zero
- * quando a tarifa da UC está zerada, com o boleto cobrando o valor certo.
- */
-function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, branding }) {
-    const consolidado = demonstrativos.length > 1;
-    const cor = branding.primary_color || '#003366';
-    const destaque = branding.secondary_color || '#FF6600';
-
-    const economiaTotal = demonstrativos.reduce((s, d) => s + Number(d.desconto || 0), 0);
-
-    const bloco = (d) => {
-        const linhas = [
-            ['Energia compensada', kwh(d.compensado_kwh), moeda(d.compensada_bruta)],
-            Number(d.desconto) > 0
-                ? [`Desconto B2W (${d.percentual_desconto}%)`, '—', `− ${moeda(d.desconto)}`]
-                : null,
-            Number(d.compensado_proprio_kwh) > 0
-                ? ['Geração própria no imóvel', kwh(d.compensado_proprio_kwh), 'não cobrada']
-                : null,
-            Number(d.tarifa_minima) > 0
-                ? ['Tarifa mínima / excedentes',
-                   Number(d.nao_compensado_kwh) > 0 ? kwh(d.nao_compensado_kwh) : '—',
-                   moeda(d.tarifa_minima)]
-                : null,
-            Number(d.iluminacao_publica) > 0
-                ? ['Iluminação pública', '—', moeda(d.iluminacao_publica)] : null,
-            Number(d.outros_lancamentos) > 0
-                ? ['Outros lançamentos', '—', moeda(d.outros_lancamentos)] : null,
-            // Parcela nao repassada fica com a B2W e nao aparece ao assinante.
-            Number(d.parcelamento) > 0 && d.parcelamento_repassado !== false
-                ? ['Parcelamento', '—', moeda(d.parcelamento)] : null,
-        ].filter(Boolean);
-
-        return `
-        <section class="uc">
-            <header class="uc-head">
-                <div>
-                    <span class="uc-num">UC ${escapar(d.numero_uc)}</span>
-                    <span class="uc-titular">${escapar(nomeTitular(d.titular_conta))}</span>
-                </div>
-                <div class="uc-total">${moeda(d.total)}</div>
-            </header>
-            ${enderecoDaUC(d.uc_address)
-                ? `<p class="uc-end">${escapar(enderecoDaUC(d.uc_address))}</p>` : ''}
-            <table>
-                <thead><tr><th>Descrição</th><th class="c">Quantidade</th><th class="r">Valor</th></tr></thead>
-                <tbody>
-                    ${linhas.map(([rot, qtd, val]) => `
-                    <tr>
-                        <td>${rot}</td>
-                        <td class="c">${qtd}</td>
-                        <td class="r">${val}</td>
-                    </tr>`).join('')}
-                </tbody>
-            </table>
-            <p class="leitura">Leitura de ${dataBR(d.data_leitura_anterior)} a ${dataBR(d.data_leitura)}
-               · consumo total ${kwh(d.consumo_kwh)}</p>
-        </section>`;
-    };
-
-    return `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><style>
-    @page { size: A4; margin: 14mm 12mm; }
-    * { box-sizing: border-box; }
-    body { margin:0; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-           color:#1e293b; font-size:11px; background:#fff; }
-    .top { display:flex; justify-content:space-between; align-items:flex-start;
-           border-bottom:3px solid ${cor}; padding-bottom:10px; margin-bottom:14px; }
-    .marca { font-size:19px; font-weight:800; color:${cor}; letter-spacing:-.3px; }
-    .marca small { display:block; font-size:10px; font-weight:500; color:#64748b;
-                   letter-spacing:.4px; text-transform:uppercase; margin-top:2px; }
-    .ref { text-align:right; font-size:10px; color:#64748b; }
-    .ref b { display:block; font-size:15px; color:#1e293b; }
-    .cliente { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;
-               padding:10px 12px; margin-bottom:14px; }
-    .cliente .nome { font-size:13px; font-weight:700; }
-    .cliente .sub { font-size:10px; color:#64748b; margin-top:2px; }
-    .resumo { display:flex; gap:8px; margin-bottom:16px; }
-    .card { flex:1; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; }
-    .card span { display:block; font-size:9px; text-transform:uppercase;
-                 letter-spacing:.5px; color:#64748b; margin-bottom:3px; }
-    .card b { font-size:15px; }
-    .card.pagar { background:${cor}; border-color:${cor}; }
-    .card.pagar span { color:rgba(255,255,255,.75); }
-    .card.pagar b { color:#fff; }
-    .card.economia b { color:#16a34a; }
-    section.uc { border:1px solid #e2e8f0; border-radius:8px; padding:12px;
-                 margin-bottom:10px; page-break-inside:avoid; }
-    .uc-head { display:flex; justify-content:space-between; align-items:baseline; }
-    .uc-num { font-weight:700; font-size:12px; }
-    .uc-titular { color:#64748b; margin-left:8px; font-size:10px; }
-    .uc-total { font-weight:700; font-size:13px; }
-    .uc-end { color:#94a3b8; font-size:9px; margin:2px 0 8px; }
-    table { width:100%; border-collapse:collapse; margin-top:6px; }
-    th { text-align:left; font-size:9px; text-transform:uppercase; letter-spacing:.4px;
-         color:#94a3b8; border-bottom:1px solid #e2e8f0; padding:0 0 4px; font-weight:600; }
-    td { padding:5px 0; border-bottom:1px solid #f1f5f9; }
-    .c { text-align:center; } .r { text-align:right; font-variant-numeric:tabular-nums; }
-    .leitura { color:#94a3b8; font-size:9px; margin:8px 0 0; }
-    .rodape { margin-top:16px; padding-top:10px; border-top:1px solid #e2e8f0;
-              font-size:9px; color:#64748b; display:flex; justify-content:space-between; }
-    .rodape b { color:${destaque}; }
-</style></head><body>
-
-<div class="top">
-    <div class="marca">${escapar(branding.company_name || 'B2W Energia')}
-        <small>Demonstrativo de energia por assinatura</small></div>
-    <div class="ref">Referência<b>${escapar(referencia)}</b>
-        Vencimento ${dataBR(vencimento)}</div>
-</div>
-
-<div class="cliente">
-    <div class="nome">${escapar(assinante)}</div>
-    <div class="sub">${consolidado
-        ? `Fatura consolidada — ${demonstrativos.length} unidades consumidoras`
-        : `Unidade consumidora ${escapar(demonstrativos[0].numero_uc)}`}</div>
-</div>
-
-<div class="resumo">
-    <div class="card pagar"><span>Total a pagar</span><b>${moeda(total)}</b></div>
-    <div class="card economia"><span>Você economizou</span><b>${moeda(economiaTotal)}</b></div>
-    <div class="card"><span>Vencimento</span><b>${dataBR(vencimento)}</b></div>
-</div>
-
-${demonstrativos.map(bloco).join('')}
-
-<div class="rodape">
-    <span>Acompanhe sua economia em <b>${PORTAL.replace('https://', '')}</b></span>
-    <span>Boleto e conta da concessionária nas páginas seguintes</span>
-</div>
-
-</body></html>`;
-}
 
 // --------------------------------------------------------------- ferramentas
 async function chamarFuncao(nome, corpo) {
@@ -282,20 +104,6 @@ async function urlAssinada(caminho, bucket = 'energy-bills') {
     return data?.signedUrl || null;
 }
 
-function textoWhatsapp({ empresa, assinante, vencimento, valor, consolidado, qtdUCs }) {
-    return `Sua fatura da *${empresa}* chegou! ⚡
-
-Olá, *${assinante}*.
-
-Sua fatura${consolidado ? ` referente a ${qtdUCs} unidades consumidoras` : ''} vence em *${dataBR(vencimento)}*, no valor de *${moeda(valor)}*.
-
-Em anexo vai o PDF completo: demonstrativo, boleto e a conta da concessionária. 📄
-
-Veja quanto você economizou este mês em ${PORTAL}
-
-*${empresa}* ☀️`;
-}
-
 // -------------------------------------------------------------------- envio
 async function enviarUm(item, navegador, contexto) {
     const { branding, config } = contexto;
@@ -304,6 +112,15 @@ async function enviarUm(item, navegador, contexto) {
     if (item.impedimento) {
         console.log(`   [pulado] ${rotulo} — ${item.impedimento}`);
         return { estado: 'pulado' };
+    }
+
+    // Pix Automático: quem vai ser debitado não recebe boleto. Enquanto o
+    // vencimento não entra na janela da Asaas, o débito ainda não existe; a
+    // fatura espera, para não prometer o que pode não acontecer.
+    const { modo } = item;
+    if (modo === 'aguardar') {
+        console.log(`   [aguardando débito automático] ${rotulo}`);
+        return { estado: 'aguardando' };
     }
 
     // 1. decomposição gravada de cada UC
@@ -325,7 +142,7 @@ async function enviarUm(item, navegador, contexto) {
     if (!APLICAR) {
         const canais = [item.subscriber_phone && 'whatsapp', !SO_WHATSAPP && item.subscriber_email && 'e-mail']
             .filter(Boolean).join(' + ');
-        console.log(`   [simulado] ${rotulo} -> ${canais || 'NENHUM CANAL'}`);
+        console.log(`   [simulado] ${rotulo} -> ${canais || 'NENHUM CANAL'}${modo ? ` (${modo})` : ''}`);
         demonstrativos.forEach((d) =>
             console.log(`        UC ${d.numero_uc}: ${moeda(d.total)} (economia ${moeda(d.desconto)})`));
         return { estado: 'simulado' };
@@ -348,6 +165,8 @@ async function enviarUm(item, navegador, contexto) {
                 vencimento: item.vencimento,
                 total: item.valor,
                 branding,
+                modo,
+                link: item.boleto_url,
             }),
             { waitUntil: 'load' }
         );
@@ -370,6 +189,7 @@ async function enviarUm(item, navegador, contexto) {
     const pdfCompleto = await chamarFuncao('merge-pdf', {
         summaryBase64: demonstrativoBase64,
         asaasUrl: item.boleto_url,
+        semBoleto: !!modo,
         energyBillUrls: contas,
         fileName: nomeArquivo,
     });
@@ -397,6 +217,8 @@ async function enviarUm(item, navegador, contexto) {
                     valor: item.valor,
                     consolidado: item.tipo === 'consolidada',
                     qtdUCs: demonstrativos.length,
+                    modo,
+                    link: item.boleto_url,
                 }),
                 mediaBase64: `data:application/pdf;base64,${anexoBase64}`,
                 fileName: nomeArquivo,
@@ -417,11 +239,18 @@ async function enviarUm(item, navegador, contexto) {
                 to: email,
                 subject: 'Sua fatura B2W Energia chegou!',
                 attachments: [{ filename: nomeArquivo, content: anexoBase64 }],
-                variables: {
-                    nome: item.subscriber_name,
-                    vencimento: dataBR(item.vencimento),
-                    valor: moeda(item.valor),
-                },
+                ...(modo ? {
+                    html: emailSemBoleto({
+                        assinante: item.subscriber_name, vencimento: item.vencimento, valor: item.valor,
+                        modo, link: item.boleto_url, logoUrl: branding.logo_url,
+                    }),
+                } : {
+                    variables: {
+                        nome: item.subscriber_name,
+                        vencimento: dataBR(item.vencimento),
+                        valor: moeda(item.valor),
+                    },
+                }),
             });
             resultados.email = 'enviado';
         } catch (e) {
@@ -553,10 +382,22 @@ async function run(execucaoId) {
         return;
     }
 
+    // Se a consulta falhar, sai tudo como boleto: ele continua valendo até a
+    // troca, e nenhuma fatura deixa de ser entregue por causa do débito.
+    const { data: modos, error: erroModos } = await supabase.rpc('fn_pix_automatico_envio', {
+        p_consolidadas: itens.filter((i) => i.tipo === 'consolidada').map((i) => i.id),
+    });
+    if (erroModos) console.warn(`[aviso] débito automático não consultado: ${erroModos.message}`);
+    for (const m of modos || []) {
+        const item = itens.find((i) => i.id === m.consolidated_invoice_id);
+        // Fatura que já saiu por e-mail não tem o que esperar.
+        if (item && !(SO_WHATSAPP && m.modo === 'aguardar')) item.modo = m.modo;
+    }
+
     console.log(`${itens.length} fatura(s) na fila (teto de ${LIMITE} por execução).\n`);
 
     const [{ data: branding }, { data: configs }] = await Promise.all([
-        supabase.from('branding_settings').select('company_name, primary_color, secondary_color').single(),
+        supabase.from('branding_settings').select('company_name, logo_url').single(),
         supabase.from('integrations_config').select('service_name, environment, variables')
             .in('service_name', ['financial_api', 'evolution_api', 'resend_api']),
     ]);
@@ -575,7 +416,7 @@ async function run(execucaoId) {
     }
 
     const navegador = await chromium.launch({ headless: true });
-    const contagem = { enviado: 0, falhou: 0, pulado: 0, simulado: 0, erro: 0 };
+    const contagem = { enviado: 0, falhou: 0, pulado: 0, aguardando: 0, simulado: 0, erro: 0 };
 
     try {
         for (const item of itens) {
@@ -606,7 +447,7 @@ async function run(execucaoId) {
         processados: contagem.enviado + contagem.simulado + contagem.falhou + contagem.erro,
         sucesso: contagem.enviado + contagem.simulado,
         falha: contagem.falhou + contagem.erro,
-        bloqueados: contagem.pulado,
+        bloqueados: contagem.pulado + contagem.aguardando,
         detalhe: { origem: origemDaExecucao(), contagem },
     });
 

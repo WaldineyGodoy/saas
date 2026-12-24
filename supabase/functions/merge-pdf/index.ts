@@ -46,9 +46,13 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const { summaryBase64, asaasUrl, energyBillUrl, energyBillUrls, asaasPdfStorageUrl, fileName } = await req.json()
+    const { summaryBase64, asaasUrl, energyBillUrl, energyBillUrls, asaasPdfStorageUrl, fileName, semBoleto } = await req.json()
 
-    if (!summaryBase64 || (!asaasUrl && !asaasPdfStorageUrl)) {
+    // Fatura no débito automático não tem boleto: a cobrança Pix só tem a
+    // página /i/ da Asaas, que não é PDF.
+    const pularBoleto = semBoleto === true || (!asaasPdfStorageUrl && /asaas\.com\/i\//.test(asaasUrl || ''))
+
+    if (!summaryBase64 || (!pularBoleto && !asaasUrl && !asaasPdfStorageUrl)) {
       throw new Error('Demonstrativo e URL do Boleto são obrigatórios.')
     }
 
@@ -85,6 +89,7 @@ serve(async (req) => {
         throw new Error(`Erro no demonstrativo: ${e.message}`)
     }
 
+    if (!pularBoleto) {
     // 2. Buscar Boleto (Priorizar Storage Privado se disponível)
     const finalAsaasUrl = asaasPdfStorageUrl || asaasUrl;
     console.log(`Merge: Buscando boleto em ${finalAsaasUrl}`)
@@ -158,6 +163,7 @@ serve(async (req) => {
     const asaasDoc = await PDFDocument.load(asaasBytes)
     const asaasPages = await mergedPdf.copyPages(asaasDoc, asaasDoc.getPageIndices())
     asaasPages.forEach(p => mergedPdf.addPage(p))
+    }
 
     // 3. Fatura(s) Concessionária
     const urlsToProcess = Array.isArray(energyBillUrls) ? [...new Set(energyBillUrls)] : (energyBillUrl ? [energyBillUrl] : []);
