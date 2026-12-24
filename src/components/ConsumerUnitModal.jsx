@@ -10,6 +10,7 @@ import { textoReserva } from '../lib/reservaUsina';
 import { carregarGeracaoMensal } from '../lib/capacidade';
 import './ConsumerUnitModal.css';
 import DocumentosAssinante from './subscriber/DocumentosAssinante';
+import PixAutomatico from './PixAutomatico';
 import { 
     ChevronDown, ChevronUp, History, X, User, Home, Zap, Link, Settings, Key, Eye, EyeOff, 
     FileSearch, PlusCircle, Upload, MessageSquare, Smartphone, Mail, Paperclip, Send, 
@@ -3018,6 +3019,9 @@ Qualquer dúvida, é só responder esta mensagem.`;
                             {/* Tab Content: Financeiro */}
                             {activeTab === 'financeiro' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                                    {consumerUnit?.subscriber_id && ehPapelInterno(profile?.role) && (
+                                        <PixAutomatico subscriberId={consumerUnit.subscriber_id} origem="crm_uc" />
+                                    )}
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' }}>
                                         <div style={{ background: '#f8fafc', padding: '1.25rem', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                                             <h4 style={{ margin: '0 0 1rem 0', fontSize: '0.9rem', color: '#1e293b', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

@@ -61,6 +61,14 @@ serve(async (req) => {
 
         console.log(`Webhook Event: ${event}`, payment || transfer);
 
+        // Pix Automático: autorização do assinante e instruções de débito.
+        if (event?.startsWith('PIX_AUTOMATIC_')) {
+            const { data, error } = await supabase.rpc('fn_pix_automatico_evento', { p_evento: eventData });
+            if (error) throw new Error('Falha no evento de Pix Automatico: ' + error.message);
+            console.log('[Asaas Webhook] Pix Automatico:', event, data);
+            return new Response(JSON.stringify({ received: true, status: 'pix_automatico_processed' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+
         // Boleto pago por nós (pague contas): conta de energia ou arrendamento.
         // Cada RPC devolve 'ignorado' quando o boleto não é dela.
         if (event?.startsWith('BILL_') && bill) {

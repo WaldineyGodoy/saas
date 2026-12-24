@@ -156,3 +156,7 @@ verify_jwt = false
 # esta dentro da funcao; a leitura e paga e a imagem e dado pessoal.
 [functions.ler-documento-identidade]
 verify_jwt = true
+
+# Pix Automatico do assinante. requireUser dentro; assinante so age sobre o proprio cadastro.
+[functions.pix-automatico]
+verify_jwt = true
