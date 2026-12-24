@@ -160,3 +160,6 @@ verify_jwt = true
 # Pix Automatico do assinante. requireUser dentro; assinante so age sobre o proprio cadastro.
 [functions.pix-automatico]
 verify_jwt = true
+
+[functions.pix-automatico-cobrar]
+verify_jwt = true

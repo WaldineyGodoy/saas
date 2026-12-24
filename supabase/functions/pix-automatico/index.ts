@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "npm:@supabase/supabase-js@2.45.0"
 import { requireUser } from "../_shared/auth.ts"
 import { corsHeaders } from "../_shared/cors.ts"
-import { disponivelPara, idDoContrato, inicioDaVigencia, lerConfig } from "../_shared/pix-automatico.js"
+import { disponivelPara, idDoContrato, inicioDaVigencia, lerConfig, PRODUCAO_LIBERADA } from "../_shared/pix-automatico.js"
 
 /**
  * Pix Automático do assinante, na Asaas.
@@ -17,12 +17,10 @@ import { disponivelPara, idDoContrato, inicioDaVigencia, lerConfig } from "../_s
  * Assinante logado (app) age só sobre o próprio cadastro: o subscriber_id do
  * corpo é ignorado e sai do login. A equipe informa o subscriber_id.
  *
- * FASE 1: só sandbox. Lá o cliente é sempre fictício e nenhuma fatura é tocada.
- * A produção exige trocar o boleto em aberto pela cobrança do QR na baixa, e
- * isso ainda não existe; por isso a trava abaixo é código, não configuração.
+ * Sandbox: cliente fictício, valor de teste, nenhuma fatura é tocada.
+ * Produção: o QR vale a fatura em aberto; pago, ele substitui o boleto dela
+ * (asaas-webhook). Travada por PRODUCAO_LIBERADA.
  */
-const PRODUCAO_LIBERADA = false
-
 const PAPEIS_INTERNOS = ['super_admin', 'admin', 'manager', 'coordinator']
 const VALIDADE_QR_SEGUNDOS = 3 * 24 * 60 * 60
 const CLIENTE_TESTE = { name: 'Assinante Teste Pix Automatico', cpfCnpj: '24971563792', notificationDisabled: true }
@@ -57,7 +55,7 @@ serve(async (req) => {
         const acao = String(corpo.acao || 'status')
 
         // ---- de quem é -------------------------------------------------------
-        let consulta = supabase.from('subscribers').select('id, billing_mode, status')
+        let consulta = supabase.from('subscribers').select('id, billing_mode, status, asaas_customer_id')
         if (interno) {
             if (!corpo.subscriber_id) throw new Recusa('Informe o assinante.')
             consulta = consulta.eq('id', corpo.subscriber_id)
@@ -111,6 +109,7 @@ serve(async (req) => {
             qr_expira_em: a.qr_expira_em, inicio_vigencia: a.inicio_vigencia,
             ativada_em: a.ativada_em, encerrada_em: a.encerrada_em,
             motivo_encerramento: a.motivo_encerramento, criada_em: a.created_at,
+            primeira_paga: !!a.primeira_paga_em,
         }
         const devolver = async (extra = {}) =>
             resposta({ success: true, disponivel: true, ambiente, autorizacao: publico(await atual()), ...extra })
@@ -157,18 +156,32 @@ serve(async (req) => {
                     : 'O Pix Automático ainda não está disponível para a sua forma de cobrança. Fale com a B2W Energia.')
             }
 
+            // Em produção o QR paga a fatura em aberto mais antiga.
+            let fatura: any = null
+            if (!sandbox) {
+                const { data, error } = await supabase.from('consolidated_invoices')
+                    .select('id, total_value, due_date').eq('subscriber_id', sub.id).eq('status', 'pending')
+                    .not('asaas_payment_id', 'is', null).order('due_date').limit(1).maybeSingle()
+                if (error) throw new Error(`leitura da fatura: ${error.message}`)
+                if (!data) throw new Recusa('Não há fatura em aberto agora. Você poderá ativar o Pix Automático quando a próxima fatura chegar.')
+                if (!sub.asaas_customer_id) throw new Recusa('Não foi possível ativar agora. Fale com a B2W Energia.')
+                fatura = data
+            }
+            const valor = sandbox ? VALOR_TESTE : Number(fatura.total_value)
+
             // O estado local pode estar atrasado (webhook perdido): confirma antes.
             let a = await viva()
             if (a) { await sincronizar(a); a = await viva() }
             if (a?.status === 'ACTIVE') throw new Recusa('O Pix Automático já está ativo.')
             if (a) {
-                if (a.qr_payload && a.qr_expira_em && new Date(a.qr_expira_em) > new Date()) return await devolver()
-                await encerrar(a, 'QR Code vencido, substituído por outro')
+                const mesmaFatura = a.consolidated_invoice_id === (fatura?.id ?? null) && Number(a.valor_primeira) === valor
+                if (mesmaFatura && a.qr_payload && a.qr_expira_em && new Date(a.qr_expira_em) > new Date()) return await devolver()
+                await encerrar(a, 'QR Code substituído por outro')
             }
 
-            const cliente = await asaas('POST', '/customers', CLIENTE_TESTE)
+            const cliente = sandbox ? await asaas('POST', '/customers', CLIENTE_TESTE) : { id: sub.asaas_customer_id }
             const hoje = hojeBR()
-            const inicio = inicioDaVigencia(null, hoje)
+            const inicio = inicioDaVigencia(fatura?.due_date ?? null, hoje)
             const contrato = idDoContrato(sub.id)
             const nova = await asaas('POST', '/pix/automatic/authorizations', {
                 frequency: 'MONTHLY',
@@ -178,7 +191,7 @@ serve(async (req) => {
                 description: 'Fatura B2W Energia',
                 // Sem `value`: cada mês cobra o valor da fatura.
                 retryPolicy: 'ALLOW_THREE_IN_SEVEN_DAYS',
-                immediateQrCode: { expirationSeconds: VALIDADE_QR_SEGUNDOS, originalValue: VALOR_TESTE },
+                immediateQrCode: { expirationSeconds: VALIDADE_QR_SEGUNDOS, originalValue: valor },
             })
 
             const origem = interno ? (corpo.origem === 'crm_uc' ? 'crm_uc' : 'crm_assinante') : 'app'
@@ -189,7 +202,8 @@ serve(async (req) => {
                 qr_payload: nova.payload,
                 qr_expira_em: new Date(Date.now() + VALIDADE_QR_SEGUNDOS * 1000).toISOString(),
                 conciliacao_id: nova.immediateQrCode?.conciliationIdentifier ?? null,
-                valor_primeira: VALOR_TESTE, inicio_vigencia: inicio,
+                valor_primeira: valor, inicio_vigencia: inicio,
+                consolidated_invoice_id: fatura?.id ?? null,
                 origem, criado_por: auth.userId,
             })
             if (error) {

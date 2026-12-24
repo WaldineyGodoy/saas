@@ -1,6 +1,12 @@
 /** Regras puras do Pix Automático. JS para o vitest do front também testar. */
 
 /**
+ * Trava geral da produção, em código de propósito: nenhuma configuração do
+ * painel cobra de verdade enquanto isto for false.
+ */
+export const PRODUCAO_LIBERADA = false
+
+/**
  * A recorrência começa no dia 1º do mês seguinte à cobrança que o QR paga, para
  * o ciclo mensal coincidir com o mês do vencimento.
  */
