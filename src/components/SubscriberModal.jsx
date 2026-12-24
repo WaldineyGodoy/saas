@@ -20,6 +20,8 @@ import { gerarPdfProcuracaoBase64, paginasProcuracao, ASSINATURA_Y_PROCURACAO } 
 import { CreditCard, Plus, Trash2, History, User, Home, Zap, X, Eye, EyeOff, Key, DollarSign, Calendar, FileText, CheckCircle, Clock, AlertCircle, Ban, TicketCheck, TicketMinus, Download, Loader2, ArrowLeft, Info, RefreshCw, Send, MessageSquare, Paperclip, MessageCircle, Copy, Pencil, Printer, Share2 } from 'lucide-react';
 import ConsumerUnitModal from './ConsumerUnitModal';
 import CancelarAssinanteUCsDialog from './subscriber/CancelarAssinanteUCsDialog';
+import { UC_STATUS_LABEL } from '../lib/etapaAtivacao';
+import { corConcessionaria, proximaLeitura, formatarDiaMes } from '../lib/cardAssinante';
 import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasAtualizadas } from '../lib/cancelamentoAssinante';
 import ContratoAdesao from './ContratoAdesao';
 import ProcuracaoAssinante from './ProcuracaoAssinante';
@@ -75,8 +77,6 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [generating, setGenerating] = useState(false);
     const [showUcModal, setShowUcModal] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
-    const [previewUC, setPreviewUC] = useState(null);
-    const [showPreviewModal, setShowPreviewModal] = useState(false);
     const [editingUC, setEditingUC] = useState(null);
     // Cancelamento com UCs vinculadas: pergunta antes de gravar (cancelar ou transferir).
     const [cancelDialog, setCancelDialog] = useState(null); // { ucs }
@@ -3233,82 +3233,75 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                     case 'success': return { icon: <CheckCircle size={14} />, color: '#15803d', bg: '#dcfce7', label: 'Sucesso' };
                                                     case 'error': return { icon: <AlertCircle size={14} />, color: '#b91c1c', bg: '#fee2e2', label: 'Indisponível' };
                                                     case 'processing': return { icon: <RefreshCw size={14} className="sub-spin" />, color: '#1d4ed8', bg: '#dbeafe', label: 'Lendo...' };
-                                                    default: return { icon: <Clock size={14} />, color: '#475569', bg: '#f1f5f9', label: 'Pendente' };
+                                                    default: return { icon: <Clock size={14} />, color: '#475569', bg: '#f1f5f9', label: 'Leitura pendente' };
                                                 }
                                             };
 
                                             const rStatus = getReadingStatus();
                                             const stColor = getUCStatusColor(uc.status);
 
+                                            const conc = corConcessionaria(uc.concessionaria);
+                                            const proxLeitura = formatarDiaMes(proximaLeitura(uc.dia_leitura));
+                                            const celula = { display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: 0 };
+                                            const rotuloCelula = { fontSize: '0.66rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' };
+                                            const valorCelula = { fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums', minHeight: '1.6rem', display: 'flex', alignItems: 'center' };
+
                                             return (
-                                                <div key={uc.id} style={{ 
-                                                    background: '#ffffff', 
-                                                    padding: '1.15rem 1.25rem', 
-                                                    borderRadius: '14px', 
-                                                    border: '1px solid #e2e8f0', 
-                                                    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
-                                                    display: 'flex', 
-                                                    flexDirection: 'column',
-                                                    gap: '0.85rem',
-                                                    position: 'relative'
+                                                <div key={uc.id} style={{
+                                                    background: '#ffffff', padding: '1.15rem 1.25rem', borderRadius: '14px',
+                                                    border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+                                                    display: 'flex', flexDirection: 'column', gap: '0.85rem'
                                                 }}>
-                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem' }}>
-                                                        <div style={{ flex: 1, minWidth: 0 }}>
-                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.2rem' }}>
-                                                                <span style={{
-                                                                    fontWeight: 800,
-                                                                    color: '#0f172a',
-                                                                    fontSize: '0.96rem',
-                                                                    fontVariantNumeric: 'tabular-nums'
-                                                                }}>
-                                                                    UC {uc.numero_uc}
-                                                                </span>
-                                                                {uc.concessionaria && (
-                                                                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#64748b', background: '#f1f5f9', padding: '0.1rem 0.45rem', borderRadius: '6px' }}>
-                                                                        {uc.concessionaria}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <div style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                                {uc.titular_conta || 'Titular não informado'}
-                                                            </div>
-                                                        </div>
-                                                        <div style={{ 
-                                                            fontSize: '0.68rem', 
-                                                            fontWeight: 800, 
-                                                            color: stColor,
-                                                            background: `${stColor}14`,
-                                                            padding: '0.22rem 0.6rem',
-                                                            borderRadius: '999px',
-                                                            textTransform: 'uppercase',
-                                                            border: `1px solid ${stColor}30`,
-                                                            whiteSpace: 'nowrap'
+                                                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: '0.75rem', rowGap: '0.4rem', alignItems: 'center' }}>
+                                                        <span style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.96rem', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                                                            UC {uc.numero_uc}
+                                                        </span>
+                                                        <span style={{
+                                                            justifySelf: 'end', fontSize: '0.68rem', fontWeight: 800, color: stColor,
+                                                            background: `${stColor}14`, padding: '0.22rem 0.6rem', borderRadius: '999px',
+                                                            textTransform: 'uppercase', border: `1px solid ${stColor}30`, whiteSpace: 'nowrap'
                                                         }}>
-                                                            {uc.status?.replace(/_/g, ' ')}
+                                                            {UC_STATUS_LABEL[uc.status] || uc.status?.replace(/_/g, ' ')}
+                                                        </span>
+                                                        <span style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                            {uc.titular_conta || 'Titular não informado'}
+                                                        </span>
+                                                        {uc.concessionaria ? (
+                                                            <span style={{
+                                                                justifySelf: 'end', fontSize: '0.68rem', fontWeight: 800, color: conc.fg,
+                                                                background: conc.bg, border: `1px solid ${conc.borda}`, padding: '0.22rem 0.6rem',
+                                                                borderRadius: '999px', whiteSpace: 'nowrap'
+                                                            }}>
+                                                                {uc.concessionaria}
+                                                            </span>
+                                                        ) : <span />}
+                                                    </div>
+
+                                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.75rem', padding: '0.7rem 0.85rem', background: '#f8fafc', borderRadius: '10px', border: '1px solid #f1f5f9' }}>
+                                                        <div style={celula}>
+                                                            <span style={rotuloCelula}>Leitura da conta</span>
+                                                            <span title="Situação da leitura automática da conta de energia no portal da concessionária" style={{
+                                                                display: 'inline-flex', alignItems: 'center', gap: '0.3rem', alignSelf: 'flex-start', color: rStatus.color,
+                                                                fontSize: '0.74rem', fontWeight: 700, background: rStatus.bg, padding: '0.25rem 0.5rem', borderRadius: '6px', whiteSpace: 'nowrap'
+                                                            }}>
+                                                                {rStatus.icon}<span>{rStatus.label}</span>
+                                                            </span>
+                                                        </div>
+                                                        <div style={celula}>
+                                                            <span style={rotuloCelula}>Consumo médio</span>
+                                                            <span style={valorCelula}>
+                                                                {uc.consumo_mediano_kwh ? <>{Number(uc.consumo_mediano_kwh).toLocaleString('pt-BR')}<small style={{ fontWeight: 600, color: '#64748b', marginLeft: '0.25rem' }}>kWh</small></> : <span style={{ color: '#94a3b8', fontWeight: 600 }}>--</span>}
+                                                            </span>
+                                                        </div>
+                                                        <div style={celula}>
+                                                            <span style={rotuloCelula}>Próxima leitura</span>
+                                                            <span style={valorCelula}>
+                                                                {proxLeitura ? <>{proxLeitura}<small style={{ fontWeight: 600, color: '#64748b', marginLeft: '0.25rem' }}>dia {uc.dia_leitura}</small></> : <span style={{ color: '#94a3b8', fontWeight: 600, fontSize: '0.78rem' }}>A definir</span>}
+                                                            </span>
                                                         </div>
                                                     </div>
 
-                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.6rem 0.75rem', background: '#f8fafc', borderRadius: '10px', border: '1px solid #f1f5f9' }}>
-                                                        <div style={{ 
-                                                            display: 'inline-flex', 
-                                                            alignItems: 'center', 
-                                                            gap: '0.35rem', 
-                                                            color: rStatus.color,
-                                                            fontSize: '0.75rem',
-                                                            fontWeight: 700,
-                                                            background: rStatus.bg,
-                                                            padding: '0.2rem 0.55rem',
-                                                            borderRadius: '6px'
-                                                        }}>
-                                                            {rStatus.icon}
-                                                            <span>{rStatus.label}</span>
-                                                        </div>
-                                                        <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#475569', fontVariantNumeric: 'tabular-nums' }}>
-                                                            Dia de Leitura: <strong style={{ color: '#0f172a' }}>{uc.dia_leitura || '--'}</strong>
-                                                        </div>
-                                                    </div>
-
-                                                    <div style={{ display: 'flex', gap: '0.45rem', justifyContent: 'flex-end', paddingTop: '0.25rem' }}>
+                                                    <div style={{ display: 'flex', gap: '0.45rem', justifyContent: 'flex-end' }}>
                                                         <button
                                                             type="button"
                                                             onClick={() => {
@@ -3316,38 +3309,15 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                                 setUcModalMode('geral');
                                                                 setShowUcModal(true);
                                                             }}
-                                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.42rem 0.7rem', color: '#1d4ed8', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 700 }}
-                                                            title="Editar Dados da UC"
+                                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.9rem', color: '#ffffff', background: '#1d4ed8', borderRadius: '8px', border: '1px solid #1d4ed8', cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700 }}
+                                                            title="Abrir a Unidade Consumidora"
                                                         >
-                                                            <Pencil size={14} /> Editar
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setPreviewUC(uc);
-                                                                setShowPreviewModal(true);
-                                                            }}
-                                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.42rem 0.7rem', color: '#475569', background: '#f8fafc', borderRadius: '8px', border: '1px solid #cbd5e1', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 700 }}
-                                                            title="Ver Detalhes"
-                                                        >
-                                                            <Eye size={14} /> Detalhes
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setEditingUC(uc);
-                                                                setUcModalMode('tecnico');
-                                                                setShowUcModal(true);
-                                                            }}
-                                                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.42rem 0.7rem', color: '#b45309', background: '#fffbeb', borderRadius: '8px', border: '1px solid #fde68a', cursor: 'pointer', fontSize: '0.76rem', fontWeight: 700 }}
-                                                            title="Dados Técnicos e Comerciais"
-                                                        >
-                                                            <DollarSign size={14} /> Comercial
+                                                            <Pencil size={14} /> Abrir
                                                         </button>
                                                         <button
                                                             type="button"
                                                             onClick={() => handleUnlinkUC(uc.id)}
-                                                            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.42rem 0.55rem', color: '#dc2626', background: '#fef2f2', borderRadius: '8px', border: '1px solid #fecaca', cursor: 'pointer' }}
+                                                            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0.45rem 0.55rem', color: '#dc2626', background: '#fef2f2', borderRadius: '8px', border: '1px solid #fecaca', cursor: 'pointer' }}
                                                             title="Desvincular UC do assinante"
                                                         >
                                                             <Trash2 size={14} />
@@ -4505,88 +4475,6 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                 />
             )}
 
-            {/* UC Detail Preview Modal */}
-            {showPreviewModal && previewUC && (
-                <div style={{
-                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-                    backgroundColor: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(8px)',
-                    display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1200
-                }}>
-                    <div style={{
-                        background: 'white', borderRadius: '16px', width: '95%', maxWidth: '550px',
-                        padding: '2rem', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)',
-                        position: 'relative', maxHeight: '90vh', overflowY: 'auto'
-                    }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid #f1f5f9', paddingBottom: '1rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.8rem' }}>
-                                <div style={{ padding: '0.6rem', background: '#f0f9ff', color: '#0369a1', borderRadius: '10px' }}>
-                                    <Zap size={24} />
-                                </div>
-                                <div>
-                                    <h4 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#1e293b', margin: 0 }}>Detalhes da Unidade Consumidora</h4>
-                                    <p style={{ fontSize: '0.85rem', color: '#64748b', margin: 0 }}>
-                                        UC: <strong>{previewUC.numero_uc}</strong> - {previewUC.titular_conta}
-                                    </p>
-                                </div>
-                            </div>
-                            <button onClick={() => setShowPreviewModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8' }}>
-                                <X size={24} />
-                            </button>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
-                            <div>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Status</label>
-                                <span style={{ fontSize: '0.85rem', padding: '0.2rem 0.6rem', borderRadius: '20px', background: '#f0fdf4', color: '#166534', fontWeight: 600 }}>
-                                    {previewUC.status?.replace('_', ' ').toUpperCase()}
-                                </span>
-                            </div>
-                            <div>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Concessionária</label>
-                                <div style={{ fontSize: '0.95rem', color: '#1e293b', fontWeight: 500 }}>{previewUC.concessionaria}</div>
-                            </div>
-                            <div style={{ gridColumn: '1 / -1' }}>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Identificação na Fatura</label>
-                                <div style={{ fontSize: '0.95rem', color: '#1e293b' }}>{previewUC.titular_conta}</div>
-                            </div>
-                            <div>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Tipo de Ligação</label>
-                                <div style={{ fontSize: '0.95rem', color: '#1e293b', textTransform: 'capitalize' }}>{previewUC.tipo_ligacao || 'Não inf.'}</div>
-                            </div>
-                            <div>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Modalidade</label>
-                                <div style={{ fontSize: '0.95rem', color: '#1e293b' }}>{previewUC.modalidade?.replace(/_/g, ' ') || 'Não inf.'}</div>
-                            </div>
-                            <div>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Consumo Médio</label>
-                                <div style={{ fontSize: '1rem', fontWeight: 700, color: '#059669' }}>{previewUC.consumo_medio_kwh || previewUC.franquia || 0} kWh</div>
-                            </div>
-                            <div>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Vencimento</label>
-                                <div style={{ fontSize: '0.95rem', color: '#1e293b' }}>Dia {previewUC.dia_vencimento || 'N/A'}</div>
-                            </div>
-                            <div style={{ height: '1px', background: '#f1f5f9', gridColumn: '1 / -1' }}></div>
-                            <div style={{ gridColumn: '1 / -1' }}>
-                                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '0.25rem' }}>Endereço da Unidade</label>
-                                <div style={{ fontSize: '0.9rem', color: '#475569', lineHeight: 1.4 }}>
-                                    {previewUC.address?.rua || 'N/A'}{previewUC.address?.numero ? `, ${previewUC.address.numero}` : ''}<br />
-                                    {previewUC.address?.bairro || 'N/A'} - {previewUC.address?.cidade || 'N/A'}/{previewUC.address?.uf || 'N/A'}<br />
-                                    CEP: {previewUC.address?.cep || 'N/A'}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div style={{ marginTop: '2.5rem', display: 'flex', justifyContent: 'flex-end' }}>
-                            <button
-                                onClick={() => setShowPreviewModal(false)}
-                                style={{ padding: '0.7rem 2.5rem', background: 'var(--color-blue)', color: 'white', border: 'none', borderRadius: '8px', fontWeight: 600, cursor: 'pointer' }}
-                            >
-                                Fechar
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
             {/* Hidden wrappers for PDF capture */}
             <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', pointerEvents: 'none' }}>
                 <div ref={hiddenRef}>

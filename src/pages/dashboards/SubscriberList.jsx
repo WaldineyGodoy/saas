@@ -8,6 +8,7 @@ import { etapaDoAssinante } from '../../lib/etapaAtivacao';
 import EtapaAtivacaoTag from '../../components/subscriber/EtapaAtivacaoTag';
 import ConsumerUnitModal from '../../components/ConsumerUnitModal';
 import CancelarAssinanteUCsDialog from '../../components/subscriber/CancelarAssinanteUCsDialog';
+import { franquiaTotalKwh, liderDoAssinante } from '../../lib/cardAssinante';
 import { statusCancelaAssinante, buscarUCsAbertas, cancelarUCsDoAssinante, avisoListasAtualizadas } from '../../lib/cancelamentoAssinante';
 import {
     DndContext,
@@ -49,6 +50,7 @@ export default function SubscriberList() {
     const [pendentes, setPendentes] = useState(() => new Set());
     // UCs de cada assinante (so o status): a fase de quem ja assinou vem delas.
     const [ucsPorAssinante, setUcsPorAssinante] = useState(() => new Map());
+    const [perfis, setPerfis] = useState(() => new Map());
     const etapaDe = (sub) => etapaDoAssinante(sub, { pendentes, ucs: ucsPorAssinante.get(sub.id) });
     const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'asc' });
 
@@ -264,14 +266,22 @@ export default function SubscriberList() {
             setPendentes(new Set((pend || []).map(p => p.signer_id)));
             const { data: ucsStatus } = await supabase
                 .from('consumer_units')
-                .select('subscriber_id, status')
+                .select('subscriber_id, status, franquia, tipo_unidade')
                 .not('subscriber_id', 'is', null);
             const porAssinante = new Map();
             (ucsStatus || []).forEach(u => {
                 if (!porAssinante.has(u.subscriber_id)) porAssinante.set(u.subscriber_id, []);
-                porAssinante.get(u.subscriber_id).push({ status: u.status });
+                porAssinante.get(u.subscriber_id).push({ status: u.status, franquia: u.franquia, tipo_unidade: u.tipo_unidade });
             });
             setUcsPorAssinante(porAssinante);
+            // Líder do assinante: superior do originador (ou o próprio originador).
+            const origIds = [...new Set((data || []).map(s => s.originator_id).filter(Boolean))];
+            if (origIds.length) {
+                const { data: ps } = await supabase.from('profiles').select('id, name, superior_id').in('id', origIds);
+                const supIds = [...new Set((ps || []).map(p => p.superior_id).filter(Boolean))];
+                const { data: sups } = supIds.length ? await supabase.from('profiles').select('id, name, superior_id').in('id', supIds) : { data: [] };
+                setPerfis(new Map([...(ps || []), ...(sups || [])].map(p => [p.id, p])));
+            }
             // Buscar estatísticas após carregar assinantes
             if (data && data.length > 0) {
                 fetchStats(data, monthFilter);
@@ -417,6 +427,8 @@ export default function SubscriberList() {
     };
 
     function KanbanCard({ subscriber, onClick, isOverlay }) {
+        const franquia = franquiaTotalKwh(ucsPorAssinante.get(subscriber.id));
+        const lider = liderDoAssinante(subscriber.originator_id, perfis);
         const {
             attributes,
             listeners,
@@ -459,6 +471,14 @@ export default function SubscriberList() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.8rem', fontSize: '0.75rem', color: 'var(--color-text-light)' }}>
                     <span>{subscriber.cidade}</span>
                     <span>{new Date(subscriber.created_at).toLocaleDateString()}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginTop: '0.6rem', paddingTop: '0.6rem', borderTop: '1px solid #f1f5f9', fontSize: '0.75rem' }}>
+                    <span title="Soma da franquia das UCs vinculadas" style={{ fontWeight: 800, color: '#0f172a', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                        {franquia > 0 ? <>{franquia.toLocaleString('pt-BR')} <small style={{ fontWeight: 600, color: '#64748b' }}>kWh</small></> : <span style={{ color: '#94a3b8', fontWeight: 600 }}>Sem franquia</span>}
+                    </span>
+                    <span title="Líder" style={{ color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                        {lider ? <>Líder: <b style={{ fontWeight: 700 }}>{lider}</b></> : <span style={{ color: '#94a3b8' }}>Sem líder</span>}
+                    </span>
                 </div>
             </div>
         );
