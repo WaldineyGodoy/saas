@@ -10,12 +10,23 @@ export type AutorizacaoPix = {
   qr_expira_em: string | null;
   inicio_vigencia: string | null;
   ativada_em: string | null;
+  /** O pagamento do código caiu, mesmo que o banco tenha recusado o débito. */
+  primeira_paga?: boolean;
+};
+
+/** Fatura consolidada cujo boleto já virou débito no banco. */
+export type DebitoPix = {
+  /** Faturas de UC (invoices.id) cobradas neste débito. */
+  invoice_ids?: string[];
+  vencimento: string | null;
+  situacao: 'agendado' | 'recusado';
 };
 
 export type PixAutomatico = {
   disponivel: boolean;
   ambiente?: 'sandbox' | 'production';
   autorizacao?: AutorizacaoPix | null;
+  debitos?: DebitoPix[];
 };
 
 export type AcaoPix = 'status' | 'criar' | 'sincronizar' | 'cancelar';
@@ -40,6 +51,35 @@ export function estadoPix(a: AutorizacaoPix | null | undefined, agora = new Date
       return a.qr_payload && !(a.qr_expira_em && new Date(a.qr_expira_em) <= agora) ? 'aguardando' : 'vencido';
     default: return 'desligado';
   }
+}
+
+/**
+ * O que o bloco "Pagar fatura" mostra:
+ *   oculto    recurso não liberado, ou nada a dizer;
+ *   oferecer  fatura em aberto e débito desligado: botão para ativar;
+ *   ativo     débito ligado, mas esta fatura ainda se paga por Pix ou boleto;
+ *   agendado  esta fatura será debitada: não oferecer outro pagamento;
+ *   recusado  o banco recusou o débito desta fatura: pagar pela cobrança nova.
+ */
+export type DebitoDaFatura =
+  | { tipo: 'oculto' | 'oferecer' | 'recusado' }
+  | { tipo: 'ativo'; inicio: string | null; seraAgendada: boolean }
+  | { tipo: 'agendado'; vencimento: string | null };
+
+export function debitoDaFatura(
+  pix: PixAutomatico | undefined,
+  fatura: { id: string; vencimento: string | null; emAberto: boolean },
+  agora = new Date(),
+): DebitoDaFatura {
+  if (!pix?.disponivel) return { tipo: 'oculto' };
+  const debito = fatura.emAberto ? pix.debitos?.find((d) => d.invoice_ids?.includes(fatura.id)) : undefined;
+  if (debito?.situacao === 'recusado') return { tipo: 'recusado' };
+  if (debito) return { tipo: 'agendado', vencimento: debito.vencimento ?? fatura.vencimento };
+  if (estadoPix(pix.autorizacao, agora) === 'ativo') {
+    const inicio = pix.autorizacao?.inicio_vigencia ?? null;
+    return { tipo: 'ativo', inicio, seraAgendada: Boolean(fatura.emAberto && fatura.vencimento && inicio && fatura.vencimento.slice(0, 10) >= inicio) };
+  }
+  return { tipo: fatura.emAberto ? 'oferecer' : 'oculto' };
 }
 
 export const rotuloPix = (e: EstadoPix): [string, Tone] => ({

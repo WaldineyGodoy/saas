@@ -141,7 +141,11 @@ export default function PixAutomaticoTela() {
             {estado !== 'desligado' ? <Badge label={rotulo} tone={tom} /> : null}
           </Row>
           {estado === 'recusado' ? (
-            <Text style={texto}>O débito automático não foi ativado. Se você já pagou, o pagamento continua válido. Para tentar de novo, gere outro código.</Text>
+            <Text style={texto}>
+              {aut?.primeira_paga
+                ? 'O seu pagamento foi confirmado, mas o banco não ativou o débito automático. Para tentar de novo, gere outro código.'
+                : 'O débito automático não foi ativado. Se você já pagou, o pagamento continua válido. Para tentar de novo, gere outro código.'}
+            </Text>
           ) : estado === 'vencido' ? (
             <Text style={texto}>O código anterior venceu antes do pagamento. Gere outro para continuar.</Text>
           ) : null}

@@ -4,9 +4,9 @@ import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { usePixAutomatico } from '../lib/api';
+import { useMinhasUcs, usePixAutomatico } from '../lib/api';
 import { fmtBRL, fmtData } from '../lib/format';
-import { estadoPix } from '../lib/pixAutomatico';
+import { debitoDaFatura } from '../lib/pixAutomatico';
 import { faturaStatus } from '../lib/status';
 import type { Fatura } from '../lib/types';
 import { colors, type } from '../theme/tokens';
@@ -22,8 +22,11 @@ export function PagarFatura({ fatura, titulo = 'Pagar fatura' }: { fatura: Fatur
   const [copiado, setCopiado] = useState<string | null>(null);
   const [label, tone] = faturaStatus(fatura.status);
   const pix = usePixAutomatico();
-  const debitoAtivo = Boolean(pix.data?.disponivel) && estadoPix(pix.data?.autorizacao) === 'ativo';
-  const ofereceDebito = Boolean(pix.data?.disponivel) && !debitoAtivo && faturaEmAberto(fatura);
+  const ucs = useMinhasUcs();
+  const aberta = faturaEmAberto(fatura);
+  const debito = debitoDaFatura(pix.data, { id: fatura.id, vencimento: fatura.vencimento, emAberto: aberta });
+  // Boleto já trocado por débito: os códigos e o PDF antigos não valem mais.
+  const trocada = debito.tipo === 'agendado' || debito.tipo === 'recusado';
   const abrirDebito = () => router.push('/energia/pix-automatico');
   const copiar = async (txt: string, qual: string) => {
     await Clipboard.setStringAsync(txt);
@@ -31,7 +34,7 @@ export function PagarFatura({ fatura, titulo = 'Pagar fatura' }: { fatura: Fatur
     setCopiado(qual);
     setTimeout(() => setCopiado(null), 2500);
   };
-  const pdf = fatura.asaas_pdf_storage_url || fatura.asaas_boleto_url;
+  const pdf = trocada ? null : fatura.asaas_pdf_storage_url || fatura.asaas_boleto_url;
 
   return (
     <Card style={{ gap: 12 }}>
@@ -46,30 +49,58 @@ export function PagarFatura({ fatura, titulo = 'Pagar fatura' }: { fatura: Fatur
         </View>
         <Text style={[type.bodySm, { color: colors.inkSecondary }]}>Vencimento {fmtData(fatura.vencimento)}</Text>
       </Row>
-      {ofereceDebito ? <Button label="Pagar com Débito automático" icon="autorenew" onPress={abrirDebito} /> : null}
-      {debitoAtivo ? (
-        <Pressable accessibilityRole="button" accessibilityHint="Abre o débito automático" onPress={abrirDebito}
-          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, opacity: pressed ? 0.82 : 1 })}>
-          <Icon name="check-circle" color={colors.statusVerified} />
-          <View style={{ flex: 1 }}>
-            <Text style={[type.headlineSm, { color: colors.onSurface, fontSize: 15 }]}>Débito automático ativo</Text>
-            <Text style={[type.bodySm, { color: colors.inkSecondary }]}>{`Para vencimentos a partir de ${fmtData(pix.data?.autorizacao?.inicio_vigencia)}`}</Text>
-          </View>
-          <Icon name="chevron-right" color={colors.inkMuted} />
-        </Pressable>
+      {debito.tipo === 'oferecer' ? (
+        <View style={{ gap: 6 }}>
+          <Button label="Pagar com Débito automático" icon="autorenew" onPress={abrirDebito} />
+          {(ucs.data?.length ?? 0) > 1 ? (
+            <Text style={[type.bodySm, { color: colors.inkSecondary }]}>O débito é um só por mês e soma as faturas de todas as suas UCs.</Text>
+          ) : null}
+        </View>
       ) : null}
-      {faturaEmAberto(fatura) && fatura.pix_string ? (
-        <Button label={copiado === 'pix' ? 'PIX copiado!' : 'Copiar PIX copia e cola'} icon="qr-code-2" variant={ofereceDebito ? 'secondary' : 'primary'} onPress={() => copiar(fatura.pix_string!, 'pix')} />
+      {debito.tipo === 'agendado' ? (
+        <LinhaDebito titulo={`Débito automático em ${fmtData(debito.vencimento)}`} texto="Você não precisa fazer nada. Deixe saldo na conta do banco." onPress={abrirDebito} />
       ) : null}
-      {faturaEmAberto(fatura) && fatura.linha_digitavel ? (
+      {debito.tipo === 'ativo' ? (
+        <LinhaDebito titulo="Débito automático ativo" onPress={abrirDebito}
+          texto={debito.seraAgendada ? 'Esta fatura será agendada mais perto do vencimento.' : `Para vencimentos a partir de ${fmtData(debito.inicio)}`} />
+      ) : null}
+      {debito.tipo === 'recusado' ? (
+        <>
+          <Text style={[type.bodySm, { color: colors.onSurface }]}>O banco não fez o débito automático desta fatura. Pague por Pix para não atrasar.</Text>
+          {fatura.asaas_boleto_url ? (
+            <Button label="Pagar por Pix" icon="qr-code-2" onPress={() => WebBrowser.openBrowserAsync(fatura.asaas_boleto_url!)} />
+          ) : (
+            <Text style={[type.bodySm, { color: colors.inkSecondary }]}>A cobrança ainda não apareceu aqui. Fale com a B2W na aba Mais.</Text>
+          )}
+        </>
+      ) : null}
+      {aberta && !trocada && fatura.pix_string ? (
+        <Button label={copiado === 'pix' ? 'PIX copiado!' : 'Copiar PIX copia e cola'} icon="qr-code-2" variant={debito.tipo === 'oferecer' ? 'secondary' : 'primary'} onPress={() => copiar(fatura.pix_string!, 'pix')} />
+      ) : null}
+      {aberta && !trocada && fatura.linha_digitavel ? (
         <Button label={copiado === 'linha' ? 'Código copiado!' : 'Copiar código do boleto'} icon="content-copy" variant="secondary" onPress={() => copiar(fatura.linha_digitavel!, 'linha')} />
       ) : null}
       {pdf ? (
         <Button label="Baixar fatura PDF / 2ª via" icon="download" variant="ghost" onPress={() => WebBrowser.openBrowserAsync(pdf)} />
       ) : null}
-      {faturaEmAberto(fatura) && !fatura.pix_string && !fatura.linha_digitavel && !pdf ? (
+      {aberta && !trocada && !fatura.pix_string && !fatura.linha_digitavel && !pdf ? (
         <Text style={[type.bodySm, { color: colors.inkSecondary }]}>O boleto desta fatura ainda está sendo emitido. Ele aparece aqui assim que ficar pronto.</Text>
       ) : null}
     </Card>
+  );
+}
+
+/** Situação do débito automático dentro do bloco; toca para ver ou cancelar. */
+function LinhaDebito({ titulo, texto, onPress }: { titulo: string; texto: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityHint="Abre o débito automático" onPress={onPress}
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, opacity: pressed ? 0.82 : 1 })}>
+      <Icon name="check-circle" color={colors.statusVerified} />
+      <View style={{ flex: 1 }}>
+        <Text style={[type.headlineSm, { color: colors.onSurface, fontSize: 15 }]}>{titulo}</Text>
+        <Text style={[type.bodySm, { color: colors.inkSecondary }]}>{texto}</Text>
+      </View>
+      <Icon name="chevron-right" color={colors.inkMuted} />
+    </Pressable>
   );
 }
