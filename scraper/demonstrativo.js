@@ -10,7 +10,12 @@
 const fs = require('fs');
 const path = require('path');
 
-const PORTAL = 'https://app.b2wenergia.com.br';
+const PORTAL = 'https://apps.b2wenergia.com.br';
+const CANAIS = [
+    ['WhatsApp', '31 99536-7744', 'https://wa.me/5531995367744'],
+    ['Instagram', '@b2wenergia', 'https://www.instagram.com/b2wenergia'],
+    ['Site', 'b2wenergia.com.br', 'https://b2wenergia.com.br'],
+];
 
 const embutir = (arquivo, tipo) =>
     `data:${tipo};base64,${fs.readFileSync(path.join(__dirname, 'marca', arquivo)).toString('base64')}`;
@@ -87,7 +92,7 @@ function avisoPagamento({ modo, vencimento, valor, link }) {
  * refaz a conta a partir de `consumo_kwh × tarifa`, e por isso mostra zero
  * quando a tarifa da UC está zerada, com o boleto cobrando o valor certo.
  */
-function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, branding = {}, modo, link }) {
+function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, branding = {}, modo, link, espaco = 0 }) {
     const consolidado = demonstrativos.length > 1;
     const economiaTotal = demonstrativos.reduce((s, d) => s + Number(d.desconto || 0), 0);
     const aviso = avisoPagamento({ modo, vencimento, valor: total, link });
@@ -166,9 +171,9 @@ function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, 
     .resumo .total .numero { font-weight:800; font-size:27px; line-height:1.05; letter-spacing:-.02em; }
     .resumo .economia { background:#065F46; }
     .resumo .economia span { color:#D1FAE5; }
-    .aviso { background:#FEF2EE; border:1px solid #FBBCA3; border-radius:12px; padding:13px 18px; margin-bottom:14px; }
-    .aviso h2 { font-size:14px; font-weight:700; color:#A62D10; margin-bottom:2px; }
-    .aviso p { font-size:12px; color:#2E2B26; max-width:78ch; }
+    .aviso { background:#FEF2EE; border:1px solid #FBBCA3; border-radius:12px; padding:18px 22px; margin-bottom:16px; }
+    .aviso h2 { font-size:18px; font-weight:700; color:#A62D10; margin-bottom:4px; }
+    .aviso p { font-size:13px; color:#2E2B26; max-width:78ch; }
     .aviso a { color:#A62D10; font-weight:600; }
     .uc { border:1px solid #D1CFCB; border-radius:12px; padding:13px 18px 12px; margin-bottom:10px; break-inside:avoid; }
     .uc header { display:flex; justify-content:space-between; gap:16px; margin-bottom:9px; }
@@ -183,9 +188,15 @@ function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, 
     .r { text-align:right; }
     .desconto td { color:#047857; font-weight:600; }
     .leitura { color:#6E6A62; font-size:10px; margin-top:8px; }
-    .rodape { margin-top:14px; color:#47433C; font-size:10px; display:flex; justify-content:space-between; }
-    .rodape b { color:#A62D10; font-weight:600; }
-</style></head><body>
+    .folha { min-height:268mm; display:flex; flex-direction:column; }
+    .rodape { margin-top:auto; padding-top:calc(14px + ${espaco}mm); break-inside:avoid; color:#47433C; }
+    .rodape a { color:#A62D10; font-weight:600; text-decoration:none; }
+    .linha { display:flex; justify-content:space-between; font-size:10px; }
+    .canais { display:grid; grid-template-columns:1.5fr 1fr 1fr 1fr; align-items:center; margin-top:10px;
+              padding-top:12px; border-top:1px solid #D1CFCB; font-size:11px; }
+    .canais strong { font:700 12px/1.35 Manrope, Arial, sans-serif; color:#0D0D0D; }
+    .canais span { display:block; font-size:10px; color:#6E6A62; }
+</style></head><body><div class="folha"><main>
 
 <div class="top">
     <img src="${embutir('logo-b2w-energia.png', 'image/png')}" alt="${escapar(branding.company_name || 'B2W Energia')}">
@@ -203,17 +214,47 @@ function montarHtml({ demonstrativos, assinante, referencia, vencimento, total, 
     <div class="economia"><span>Você economizou</span><div class="numero">${moeda(economiaTotal)}</div></div>
 </div>
 
-${aviso ? `<div class="aviso"><h2>${escapar(aviso.titulo)}</h2><p>${escapar(aviso.texto)}${
-    aviso.link ? ` <a href="${escapar(aviso.link)}">${escapar(aviso.link)}</a>` : ''}</p></div>` : ''}
-
 ${demonstrativos.map(bloco).join('')}
+</main>
 
-<div class="rodape">
-    <span>Acompanhe sua economia em <b>${PORTAL.replace('https://', '')}</b></span>
-    <span>${aviso ? 'Conta da concessionária' : 'Boleto e conta da concessionária'} nas páginas seguintes</span>
-</div>
+<footer class="rodape">
+    ${aviso ? `<div class="aviso"><h2>${escapar(aviso.titulo)}</h2><p>${escapar(aviso.texto)}${
+        aviso.link ? ` <a href="${escapar(aviso.link)}">${escapar(aviso.link)}</a>` : ''}</p></div>` : ''}
+    <div class="linha">
+        <span>Acompanhe sua economia em <a href="${PORTAL}">${PORTAL.replace('https://', '')}</a></span>
+        <span>${aviso ? 'Conta da concessionária' : 'Boleto e conta da concessionária'} nas páginas seguintes</span>
+    </div>
+    <div class="canais">
+        <strong>Fale com a gente e<br>siga nas redes sociais</strong>
+        ${CANAIS.map(([nome, texto, url]) => `<div><span>${nome}</span><a href="${url}">${texto}</a></div>`).join('')}
+    </div>
+</footer>
 
-</body></html>`;
+</div></body></html>`;
+}
+
+/**
+ * Página do navegador → PDF, com o rodapé no pé da última folha.
+ *
+ * Em folha única o CSS resolve. Com mais, só imprimindo se sabe quanto sobrou na
+ * última: procura o maior espaço que ainda não cria uma folha nova.
+ */
+async function gerarPdf(pagina, dados) {
+    const imprimir = async (espaco) => {
+        await pagina.setContent(montarHtml({ ...dados, espaco }), { waitUntil: 'load' });
+        const pdf = await pagina.pdf({ format: 'A4', printBackground: true });
+        return { pdf, folhas: (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length };
+    };
+    const base = await imprimir(0);
+    let melhor = base;
+    if (base.folhas > 1) {
+        for (let cabe = 0, naoCabe = 256; naoCabe - cabe > 2;) {
+            const meio = (cabe + naoCabe) / 2;
+            const teste = await imprimir(meio);
+            if (teste.folhas === base.folhas) { melhor = teste; cabe = meio; } else naoCabe = meio;
+        }
+    }
+    return melhor.pdf;
 }
 
 // ---------------------------------------------------------------- mensagens
@@ -277,7 +318,10 @@ function emailSemBoleto({ assinante, vencimento, valor, modo, link, logoUrl }) {
 <tr><td style="padding:20px 32px 32px;font-size:15px;line-height:1.55;color:#47433C">
 O demonstrativo e a conta da concessionária estão no PDF em anexo. Acompanhe sua economia em
 <a href="${PORTAL}" style="color:#A62D10">${PORTAL.replace('https://', '')}</a>.</td></tr>
+<tr><td style="padding:20px 32px 28px;border-top:1px solid #E8E7E5;font-size:14px;line-height:1.7;color:#47433C">
+<b style="color:#0D0D0D">Fale com a gente e siga nas redes sociais</b><br>
+${CANAIS.map(([nome, texto, url]) => `${nome}: <a href="${url}" style="color:#A62D10">${texto}</a>`).join('<br>')}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 
-module.exports = { montarHtml, textoWhatsapp, emailSemBoleto, moeda, dataBR, PORTAL };
+module.exports = { montarHtml, gerarPdf, textoWhatsapp, emailSemBoleto, moeda, dataBR, PORTAL };

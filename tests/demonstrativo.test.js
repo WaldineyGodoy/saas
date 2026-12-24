@@ -10,7 +10,7 @@ describe('fatura do assinante', () => {
     it('leva a logo embutida e escapa o que veio do banco', () => {
         expect(pdf()).toContain('data:image/png;base64,');
         expect(pdf()).toContain('A &amp; &lt;B&gt;');
-        expect(pdf()).not.toMatch(/https?:\/\/(?!app\.)/);
+        expect(pdf()).not.toMatch(/https?:\/\/(?!apps\.|wa\.me|www\.instagram\.|b2wenergia\.com\.br)/);
     });
     it('sem débito, continua falando de boleto', () => {
         expect(pdf()).toContain('Boleto e conta da concessionária');

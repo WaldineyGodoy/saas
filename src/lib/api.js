@@ -397,7 +397,7 @@ Segue em anexo o PDF completo (Demonstrativo + Boleto). 📄
 
 
 Clique no link abaixo para acessar nosso portal e veja o quanto economizou esse mês.
-https://app.b2wenergia.com.br
+https://apps.b2wenergia.com.br
 
 
 *${companyName}* ☀️`;

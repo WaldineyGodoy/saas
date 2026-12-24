@@ -40,7 +40,7 @@
 const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config();
-const { montarHtml, textoWhatsapp, emailSemBoleto, moeda, dataBR } = require('./demonstrativo');
+const { montarHtml, gerarPdf, textoWhatsapp, emailSemBoleto, moeda, dataBR } = require('./demonstrativo');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 
@@ -157,20 +157,16 @@ async function enviarUm(item, navegador, contexto) {
     const pagina = await navegador.newPage();
     let demonstrativoBase64;
     try {
-        await pagina.setContent(
-            montarHtml({
-                demonstrativos,
-                assinante: item.subscriber_name,
-                referencia: item.referencia,
-                vencimento: item.vencimento,
-                total: item.valor,
-                branding,
-                modo,
-                link: item.boleto_url,
-            }),
-            { waitUntil: 'load' }
-        );
-        const pdf = await pagina.pdf({ format: 'A4', printBackground: true });
+        const pdf = await gerarPdf(pagina, {
+            demonstrativos,
+            assinante: item.subscriber_name,
+            referencia: item.referencia,
+            vencimento: item.vencimento,
+            total: item.valor,
+            branding,
+            modo,
+            link: item.boleto_url,
+        });
         demonstrativoBase64 = pdf.toString('base64');
     } finally {
         await pagina.close();
