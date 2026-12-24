@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useUI } from '../contexts/UIContext';
 import ConvidarAppButton from './ConvidarAppButton';
+import PixAutomatico from './PixAutomatico';
 import TornarParceiroPower from './subscriber/TornarParceiroPower';
 import { useBranding } from '../contexts/BrandingContext';
 import { fetchAddressByCep, fetchCpfCnpjData, consultarCpf, createAsaasCharge, manageAsaasCustomer, mergePdf, sendCombinedNotification, sendWhatsapp, createAutentiqueDocument, cancelAutentiqueDocument, shortenLink, cancelAsaasCharge, salvarSenhaPortal, semSenha } from '../lib/api';
@@ -3370,6 +3371,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                         {/* ==================== ABA: FATURAS ==================== */}
                         {activeTab === 'faturas' && (
                             <div style={{ animation: 'subFadeIn 0.2s ease-out', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                                {subscriber?.id && ehPapelInterno(profile?.role) && <PixAutomatico subscriberId={subscriber.id} />}
                                 {/* Barra Executiva de Faturamento e Saldos */}
                                 <div style={{
                                     ...subCardStyle,
