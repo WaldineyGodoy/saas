@@ -30,7 +30,7 @@ export const FAQ_ASSINANTES = `## Pergunta: Como funciona a Energia por Assinatu
 ## Resposta: Pix aparece na hora ou em poucos minutos. Boleto leva até três dias úteis para compensar no banco. Se passar desse prazo e ainda aparecer em aberto, eu registro um pedido para a equipe conferir o pagamento.
 
 ## Pergunta: Minha fatura venceu. O que acontece?
-## Resposta: O boleto atualizado, com juros e multa, pode ser pago pelo link da fatura, e o Pix e a linha digitável ficam disponíveis no app e no site. Com o atraso, a B2W manda lembretes. Atrasos longos podem levar à suspensão do desconto, ao envio para cobrança e ao cancelamento do benefício na unidade. Se precisar de ajuda para regularizar, eu registro um pedido de parcelamento para a equipe avaliar.
+## Resposta: O boleto pode ser pago pelo link da fatura, e vale o valor que aparece ao abrir o link. O Pix e a linha digitável ficam disponíveis no app e no site. Com o atraso, a B2W manda lembretes. Atrasos longos podem levar à suspensão do desconto, ao envio para cobrança e ao cancelamento do benefício na unidade. Se precisar de ajuda para regularizar, eu registro um pedido de parcelamento para a equipe avaliar.
 
 ## Pergunta: Posso parcelar uma fatura em atraso?
 ## Resposta: O parcelamento é avaliado pela equipe. Eu registro o pedido com o número de parcelas que você quer e a equipe retorna em até dois dias úteis com a proposta.

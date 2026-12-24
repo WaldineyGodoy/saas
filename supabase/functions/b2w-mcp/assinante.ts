@@ -60,7 +60,7 @@ export const FERRAMENTAS_ASSINANTE = [
             'do titular (b2w_assinante deu assinante=true), passe fatura_id. Se não é, passe cpf_cnpj do titular e ' +
             'numero_uc: volta só pagamento das faturas em aberto (até 3), sem detalhamento. ok=false com motivo: ' +
             'fatura_nao_e_deste_titular, dados_incompletos, nao_confere (CPF/CNPJ ou UC não batem) ou bloqueado ' +
-            '(3 tentativas erradas na última hora: passe para a equipe). vencida=true: avise que pode haver juros e multa.',
+            '(3 tentativas erradas na última hora: passe para a equipe). vencida=true: a fatura está em aberto e já passou do vencimento.',
         inputSchema: {
             type: 'object',
             properties: {
