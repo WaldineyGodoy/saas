@@ -111,8 +111,29 @@ serve(async (req) => {
             motivo_encerramento: a.motivo_encerramento, criada_em: a.created_at,
             primeira_paga: !!a.primeira_paga_em,
         }
-        const devolver = async (extra = {}) =>
-            resposta({ success: true, disponivel: true, ambiente, autorizacao: publico(await atual()), ...extra })
+        // Faturas cujo boleto já virou débito: o app deixa de oferecer boleto nelas.
+        const debitos = async (a: any) => {
+            if (!a || sandbox) return []
+            const { data, error } = await supabase.from('pix_automatico_trocas')
+                .select('payment_novo, consolidated_invoices!inner(id, due_date, total_value, status)')
+                .eq('autorizacao_id', a.id).eq('situacao', 'feita').eq('tipo', 'recorrente')
+                .eq('consolidated_invoices.status', 'pending')
+            if (error) throw new Error(`leitura dos débitos: ${error.message}`)
+            const { data: ordens, error: ordErr } = await supabase.from('pix_automatico_instrucoes')
+                .select('asaas_payment_id, status').eq('autorizacao_id', a.id).order('created_at')
+            if (ordErr) throw new Error(`leitura das ordens de débito: ${ordErr.message}`)
+            const ordem = new Map((ordens || []).map((o: any) => [o.asaas_payment_id, o.status]))
+            return (data || []).map((t: any) => ({
+                consolidated_invoice_id: t.consolidated_invoices.id, vencimento: t.consolidated_invoices.due_date,
+                valor: Number(t.consolidated_invoices.total_value),
+                // Recusado ou cancelado pelo banco: o assinante precisa pagar de outro jeito.
+                situacao: ['REFUSED', 'CANCELLED'].includes(ordem.get(t.payment_novo)) ? 'recusado' : 'agendado',
+            }))
+        }
+        const devolver = async (extra = {}) => {
+            const a = await atual()
+            return resposta({ success: true, disponivel: true, ambiente, autorizacao: publico(a), debitos: await debitos(a), ...extra })
+        }
 
         const sincronizar = async (a: any) => {
             const r = await asaas('GET', `/pix/automatic/authorizations/${encodeURIComponent(a.asaas_authorization_id)}`)
