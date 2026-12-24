@@ -181,7 +181,7 @@ export const demoRpc = (fn: string, args?: Record<string, unknown>): unknown => 
 };
 
 // Pix Automático simulado: gerar, "pagar" (a segunda conferência confirma) e cancelar.
-let pixDemo: PixAutomatico = { disponivel: true, ambiente: 'producao', autorizacao: null };
+let pixDemo: PixAutomatico = { disponivel: true, ambiente: 'production', autorizacao: null };
 let conferencias = 0;
 export const demoPix = async (acao: AcaoPix): Promise<PixAutomatico> => {
   const emDias = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();

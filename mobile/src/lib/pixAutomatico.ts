@@ -14,7 +14,7 @@ export type AutorizacaoPix = {
 
 export type PixAutomatico = {
   disponivel: boolean;
-  ambiente?: 'sandbox' | 'producao';
+  ambiente?: 'sandbox' | 'production';
   autorizacao?: AutorizacaoPix | null;
 };
 
