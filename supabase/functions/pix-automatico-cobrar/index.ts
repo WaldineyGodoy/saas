@@ -3,12 +3,15 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.0"
 import { requireAdmin } from "../_shared/auth.ts"
 import { corsHeaders } from "../_shared/cors.ts"
 import { PRODUCAO_LIBERADA } from "../_shared/pix-automatico.js"
+import { chamarAsaas } from "../_shared/pix-automatico-asaas.js"
+import { cancelarQrs } from "../_shared/pix-automatico-qr.js"
 import { trocarBoletoPorPix } from "../_shared/pix-automatico-troca.js"
 import { decidirPendencia, textoDoAviso, tratarPendencia } from "../_shared/pix-automatico-retentativa.js"
 
 /**
  * Rotina diária do Pix Automático: troca o boleto pelo débito de quem autorizou
- * e cuida dos débitos recusados (nova tentativa ou link para pagar).
+ * e cuida dos débitos recusados (nova tentativa ou link para pagar). Também
+ * cancela o QR Code que sobrou de fatura já quitada, se o webhook não cancelou.
  *
  * O emissor e o create-asaas-charge não mudam: o boleto sai como sempre. Aqui,
  * quando o vencimento entra na janela da Asaas (2 a 10 dias úteis), o boleto do
@@ -47,6 +50,7 @@ serve(async (req) => {
             const pendencias = await rpc('fn_pix_automatico_pendencias') || []
             return resposta({
                 success: true, aplicado: false, fila,
+                qrs: await rpc('fn_pix_automatico_qrs_quitados') || [],
                 pendencias: pendencias.map((p: any) => ({ consolidada: p.consolidated_invoice_id, ...decidirPendencia(p) })),
             })
         }
@@ -56,19 +60,7 @@ serve(async (req) => {
             .select('api_key, endpoint_url, environment').eq('service_name', 'financial_api').single()
         if (error || cfg?.environment !== 'production' || !cfg.api_key) throw new Error('A Asaas não está em produção.')
 
-        const asaas = async (metodo: string, caminho: string, body?: unknown) => {
-            const r = await fetch(`${cfg.endpoint_url}${caminho}`, {
-                method: metodo,
-                headers: { 'Content-Type': 'application/json', 'User-Agent': 'crm', access_token: cfg.api_key },
-                body: body ? JSON.stringify(body) : undefined,
-            })
-            const d = await r.json().catch(() => null)
-            if (!r.ok || !d || d.errors) {
-                throw Object.assign(new Error(d?.errors?.[0]?.description || `Asaas respondeu ${r.status}`), { status: r.status })
-            }
-            return d
-        }
-
+        const asaas = chamarAsaas(cfg)
         const ok = ({ data, error }: any) => { if (error) throw new Error(error.message); return data }
         const historico = async (p: any, content: string) => {
             await supabase.from('crm_history').insert({
@@ -117,6 +109,8 @@ serve(async (req) => {
             registrarOrdem: (ordem: any) => rpc('fn_pix_automatico_evento', { p_evento: { paymentInstruction: ordem } }),
         }
 
+        const qrs = await cancelarQrs({ asaas, rpc, lista: await rpc('fn_pix_automatico_qrs_quitados') || [] })
+
         const resultados = []
         for (const item of fila) {
             // Um assinante com problema não pode parar os outros.
@@ -149,7 +143,7 @@ serve(async (req) => {
                 debitos.push({ consolidada: p.consolidated_invoice_id, acao: 'erro', motivo: (e as Error).message })
             }
         }
-        return resposta({ success: true, aplicado: true, resultados, debitos })
+        return resposta({ success: true, aplicado: true, qrs, resultados, debitos })
     } catch (e) {
         console.error('pix-automatico-cobrar', (e as Error).message)
         return resposta({ success: false, error: (e as Error).message }, 500)

@@ -20,7 +20,7 @@ async function carregar(arquivo) {
 
 const CONFIG = { service_name: 'financial_api', environment: 'production', secret_key: 'REAL', sandbox_secret_key: 'TESTE', api_key: 'k', endpoint_url: 'https://asaas', variables: {} };
 
-async function rodar(codigo, evento, token, { tabelas = {}, rpcs = {}, erroRpc } = {}) {
+async function rodar(codigo, evento, token, { tabelas = {}, rpcs = {}, erroRpc, respostas = {} } = {}) {
     const escritas = [];
     const dados = { integrations_config: [CONFIG], ...structuredClone(tabelas) };
     const cliente = () => ({
@@ -45,7 +45,7 @@ async function rodar(codigo, evento, token, { tabelas = {}, rpcs = {}, erroRpc }
         },
     });
     let handler;
-    const fetchFalso = async (url, o) => { escritas.push(['fetch', o?.method, url]); return new Response('{}'); };
+    const fetchFalso = async (url, o) => { escritas.push(['fetch', o?.method, url]); return new Response(JSON.stringify(respostas[url] || {})); };
     const mudo = { log() {}, warn() {}, error() {} };
     new Function('globalThis', 'Deno', 'fetch', 'console', codigo)(
         { __serve: (h) => { handler = h; }, __cliente: cliente }, { env: { get: () => 'x' } }, fetchFalso, mudo);
@@ -67,10 +67,26 @@ const tabelas = {
 const novo = await carregar('supabase/functions/asaas-webhook/index.ts');
 
 describe('asaas-webhook', () => {
-    it('boleto real pago baixa a consolidada e as faturas, sem passar pelo Pix Automático', async () => {
+    it('boleto real pago baixa a consolidada e as faturas, e só pergunta se sobrou QR', async () => {
         const r = await rodar(novo, { event: 'PAYMENT_RECEIVED', payment: { id: 'bol', value: 10, pixQrCodeId: 'q' } }, 'REAL', { tabelas });
         expect(r.status).toBe(200);
-        expect(r.escritas.map((e) => e.slice(0, 2).join(':'))).toEqual(['update:consolidated_invoices', 'update:invoices', 'rpc:register_consolidated_fee']);
+        expect(r.escritas.map((e) => e.slice(0, 2).join(':'))).toEqual(['update:consolidated_invoices', 'update:invoices', 'rpc:register_consolidated_fee', 'rpc:fn_pix_automatico_qrs_quitados']);
+    });
+
+    it('fatura paga pelo boleto cancela o QR que sobrou, depois da baixa', async () => {
+        const r = await rodar(novo, { event: 'PAYMENT_RECEIVED', payment: { id: 'bol', value: 10 } }, 'REAL', {
+            tabelas, rpcs: { fn_pix_automatico_qrs_quitados: () => [{ id: 'a', asaas_authorization_id: 'aut', conciliacao_id: 'q' }] },
+            respostas: { 'https://asaas/pix/automatic/authorizations/aut': { status: 'CREATED' } },
+        });
+        expect(r.status).toBe(200);
+        const passos = r.escritas.map((e) => e.slice(0, 3).filter((x) => typeof x === 'string').join(' '));
+        expect(passos.indexOf('fetch DELETE https://asaas/pix/automatic/authorizations/aut')).toBeGreaterThan(passos.indexOf('update invoices'));
+    });
+
+    it('falha ao procurar QR não derruba a baixa do boleto', async () => {
+        const r = await rodar(novo, { event: 'PAYMENT_RECEIVED', payment: { id: 'bol', value: 10 } }, 'REAL', { tabelas, erroRpc: 'caiu' });
+        expect(r.status).toBe(200);
+        expect(r.escritas).toContainEqual(['update', 'consolidated_invoices', { status: 'paid' }, [['id', 'con']]]);
     });
 
     it.each(['PAYMENT_RECEIVED', 'PAYMENT_DELETED', 'PAYMENT_OVERDUE', 'TRANSFER_FAILED', 'BILL_PAID'])(

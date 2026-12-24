@@ -1,6 +1,8 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from "npm:@supabase/supabase-js@2.45.0"
+import { cancelarQrs } from "../_shared/pix-automatico-qr.js"
+import { chamarAsaas } from "../_shared/pix-automatico-asaas.js"
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -291,6 +293,18 @@ serve(async (req) => {
                         p_is_sandbox: finConfig.environment === 'sandbox'
                     });
                 }
+            }
+        }
+
+        // Fatura paga pelo boleto: o QR do Pix Automático dela não pode seguir
+        // valendo, senão o assinante paga duas vezes. Erro aqui não segura a baixa.
+        if (isConsolidated && ['PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED'].includes(event)) {
+            const orfaos = await pixAutomatico('fn_pix_automatico_qrs_quitados', {
+                p_consolidada: invoicesToProcess[0]?.consolidated_invoice_id
+            });
+            if (orfaos?.length) {
+                const r = await cancelarQrs({ asaas: chamarAsaas(finConfig), rpc: pixAutomatico, lista: orfaos });
+                console.log('[Asaas Webhook] QR do Pix Automatico:', JSON.stringify(r));
             }
         }
 
