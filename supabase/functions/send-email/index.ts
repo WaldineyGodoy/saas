@@ -217,8 +217,8 @@ serve(async (req) => {
 
                                         <!-- CTA Button -->
                                         <div style="text-align: center; padding-top: 20px;">
-                                            <a href="https://app.b2wenergia.com.br" style="background-color: #FF6600; color: #ffffff; padding: 18px 40px; border-radius: 30px; text-decoration: none; font-weight: bold; font-size: 18px; display: inline-block; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">Acessar minha conta</a>
-                                            <p style="margin-top: 15px; font-size: 14px; color: #94a3b8;">Ou acesse: <span style="color: #003366; font-weight: bold;">app.b2wenergia.com.br</span></p>
+                                            <a href="https://apps.b2wenergia.com.br" style="background-color: #FF6600; color: #ffffff; padding: 18px 40px; border-radius: 30px; text-decoration: none; font-weight: bold; font-size: 18px; display: inline-block; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">Acessar minha conta</a>
+                                            <p style="margin-top: 15px; font-size: 14px; color: #94a3b8;">Ou acesse: <span style="color: #003366; font-weight: bold;">apps.b2wenergia.com.br</span></p>
                                         </div>
 
                                     </td>
