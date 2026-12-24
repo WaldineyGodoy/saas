@@ -15,13 +15,14 @@ export function avisar(titulo: string, mensagem?: string) {
   Alert.alert(titulo, mensagem);
 }
 
-export function confirmar(titulo: string, mensagem: string, acao: string, aoConfirmar: () => void) {
+/** `recusa`: troque quando a própria ação é cancelar algo, para não haver dois "Cancelar". */
+export function confirmar(titulo: string, mensagem: string, acao: string, aoConfirmar: () => void, recusa = 'Cancelar') {
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && window.confirm(`${titulo}\n\n${mensagem}`)) aoConfirmar();
     return;
   }
   Alert.alert(titulo, mensagem, [
-    { text: 'Cancelar', style: 'cancel' },
+    { text: recusa, style: 'cancel' },
     { text: acao, style: 'destructive', onPress: aoConfirmar },
   ]);
 }

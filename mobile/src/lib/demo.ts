@@ -1,6 +1,7 @@
 // Modo demonstracao (EXPO_PUBLIC_DEMO=1): app inteiro com os dados de exemplo
 // das telas do Stitch, sem login nem banco. Serve para revisar layout e para
 // demo comercial. Nunca ligar em build de loja.
+import type { AcaoPix, PixAutomatico } from './pixAutomatico';
 import type { Fatura, Indicado, MeuEletroposto, Perfil, Producao, UcResumo, UsinaResumo } from './types';
 
 export const DEMO = process.env.EXPO_PUBLIC_DEMO === '1';
@@ -177,4 +178,24 @@ export const demoRpc = (fn: string, args?: Record<string, unknown>): unknown => 
     ];
     default: return null;
   }
+};
+
+// Pix Automático simulado: gerar, "pagar" (a segunda conferência confirma) e cancelar.
+let pixDemo: PixAutomatico = { disponivel: true, ambiente: 'producao', autorizacao: null };
+let conferencias = 0;
+export const demoPix = async (acao: AcaoPix): Promise<PixAutomatico> => {
+  const emDias = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+  const a = pixDemo.autorizacao;
+  if (acao === 'criar') {
+    conferencias = 0;
+    pixDemo = { ...pixDemo, autorizacao: {
+      id: 'pix-demo', status: 'CREATED', valor_primeira: 1512.4, qr_payload: '00020126580014br.gov.bcb.pix0136b2w-demo-automatico5204000053039865802BR',
+      qr_expira_em: emDias(3), inicio_vigencia: emDias(30).slice(0, 10), ativada_em: null,
+    } };
+  } else if (acao === 'sincronizar' && a?.status === 'CREATED' && ++conferencias > 1) {
+    pixDemo = { ...pixDemo, autorizacao: { ...a, status: 'ACTIVE', qr_payload: null, ativada_em: emDias(0) } };
+  } else if (acao === 'cancelar' && a) {
+    pixDemo = { ...pixDemo, autorizacao: { ...a, status: 'CANCELLED', qr_payload: null } };
+  }
+  return pixDemo;
 };

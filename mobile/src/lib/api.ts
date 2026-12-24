@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import type { DocumentoAssinar } from './assinatura';
 import type { ClienteEquipe, ParceiroEquipe } from './equipe';
 import { bytesDoBase64 } from './captura';
-import { DEMO, demoRpc } from './demo';
+import { DEMO, demoPix, demoRpc } from './demo';
 import type { ExtratoParceiro } from './extrato';
+import { estadoPix, type AcaoPix, type PixAutomatico } from './pixAutomatico';
 import { supabase } from './supabase';
 import type {
   EletropostoPublico, Indicado, MeuEletroposto, Perfil, Recarga,
@@ -405,3 +406,32 @@ export const useRedeParceiro = (enabled = true) =>
 /** Extrato de ganhos do Parceiro Power (razão 2.1.2 + faturas pagas dos indicados), 11/12/2026. */
 export const useExtratoParceiro = (enabled = true) =>
   useQuery({ queryKey: ['extrato-parceiro'], queryFn: () => rpc<ExtratoParceiro>('app_extrato_parceiro'), enabled });
+
+// ---------------------------------------------------------------------------
+// Pix Automático (dono, 24/12/2026). O servidor tira o assinante do login; o
+// app não manda subscriber_id.
+export async function pixAutomatico(acao: AcaoPix): Promise<PixAutomatico> {
+  if (DEMO) return demoPix(acao);
+  const { data, error } = await supabase.functions.invoke('pix-automatico', { body: { acao } });
+  if (error || !data?.success) {
+    let msg: string | undefined = data?.error;
+    const ctx = (error as { context?: Response } | null)?.context;
+    if (!msg && ctx?.json) {
+      try { msg = (await ctx.json())?.error; } catch { /* corpo nao-JSON */ }
+    }
+    throw new Error(msg || 'Não foi possível falar com o servidor. Confira a internet e tente de novo.');
+  }
+  return data as PixAutomatico;
+}
+
+/** Enquanto espera o pagamento, relê o estado a cada 15 s: quem paga pelo QR
+ *  Code com outro aparelho não sai do app. 'status' lê só o nosso banco de
+ *  dados (atualizado pelo webhook); não trocar por 'sincronizar', que chama a
+ *  Asaas a cada vez. */
+export const usePixAutomatico = (enabled = true) =>
+  useQuery({
+    queryKey: ['pix-automatico'],
+    queryFn: () => pixAutomatico('status'),
+    enabled,
+    refetchInterval: (q) => (estadoPix(q.state.data?.autorizacao) === 'aguardando' ? 15_000 : false),
+  });
