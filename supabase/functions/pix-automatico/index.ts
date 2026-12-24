@@ -152,13 +152,15 @@ serve(async (req) => {
 
         if (acao === 'criar') {
             if (sub.billing_mode !== 'consolidada') {
-                throw new Recusa('O Pix Automático exige faturamento consolidado: o banco debita uma cobrança por mês.')
+                throw new Recusa(interno
+                    ? 'O Pix Automático exige faturamento consolidado: o banco debita uma cobrança por mês.'
+                    : 'O Pix Automático ainda não está disponível para a sua forma de cobrança. Fale com a B2W Energia.')
             }
 
             // O estado local pode estar atrasado (webhook perdido): confirma antes.
             let a = await viva()
             if (a) { await sincronizar(a); a = await viva() }
-            if (a?.status === 'ACTIVE') throw new Recusa('O Pix Automático deste assinante já está ativo.')
+            if (a?.status === 'ACTIVE') throw new Recusa('O Pix Automático já está ativo.')
             if (a) {
                 if (a.qr_payload && a.qr_expira_em && new Date(a.qr_expira_em) > new Date()) return await devolver()
                 await encerrar(a, 'QR Code vencido, substituído por outro')
