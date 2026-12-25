@@ -266,6 +266,7 @@ Spec: `docs/superpowers/specs/2026-10-20-bel-recepcao-design.md`.
 - **Não-lead:** tag `nao_lead` no contato arquiva o lead "Sem Interação" intocado e a ponte deixa de criar lead para ele.
 - **Termômetro:** só em funil de produto, com 3+ mensagens do cliente desde que o card chegou ao funil.
 - **Suporte:** membro "Suporte ao cliente" no roteador, atendido pela Bel com passagem a humano até existir o Agente Suporte.
+- **Assinante não recebe venda (Bia v27, Bel v22, 14/12/2026).** As duas consultam `b2w_identificar_contato` antes da primeira resposta: com `assinante = true`, ou só um cumprimento sem assunto, perguntam "Em que posso te ajudar?" em vez da cidade. O roteador leva à Clara na mensagem seguinte. Não suba o `min_confidence` (0,6) para isso: os anúncios que abrem com "Posso ter mais informações?" classificam entre 0,6 e 0,8. Script: `scripts/deskcomm/ajuste_reconhece_assinante.sql`.
 - **Mudar a abertura:** o bloco `v_comum` é o mesmo em `scripts/deskcomm/bel_recepcao.sql` e `base_investidor.sql`; altere os dois e rode `bel_recepcao.sql` (idempotente).
 - **Dado pendente:** a tabela `"Concessionaria"` está incompleta (ex.: São Gonçalo do Amarante/RN não está; RN tem 143 de 167 municípios). Cidade fora da tabela cai em "lista de espera".
 
@@ -316,6 +317,8 @@ Spec `docs/superpowers/specs/2026-10-25-base-helena-gestora-design.md`, plano `d
 - **Helena v7** (`scripts/deskcomm/base_helena.sql`, cirúrgico: persona preservada). Só cita taxa e desconto se o fornecedor perguntar. Passa ao especialista com os dados básicos. Intenções do roteador: a da Helena fala de usina solar em operação/construção; a do Leo inclui projeto de usina ainda no papel.
 - **Não afirma:** taxa de recuperação, retenção na rescisão, multas, valor do Fio B, documentos, prazo de implantação, exclusividade.
 - **Pendências:** preencher setup, carência e prazo no plano; **o Leo precisa ter a proposta de construção na base dele**; teste real com um fornecedor.
+
+> **14/12/2026 — a Helena não apresenta planos de usina** (decisão do dono). Ela qualifica a usina e passa ao especialista, que apresenta taxa, desconto, setup, carência e prazos. A fonte "Gestora: planos vigentes" deixou de ser gerada e saiu da versão publicada; não há mais aceite de condições pelo chat (`scripts/deskcomm/ajuste_helena_sem_planos.sql`). O que esta seção diz sobre planos vale só como histórico.
 
 ### 8.7 Leo (Usinas de Investimento): construção sob medida (25/10/2026)
 

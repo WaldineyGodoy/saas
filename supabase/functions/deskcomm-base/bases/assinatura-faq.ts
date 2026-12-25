@@ -9,7 +9,7 @@ export const FAQ_ASSINATURA = `## Pergunta: Como funciona a energia por assinatu
 ## Resposta: A B2W tem usinas solares ligadas à Associação de Usinas B2W Energia, no modelo de geração compartilhada da Lei 14.300. A energia gerada vira crédito na sua unidade consumidora, e você paga a energia compensada com desconto. Sem obra e sem instalar placas.
 
 ## Pergunta: Qual é o desconto?
-## Resposta: É o percentual do plano vigente da sua distribuidora (veja "Assinatura: cobertura, desconto e indicação"). Vale sobre a energia compensada, com o Fio B incluído.
+## Resposta: É o percentual do plano na sua distribuidora (veja "Assinatura: cobertura, desconto e indicação"). Vale sobre a energia compensada, com o Fio B incluído.
 
 ## Pergunta: O que fica sem desconto?
 ## Resposta: A iluminação pública e, quando o consumo não chega a cobri-lo, o custo mínimo da distribuidora: 30 kWh (monofásico), 50 kWh (bifásico) ou 100 kWh (trifásico).
@@ -64,7 +64,10 @@ O processamento leva cerca de 15 dias. Depois vêm duas leituras: no mês 1, a d
 ## Resposta: A adesão não tem custo nenhum. Ela é a formalização e a assinatura do contrato, em que você autoriza a B2W a incluir o seu imóvel para receber o desconto. Como a adesão precisa ser informada à distribuidora, é preciso ter o contrato assinado com essa autorização. A cobrança da Energia por Assinatura é só a mensal, em um único boleto ou PIX da B2W, e não vem na conta de luz.
 
 ## Pergunta: Como funciona a indicação?
-## Resposta: Depois de assinar você ganha link e QR code próprios. Cada indicado que assina gera um cashback mensal abatido na sua fatura (percentual e valor em "Assinatura: cobertura, desconto e indicação"), enquanto vocês dois estiverem ativos e em dia. O crédito abate primeiro a fatura mais próxima; o que sobrar no ciclo é descartado. A campanha vale para indicados atendidos pela mesma distribuidora (concessionária) que a sua.
+## Resposta: A indicação é do plano Connect. Depois de assinar você ganha link e QR code próprios. Cada indicado que assina gera um cashback mensal abatido na sua fatura (percentual e valor em "Assinatura: cobertura, desconto e indicação"), enquanto vocês dois estiverem ativos e em dia. O crédito abate primeiro a fatura mais próxima; o que sobrar no ciclo é descartado. A campanha vale para indicados atendidos pela mesma distribuidora (concessionária) que a sua.
+
+## Pergunta: Qual a diferença entre o plano Connect e o Premium?
+## Resposta: No Connect você pode indicar novos assinantes e ganha um desconto recorrente, todo mês, a cada indicado: quanto mais indicados ativos, maior o abatimento na sua fatura. No Premium não é possível indicar e o desconto é fixo. Os percentuais estão em "Assinatura: cobertura, desconto e indicação".
 
 ## Pergunta: Posso indicar alguém de outro estado ou de outra distribuidora?
 ## Resposta: A campanha de indicação vale para adesões dentro da mesma distribuidora (concessionária) que atende a sua conta. Quem é atendido por outra distribuidora, por exemplo em outro estado, não gera cashback pelo seu link.
