@@ -9,6 +9,12 @@ export type CamposCard = { adesao_cpf?: string; adesao_email?: string; adesao_te
 export type EntradaAssinante = {
     conta: ContaCompleta; cpf: string; email: string; telefone: string; ibge: string | null
     leadId: string; originatorId: string | null; indicadorId: string | null
+    planoId: string
+}
+
+/** Plano gravado no card pela Bia (adesao_plano). Vazio = Connect, o que ela oferece por padrão. */
+export function planoEscolhido(v: unknown): 'connect' | 'premium' {
+    return /premium/i.test(String(v ?? '')) ? 'premium' : 'connect'
 }
 
 /** Erros que param a adesão e chamam humano (etapa "Pendência de adesão"). */
@@ -101,6 +107,7 @@ export function parametrosAssinante(a: EntradaAssinante): Record<string, unknown
             tipo_ligacao: a.conta.ligacao, concessionaria: a.conta.concessionaria, franquia: String(a.conta.medianaKwh || a.conta.mediaKwh || 0),
             // O historico da conta vira o perfil de 12 meses e a mediana da UC (RPC).
             ...(Array.isArray(a.conta.historico) && a.conta.historico.length ? { historico: a.conta.historico } : {}),
+            plano_assinatura_id: a.planoId,
             ibge: a.ibge, cep, rua, numero, bairro: e.bairro, cidade: e.cidade, uf, complemento,
         }],
         p_dia_vencimento: 5, p_representante_nome: null, p_representante_cpf: null,

@@ -1,8 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import {
-    hashTexto, lerFaq, montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas, montarGestoraPlanos,
-    type UsinaAVenda, type CoberturaAssinatura, type UsinaCotas, type AnuncioEntrada, type PlanoGestora,
+    hashTexto, caminhoDoDocumento, lerFaq, montarUsinasAVenda, montarCoberturaAssinatura, montarUsinasCotas, montarEntradas,
+    type UsinaAVenda, type CoberturaAssinatura, type UsinaCotas, type AnuncioEntrada,
 } from './montar.ts'
 import { FAQ_INVESTIDOR } from './bases/investidor-faq.ts'
 import { FAQ_ASSINATURA } from './bases/assinatura-faq.ts'
@@ -11,13 +11,14 @@ import { FAQ_RECEPCAO } from './bases/recepcao-faq.ts'
 import { FAQ_GESTORA } from './bases/gestora-faq.ts'
 import { FAQ_CONSTRUCAO } from './bases/construcao-faq.ts'
 import { FAQ_PARCEIROS } from './bases/parceiros-faq.ts'
+import { FAQ_ASSINANTES } from './bases/assinantes-faq.ts'
 
 /**
  * Bases de conhecimento dos agentes Investidor, Assinatura e Cotas no DeskcommCRM
  * (specs docs/superpowers/specs/2026-10-19-base-agente-investidor-design.md §5.3,
  * 2026-10-20-base-agente-assinatura-design.md §6 e 2026-10-20-base-agente-cotas-design.md §5.2).
  *
- * Mantem onze fontes do Deskcomm, cada uma ligada ao agente da sua categoria:
+ * Mantem doze fontes do Deskcomm, cada uma ligada ao agente da sua categoria:
  *   - "Investidor — Perguntas e respostas" (faq): texto de bases/investidor-faq.ts.
  *   - "Usinas à venda" (documento): gerado das usinas com a_venda = true.
  *   - "Assinatura — Perguntas e respostas" (faq): texto de bases/assinatura-faq.ts.
@@ -31,10 +32,12 @@ import { FAQ_PARCEIROS } from './bases/parceiros-faq.ts'
  *   - "Recepção: entradas" (documento): gerado de ponte_deskcomm.anuncios por
  *     ponte_deskcomm_anuncios_entradas (spec 2026-10-24-base-bel-recepcao-design.md §5).
  *   - "Gestora — Perguntas e respostas" (faq): texto de bases/gestora-faq.ts (Helena).
- *   - "Gestora: planos vigentes" (documento): gerado de planos_usina ativos por
- *     ponte_deskcomm_gestora_planos (spec 2026-10-25-base-helena-gestora-design.md §5).
+ *     A Helena nao apresenta planos de usina (decisao de 14/12/2026): a fonte
+ *     "Gestora: planos vigentes" deixou de ser gerada.
  *   - "Parceiros — Perguntas e respostas" (faq): texto de bases/parceiros-faq.ts (Paula; spec
  *     2026-12-07-paula-parceiros-design.md).
+ *   - "Assinantes — Perguntas e respostas" (faq): texto de bases/assinantes-faq.ts (Clara; spec
+ *     2026-12-11-clara-assinantes-design.md).
  *   - "Construção — Perguntas e respostas" (faq): texto de bases/construcao-faq.ts (Leo; spec
  *     2026-10-25-base-leo-construcao-design.md §4).
  * Mudar um FAQ = editar o arquivo e publicar esta funcao de novo.
@@ -70,7 +73,7 @@ type Supa = ReturnType<typeof createClient>
 
 interface Conteudo {
     chave: 'investidor_faq' | 'usinas_a_venda' | 'assinatura_faq' | 'assinatura_cobertura' | 'cotas_faq' | 'usinas_cotas'
-        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'gestora_planos' | 'construcao_faq' | 'parceiros_faq'
+        | 'recepcao_faq' | 'recepcao_entradas' | 'gestora_faq' | 'construcao_faq' | 'parceiros_faq' | 'assinantes_faq'
     categoria: 'usina_investimento' | 'energia_assinatura' | 'cotas' | 'triagem' | 'comercializadora' | 'parceiros'
     tipo: 'faq' | 'documento'
     nome: string
@@ -103,7 +106,8 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
     const paresGes = lerFaq(FAQ_GESTORA)
     const paresCon = lerFaq(FAQ_CONSTRUCAO)
     const paresPar = lerFaq(FAQ_PARCEIROS)
-    if (paresInv.length === 0 || paresAss.length === 0 || paresCot.length === 0 || paresRec.length === 0 || paresGes.length === 0 || paresCon.length === 0 || paresPar.length === 0) throw new Error('faq_vazio')
+    const paresAsn = lerFaq(FAQ_ASSINANTES)
+    if (paresInv.length === 0 || paresAss.length === 0 || paresCot.length === 0 || paresRec.length === 0 || paresGes.length === 0 || paresCon.length === 0 || paresPar.length === 0 || paresAsn.length === 0) throw new Error('faq_vazio')
 
     const { data: usinas, error } = await supabase.rpc('ponte_deskcomm_usinas_a_venda')
     if (error) throw new Error(`usinas_ilegiveis: ${error.message}`)
@@ -113,8 +117,6 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
     if (cotErr) throw new Error(`cotas_ilegiveis: ${cotErr.message}`)
     const { data: entradas, error: entErr } = await supabase.rpc('ponte_deskcomm_anuncios_entradas')
     if (entErr) throw new Error(`entradas_ilegiveis: ${entErr.message}`)
-    const { data: planosGes, error: gesErr } = await supabase.rpc('ponte_deskcomm_gestora_planos')
-    if (gesErr) throw new Error(`planos_gestora_ilegiveis: ${gesErr.message}`)
 
     return [
         { chave: 'investidor_faq', categoria: 'usina_investimento', tipo: 'faq', nome: 'Investidor — Perguntas e respostas', texto: JSON.stringify(paresInv), pares: paresInv },
@@ -126,9 +128,9 @@ async function montarConteudos(supabase: Supa): Promise<Conteudo[]> {
         { chave: 'recepcao_faq', categoria: 'triagem', tipo: 'faq', nome: 'Recepção — Perguntas e respostas', texto: JSON.stringify(paresRec), pares: paresRec },
         { chave: 'recepcao_entradas', categoria: 'triagem', tipo: 'documento', nome: 'Recepção: entradas', texto: montarEntradas((entradas ?? []) as AnuncioEntrada[]) },
         { chave: 'gestora_faq', categoria: 'comercializadora', tipo: 'faq', nome: 'Gestora — Perguntas e respostas', texto: JSON.stringify(paresGes), pares: paresGes },
-        { chave: 'gestora_planos', categoria: 'comercializadora', tipo: 'documento', nome: 'Gestora: planos vigentes', texto: montarGestoraPlanos((planosGes ?? []) as PlanoGestora[]) },
         { chave: 'construcao_faq', categoria: 'usina_investimento', tipo: 'faq', nome: 'Construção — Perguntas e respostas', texto: JSON.stringify(paresCon), pares: paresCon },
         { chave: 'parceiros_faq', categoria: 'parceiros', tipo: 'faq', nome: 'Parceiros — Perguntas e respostas', texto: JSON.stringify(paresPar), pares: paresPar },
+        { chave: 'assinantes_faq', categoria: 'triagem', tipo: 'faq', nome: 'Assinantes — Perguntas e respostas', texto: JSON.stringify(paresAsn), pares: paresAsn },
     ]
 }
 
@@ -145,7 +147,7 @@ async function acharFonte(supabase: Supa, org: string, reg: Registro, nome: stri
 }
 
 async function gravarDocumento(supabase: Supa, org: string, c: Conteudo, hash: string, metaAtual: Record<string, unknown>) {
-    const caminho = `${org}/base-${c.chave.replace(/_/g, '-')}-${hash.slice(0, 16)}.md`
+    const caminho = await caminhoDoDocumento(org, c.chave, hash)
     const { error: upErr } = await supabase.storage.from(BUCKET)
         .upload(caminho, new Blob([c.texto], { type: 'text/markdown' }), { contentType: 'text/markdown', upsert: true })
     if (upErr) throw new Error(`upload: ${upErr.message}`)
@@ -178,7 +180,10 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
         fonte = data as Fonte
     }
 
-    const mudou = nova || hash !== reg.ultimo_hash || fonte.id !== reg.knowledge_source_id
+    // Arquivo com nome fora do formato aceito pelo Deskcomm é regravado mesmo sem mudança no texto.
+    const nomeAntigo = c.tipo === 'documento' && !nova
+        && fonte.source_metadata?.blob_path !== await caminhoDoDocumento(org, c.chave, hash)
+    const mudou = nova || hash !== reg.ultimo_hash || fonte.id !== reg.knowledge_source_id || nomeAntigo
     if (mudou) {
         if (c.tipo === 'faq') {
             const { error } = await supabase.rpc('ponte_deskcomm_faq_trocar', { p_org: org, p_source_id: fonte.id, p_itens: c.pares })
@@ -190,7 +195,9 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
                 .eq('organization_id', org).eq('id', fonte.id)
             if (error) throw new Error(`trocar_arquivo: ${error.message}`)
             // So apaga o anterior depois da troca, e so arquivo que esta funcao criou.
-            if (doc.anterior && doc.anterior !== doc.caminho && doc.anterior.startsWith(`${org}/base-`)) {
+            const nosso = !!doc.anterior && (doc.anterior.startsWith(`${org}/base-`)
+                || (!!reg.ultimo_hash && doc.anterior === await caminhoDoDocumento(org, c.chave, reg.ultimo_hash)))
+            if (doc.anterior && doc.anterior !== doc.caminho && nosso) {
                 await supabase.storage.from(BUCKET).remove([doc.anterior])
             }
         }
@@ -213,7 +220,8 @@ async function sincronizar(supabase: Supa, org: string, agente: string, c: Conte
     // Fonte recriada fica fora da versao publicada do agente ate uma nova versao
     // (scripts/deskcomm/base_*.sql leem os ids de fontes_base).
     if (reg.knowledge_source_id && fonte.id !== reg.knowledge_source_id) {
-        const script = c.categoria === 'energia_assinatura' ? 'base_assinatura.sql'
+        const script = c.chave === 'assinantes_faq' ? 'base_clara.sql'
+            : c.categoria === 'energia_assinatura' ? 'base_assinatura.sql'
             : c.categoria === 'cotas' ? 'base_cotas.sql'
             : c.categoria === 'triagem' ? 'base_bel.sql'
             : c.categoria === 'comercializadora' ? 'base_helena.sql'

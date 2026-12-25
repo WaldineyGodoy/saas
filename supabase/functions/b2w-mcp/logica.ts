@@ -19,6 +19,7 @@
 
 import { chamarCentral, FERRAMENTAS_CENTRAL, NOMES_CENTRAL, type DependenciasCentral } from './central.ts'
 import { chamarParceiro, FERRAMENTAS_PARCEIRO, NOMES_PARCEIRO, type DependenciasParceiro } from './parceiro.ts'
+import { chamarAssinante, FERRAMENTAS_ASSINANTE, NOMES_ASSINANTE, type DependenciasAssinante } from './assinante.ts'
 
 export interface Concessionaria {
     encontrada: boolean
@@ -43,12 +44,18 @@ export interface Identificacao {
     primeiro_nome: string | null
     /** O telefone é de um parceiro (originador) ativo: assunto do programa vai para a Paula. */
     parceiro?: boolean
+    /** O telefone é de um assinante (titular): conta, fatura e cobrança vão para a Clara. */
+    assinante?: boolean
 }
 
 export interface Simulacao {
     atende: boolean
     concessionaria: string | null
+    /** Plano dos valores principais: sempre o Connect. */
+    plano?: string | null
     desconto_pct: number | null
+    /** Desconto fixo, sem indicação. A Bia só apresenta nos casos do roteiro dela. */
+    plano_premium?: { desconto_pct: number; economia_mensal: number | null; economia_anual: number | null } | null
     tarifa?: number
     consumo_kwh?: number | null
     consumo_convertido?: boolean
@@ -76,6 +83,8 @@ export interface Dependencias {
     central?: DependenciasCentral
     /** Ferramentas da Paula · Parceiros. Ausente = indisponível. */
     parceiro?: DependenciasParceiro
+    /** Ferramentas da Clara · Assinantes. Ausente = indisponível. */
+    assinante?: DependenciasAssinante
     concessionaria(cidadeNormalizada: string, uf: string | null): Promise<Concessionaria>
     identificar(telefone: string): Promise<Identificacao>
     simular(cidade: string, uf: string, consumoKwh: number | null, valorReais: number | null,
@@ -183,7 +192,7 @@ export const FERRAMENTAS = [
         title: 'Quem é este contato',
         description:
             'Diz se o contato desta conversa já é cliente ativo da B2W Energia, se é um lead que voltou ' +
-            'ou se é novo, o primeiro nome cadastrado e se é parceiro (originador) ativo da B2W (parceiro=true). ' +
+            'ou se é novo, o primeiro nome cadastrado, se é parceiro (originador) ativo da B2W (parceiro=true) e se é assinante (assinante=true). ' +
             'Não recebe argumentos: usa o telefone da conversa.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
@@ -194,7 +203,9 @@ export const FERRAMENTAS = [
         description:
             'Estima a economia mensal e anual na Energia por Assinatura (mesma conta do simulador do site), ' +
             'diz se o consumo atinge o mínimo, se há vaga em usina (imediata, pre_operacao ou fila) e devolve ' +
-            'o link de adesão. Informe o consumo em kWh OU o valor da conta em reais.',
+            'o link de adesão. Os valores principais são do plano Connect; plano_premium traz os do Premium, que só deve ser ' +
+            'apresentado se o cliente disser que viu desconto maior em outro lugar ou achar o desconto do Connect baixo. ' +
+            'Informe o consumo em kWh OU o valor da conta em reais.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -221,6 +232,7 @@ export const FERRAMENTAS = [
         annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ...FERRAMENTAS_PARCEIRO,
+    ...FERRAMENTAS_ASSINANTE,
     ...FERRAMENTAS_CENTRAL,
 ] as const
 
@@ -238,6 +250,10 @@ const resultadoDeFerramenta = (dados: unknown, erro = false) => ({
 })
 
 async function chamarFerramenta(nome: string, args: any, ctx: Contexto, deps: Dependencias) {
+    if (NOMES_ASSINANTE.has(nome)) {
+        const r = await chamarAssinante(nome, args, normalizarTelefone(ctx.telefone), deps.assinante)
+        return resultadoDeFerramenta(r.dados, r.erro)
+    }
     if (NOMES_PARCEIRO.has(nome)) {
         const r = await chamarParceiro(nome, normalizarTelefone(ctx.telefone), deps.parceiro)
         return resultadoDeFerramenta(r.dados, r.erro)
@@ -261,7 +277,7 @@ async function chamarFerramenta(nome: string, args: any, ctx: Contexto, deps: De
     }
     if (nome === 'b2w_identificar_contato') {
         const telefone = normalizarTelefone(ctx.telefone)
-        if (!telefone) return resultadoDeFerramenta({ tipo: 'novo', primeiro_nome: null, parceiro: false })
+        if (!telefone) return resultadoDeFerramenta({ tipo: 'novo', primeiro_nome: null, parceiro: false, assinante: false })
         return resultadoDeFerramenta(await deps.identificar(telefone))
     }
     if (nome === 'b2w_simular_assinatura') {

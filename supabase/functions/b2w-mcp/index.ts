@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0'
 import { criarDependenciasCentral } from './central-io.ts'
 import type { PlanoCru } from './parceiro.ts'
+import type { PedidoValido } from './assinante.ts'
 import { responder, tokenConfere, type Concessionaria, type Identificacao, type Simulacao, type StatusAdesao } from './logica.ts'
 
 /**
@@ -8,7 +9,8 @@ import { responder, tokenConfere, type Concessionaria, type Identificacao, type 
  * DeskcommCRM como servidor externo. Ferramentas de leitura:
  * b2w_concessionaria, b2w_identificar_contato, b2w_simular_assinatura e
  * b2w_status_adesao (logica.ts); b2w_parceiro e b2w_programa_parceiros da Paula
- * (parceiro.ts); e as central_* do agente da central de
+ * (parceiro.ts); b2w_assinante, b2w_segunda_via e b2w_registrar_pedido da Clara
+ * (assinante.ts); e as central_* do agente da central de
  * atendimento (central.ts / central-io.ts), que so valem na conversa com a
  * distribuidora.
  *
@@ -50,6 +52,28 @@ Deno.serve(async (req) => {
                 const { data, error } = await supabase.rpc('b2w_mcp_programa_parceiros')
                 if (error) throw error
                 return data as { planos: PlanoCru[] }
+            },
+        },
+        assinante: {
+            async assinante(telefone: string) {
+                const { data, error } = await supabase.rpc('b2w_mcp_assinante', { p_telefone: telefone })
+                if (error) throw error
+                return data as Record<string, unknown>
+            },
+            async segundaVia(telefone: string, a: { fatura_id: string | null; cpf_cnpj: string | null; numero_uc: string | null }) {
+                const { data, error } = await supabase.rpc('b2w_mcp_segunda_via', {
+                    p_telefone: telefone, p_fatura_id: a.fatura_id, p_cpf_cnpj: a.cpf_cnpj, p_numero_uc: a.numero_uc,
+                })
+                if (error) throw error
+                return data as Record<string, unknown>
+            },
+            async registrarPedido(telefone: string, a: PedidoValido) {
+                const { data, error } = await supabase.rpc('b2w_mcp_registrar_pedido', {
+                    p_telefone: telefone, p_tipo: a.tipo, p_uc_id: a.uc_id, p_fatura_id: a.fatura_id,
+                    p_resumo: a.resumo, p_prioridade: a.prioridade, p_conta: a.conta,
+                })
+                if (error) throw error
+                return data as Record<string, unknown>
             },
         },
         async concessionaria(cidade: string, uf: string | null): Promise<Concessionaria> {

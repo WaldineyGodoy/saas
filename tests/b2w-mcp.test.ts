@@ -57,10 +57,11 @@ describe('protocolo MCP', () => {
         expect(r.result.tools.map((t: any) => t.name)).toEqual([
             'b2w_concessionaria', 'b2w_identificar_contato', 'b2w_simular_assinatura', 'b2w_status_adesao',
             'b2w_parceiro', 'b2w_programa_parceiros',
+            'b2w_assinante', 'b2w_segunda_via', 'b2w_registrar_pedido',
             'central_ler_tarefa', 'central_registrar_protocolo', 'central_enviar_documento', 'central_pedir_ajuda',
             'central_concluir',
         ])
-        for (const t of FERRAMENTAS.filter((f) => f.name.startsWith('b2w_'))) expect(t.annotations.readOnlyHint).toBe(true)
+        for (const t of FERRAMENTAS.filter((f) => f.name.startsWith('b2w_') && f.name !== 'b2w_registrar_pedido')) expect(t.annotations.readOnlyHint).toBe(true)
     })
     it('método desconhecido e pedido inválido', async () => {
         const r1: any = await responder({ jsonrpc: '2.0', id: 3, method: 'x' }, { telefone: null }, deps())
