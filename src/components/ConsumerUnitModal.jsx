@@ -29,6 +29,8 @@ import PreencherUcPelaConta from './PreencherUcPelaConta';
 import { contaParaUc } from '../lib/energyBillParser';
 import { gravarHistoricoConsumo, medianaDoPerfil } from '../lib/historicoConsumo';
 import HistoricoConsumo from './HistoricoConsumo';
+import SaldoEnergiaUc, { SeloSaldoUc } from './SaldoEnergiaUc';
+import { useSaldoUc } from '../hooks/useSaldoUc';
 import { sendWhatsapp } from '../lib/api';
 import { useBranding } from '../contexts/BrandingContext';
 import ContratoTransferencia from './ContratoTransferencia';
@@ -1597,6 +1599,7 @@ Qualquer dúvida, é só responder esta mensagem.`;
     const subscriberName = subscribers.find(s => s.id === formData.subscriber_id)?.name || '';
 
     const currentStatusMeta = getUcStatusMeta(formData.status);
+    const historicoSaldo = useSaldoUc(consumerUnit?.id, invoices.length);
 
     // Usinas oferecidas no vinculo: so Em Conexao e Gerando, com a energia
     // disponivel, da que melhor encaixa a franquia desta UC para a menos adequada.
@@ -1643,6 +1646,7 @@ Qualquer dúvida, é só responder esta mensagem.`;
                             {currentStatusMeta.label}
                         </span>
                     )}
+                    {consumerUnit?.id && <SeloSaldoUc historico={historicoSaldo} />}
                     <div className="uc-modal__actions">
                         {consumerUnit?.id && ehPapelInterno(profile?.role) && (
                             <button
@@ -2842,6 +2846,9 @@ Qualquer dúvida, é só responder esta mensagem.`;
                             {/* Tab Content: Técnico */}
                             {activeTab === 'tecnico' && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                                    {consumerUnit?.id && (
+                                        <SaldoEnergiaUc historico={historicoSaldo} ucSaldo={!!formData.saldo_remanescente} geradora={formData.tipo_unidade === 'geradora'} />
+                                    )}
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.25rem' }}>
                                         <div>
                                             <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: '0.4rem', color: '#64748b', fontWeight: 500 }}>Status</label>

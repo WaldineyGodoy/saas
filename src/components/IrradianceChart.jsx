@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import CapacidadeUsinaChart from './CapacidadeUsinaChart';
+import EstrategiaSaldo from './EstrategiaSaldo';
+import { estrategiaSaldo, STATUS_LISTA_VALIDA } from '../lib/estrategiaSaldo';
+import { agruparSaldos, saldosAtuais } from '../lib/saldoUc';
 
 // Aba Técnico do modal da usina. Duas coisas:
 // 1. Estimativa de geração pela irradiância da cidade × kWp, devolvida ao modal por
@@ -9,6 +12,8 @@ import CapacidadeUsinaChart from './CapacidadeUsinaChart';
 //    (generation_production, com a energia injetada da UG como reserva) e energia
 //    compensada nas beneficiárias (faturas por mês de referência).
 // O gráfico em si é CapacidadeUsinaChart, com a regra de src/lib/capacidade.js.
+// 3. Estratégia da UC saldo (src/lib/estrategiaSaldo.js) e o saldo de energia de cada UC
+//    (saldo_kwh da última conta), com o andamento pelas listas de rateio da usina.
 
 const MESES_IRR = [
     { mes: '01', name: 'Jan', key: 'jan.khw' }, { mes: '02', name: 'Fev', key: 'fev.khw' },
@@ -23,9 +28,11 @@ const mesDe = (data) => String(data || '').slice(5, 7);
 
 export default function IrradianceChart({
     ibgeCode, potenciaKwp, usinaId, selectedUCs, onCalculate,
-    resumoCapacidade, geracaoEstimada, ucsOcupando, geracaoMensal,
+    resumoCapacidade, geracaoEstimada, ucsOcupando, geracaoMensal, rateioType, statusUsina,
 }) {
     const [historico, setHistorico] = useState({});
+    const [saldos, setSaldos] = useState({});
+    const [listas, setListas] = useState([]);
     const [carregando, setCarregando] = useState(true);
     const ano = new Date().getFullYear();
     const idsUcs = (selectedUCs || []).map((uc) => `${uc.id}:${uc.tipo_unidade}`).join(',');
@@ -58,7 +65,7 @@ export default function IrradianceChart({
             const ug = (selectedUCs || []).find((uc) => uc.tipo_unidade === 'geradora');
             const benefIds = (selectedUCs || []).filter((uc) => uc.tipo_unidade !== 'geradora').map((uc) => uc.id);
 
-            const [prod, injetada, compensada] = await Promise.all([
+            const [prod, injetada, compensada, creditos, listasUsina] = await Promise.all([
                 usinaId
                     ? supabase.from('generation_production').select('mes_referencia, geracao_mensal_kwh')
                         .eq('usina_id', usinaId).gte('mes_referencia', ini).lte('mes_referencia', fim)
@@ -72,8 +79,19 @@ export default function IrradianceChart({
                     ? supabase.from('invoices').select('mes_referencia, consumo_compensado')
                         .in('uc_id', benefIds).neq('status', 'cancelado').gte('mes_referencia', ini).lte('mes_referencia', fim)
                     : Promise.resolve({ data: [] }),
+                (selectedUCs || []).length
+                    ? supabase.from('invoices').select('uc_id, mes_referencia, saldo_kwh')
+                        .in('uc_id', selectedUCs.map((uc) => uc.id)).not('saldo_kwh', 'is', null).order('mes_referencia', { ascending: false })
+                    : Promise.resolve({ data: [] }),
+                usinaId
+                    ? supabase.from('rateio_lists').select('protocolo, status, created_at, status_dates, ucs_snapshot')
+                        .eq('usina_id', usinaId).in('status', STATUS_LISTA_VALIDA)
+                    : Promise.resolve({ data: [] }),
             ]);
             if (!vivo) return;
+
+            setSaldos(agruparSaldos(creditos.data));
+            setListas(listasUsina.data || []);
 
             // Geração real: generation_production primeiro; sem ela, a injetada da UG.
             const geracaoReal = {};
@@ -104,14 +122,22 @@ export default function IrradianceChart({
         return <div style={{ height: '440px', borderRadius: '12px', background: 'linear-gradient(90deg, #f1f5f9, #f8fafc, #f1f5f9)' }} aria-busy="true" />;
     }
 
+    const estrategia = estrategiaSaldo({
+        usina: { geracao_estimada_kwh: geracaoEstimada, rateio_type: rateioType, status: statusUsina },
+        ucs: ucsOcupando, geracaoMensal, saldos: saldosAtuais(saldos), listas,
+    });
+
     return (
-        <CapacidadeUsinaChart
-            resumo={resumoCapacidade}
-            usina={{ geracao_estimada_kwh: geracaoEstimada }}
-            ucs={ucsOcupando}
-            geracaoMensal={geracaoMensal}
-            historico={historico}
-            ano={ano}
-        />
+        <>
+            <CapacidadeUsinaChart
+                resumo={resumoCapacidade}
+                usina={{ geracao_estimada_kwh: geracaoEstimada }}
+                ucs={ucsOcupando}
+                geracaoMensal={geracaoMensal}
+                historico={historico}
+                ano={ano}
+            />
+            <EstrategiaSaldo estrategia={estrategia} ucs={ucsOcupando} saldos={saldos} />
+        </>
     );
 }

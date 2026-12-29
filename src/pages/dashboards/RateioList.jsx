@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { useUI } from '../../contexts/UIContext';
 import { useBranding } from '../../contexts/BrandingContext';
 import RateioListModal from '../../components/RateioListModal';
+import AvisoEstrategiaSaldo from '../../components/AvisoEstrategiaSaldo';
 import { ALERTA_PRAZO } from '../../lib/rateioPrazo';
 import {
     FileText, Clock, CheckCircle, Zap, Users, Calendar, Hash,
@@ -566,6 +567,8 @@ export default function RateioList() {
                 </button>
                 </div>
             </div>
+
+            <AvisoEstrategiaSaldo />
 
             {/* ── Summary Cards ────────────────────────────────── */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
