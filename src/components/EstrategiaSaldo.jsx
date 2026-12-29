@@ -189,7 +189,9 @@ function Passos({ e }) {
 function FilaComSaldo({ ucs, saldos, e }) {
     const compara = !!e?.ucSaldo && e.situacao !== 'sem_ganho';
     const geradora = (uc) => uc.tipo_unidade === 'geradora';
-    const linhas = [...ucs.filter(geradora), ...ordenarPorPrioridade(ucs.filter((uc) => !geradora(uc)))];
+    // Com estratégia, a fila de hoje é a da lista em vigor na distribuidora, não a do cadastro.
+    const lugarHoje = (uc) => (compara ? e.porUc?.[uc.id]?.posicaoHoje : null) ?? (Number(uc.prioridade) > 0 ? Number(uc.prioridade) : null);
+    const linhas = [...ucs.filter(geradora), ...ordenarPorPrioridade(ucs.filter((uc) => !geradora(uc)).map((uc) => ({ ...uc, prioridade: lugarHoje(uc) })))];
     if (!linhas.length) return null;
     const falta = (v, forte) => (Math.round(v) > 0
         ? <span style={{ color: COR.vermelho, fontWeight: 700 }}>{kwh(v)}</span>

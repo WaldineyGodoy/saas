@@ -25,6 +25,9 @@ import { ordenarPorPrioridade, pontosDispersao } from './capacidadeDispersao.js'
 export const DIAS_COSERN_PADRAO = 30;
 /** Abaixo disso (kWh) uma diferença não justifica uma lista nova. */
 export const GANHO_MINIMO_PADRAO = 200;
+/** Perda (kWh) aceita por esperar mais um mês para enviar. É medida mês a mês: somada
+ *  desde hoje, a folga andaria junto com a data e o prazo nunca venceria. */
+const PERDA_POR_ESPERA = 50;
 
 /** Usinas ativas: só elas têm geração a direcionar. */
 export const STATUS_USINA_COM_ESTRATEGIA = ['gerando', 'manutencao'];
@@ -85,6 +88,21 @@ export function listaSegueEstrategia(snapshot, saldoId) {
 }
 
 /**
+ * Beneficiárias como estão na lista em vigor na distribuidora (ordem e UC saldo). O
+ * cadastro pode já ter mudado, com a lista nova ainda por enviar ou concluir. UC fora
+ * dessa lista vai para o fim. Sem lista registrada, vale o cadastro.
+ */
+function comoNaLista(benef, snapshot) {
+    const itens = new Map((Array.isArray(snapshot) ? snapshot : []).map((uc) => [uc.id, uc]));
+    if (!benef.some((uc) => itens.has(uc.id))) return benef;
+    const naLista = ordenarPorPrioridade(benef.filter((uc) => itens.has(uc.id)).map((uc) => ({
+        ...uc, prioridade: itens.get(uc.id).prioridade, saldo_remanescente: !!itens.get(uc.id).saldo_remanescente,
+    })));
+    const fora = benef.filter((uc) => !itens.has(uc.id)).map((uc) => ({ ...uc, saldo_remanescente: false }));
+    return [...naLista, ...fora];
+}
+
+/**
  * @param {{
  *   usina: { geracao_estimada_kwh?: number, rateio_type?: string, status?: string },
  *   ucs: Array,                        // UCs que ocupam a usina (inclui a geradora)
@@ -112,6 +130,18 @@ export function estrategiaSaldo({
 
     const livre = linhas.map((l) => numero(l.livre));
     const marcada = benef.find((uc) => uc.saldo_remanescente) || null;
+
+    // O que vale hoje é a última lista enviada. Se ela já é a da estratégia e ainda está em
+    // processamento, vale a anterior.
+    const validas = (listas || []).filter((l) => STATUS_LISTA_VALIDA.includes(l.status))
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const enviadas = validas.filter((l) => l.status !== 'criada');
+    const vigente = (alvoId) => {
+        const emCurso = enviadas[0]?.status === 'processando' && listaSegueEstrategia(enviadas[0].ucs_snapshot, alvoId);
+        return comoNaLista(benef, (emCurso ? enviadas[1] : enviadas[0])?.ucs_snapshot);
+    };
+    const filaHoje = vigente(marcada?.id);
+    const marcadaHoje = filaHoje.find((uc) => uc.saldo_remanescente) || null;
     const diaUG = numero(ug?.dia_leitura) > 0 ? numero(ug.dia_leitura) : null;
     const h = soData(hoje);
 
@@ -129,7 +159,7 @@ export function estrategiaSaldo({
         pontosDispersao(usina, renumeradas, geracaoMensal).forEach((p) => { if (p.descoberto > 0) mapa.get(p.ucId)[p.x - 1] = p.descoberto; });
         return mapa;
     };
-    const faltaHoje = faltas(benef);
+    const faltaHoje = faltas(filaHoje);
 
     // Simula os meses: `alvo` no fim da fila e com o saldo a partir da posição `vigencia`.
     const simular = (alvo = null, vigencia = HORIZONTE) => {
@@ -139,7 +169,7 @@ export function estrategiaSaldo({
         const anos = [0, 0];
         const passos = meses.map(({ i, ano }, t) => {
             const listaNova = !!alvo && t >= vigencia;
-            const saldoId = listaNova ? alvo.id : marcada?.id;
+            const saldoId = listaNova ? alvo.id : marcadaHoje?.id;
             const falta = listaNova ? faltaNova : faltaHoje;
             let usado = 0;
             let descoberto = 0;
@@ -170,7 +200,9 @@ export function estrategiaSaldo({
     const base = {
         disponivel: true, diasCosern, diaLeituraUG: diaUG, semDiaLeitura: diaUG === null,
         marcada: infoUc(marcada), hojeAno: atual.anos[0],
-        porUc: Object.fromEntries(benef.map((uc) => [uc.id, { hoje: atual.porUc12.get(uc.id), novo: null, posicao: null }])),
+        porUc: Object.fromEntries(benef.map((uc) => [uc.id, {
+            hoje: atual.porUc12.get(uc.id), posicaoHoje: filaHoje.findIndex((x) => x.id === uc.id) + 2, novo: null, posicao: null,
+        }])),
     };
     if (!livre.some((v) => v < 0)) return { ...base, situacao: 'sem_overbook' };
 
@@ -188,14 +220,12 @@ export function estrategiaSaldo({
     const { uc: alvo } = daMarcada && daMarcada.total - ranking[0].total < ganhoMinimo ? daMarcada : ranking[0];
 
     // A lista mais recente já traz a estratégia?
-    const validas = (listas || []).filter((l) => STATUS_LISTA_VALIDA.includes(l.status))
-        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
     const ultima = validas[0] || null;
     const segue = !!ultima && listaSegueEstrategia(ultima.ucs_snapshot, alvo.id);
     const etapa = segue ? ultima.status : null;
 
-    // Quando passa a valer. Sem lista enviada, dá para esperar enquanto o atraso custar
-    // menos que o ganho mínimo: é o prazo final do envio.
+    // Quando passa a valer. Sem lista enviada, dá para esperar enquanto o mês a mais quase
+    // não custar energia: é o prazo final do envio.
     let vigencia = primeira;
     if (etapa === 'concluida') vigencia = 0;
     else if (etapa === 'processando') {
@@ -203,8 +233,8 @@ export function estrategiaSaldo({
         const pronta = somaDias(Number.isNaN(envio.getTime()) ? h : envio, diasCosern);
         vigencia = Math.max(0, meses.findIndex((m) => m.leitura >= pronta && m.leitura >= h));
     } else {
-        const melhor = simular(alvo, primeira).total;
-        while (vigencia + 1 < 12 && simular(alvo, vigencia + 1).total - melhor < ganhoMinimo) vigencia += 1;
+        const perda = (t) => simular(alvo, t + 1).total - simular(alvo, t).total;
+        while (vigencia + 1 < 12 && perda(vigencia) <= PERDA_POR_ESPERA) vigencia += 1;
     }
     const nova = simular(alvo, vigencia);
 
