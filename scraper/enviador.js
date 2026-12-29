@@ -12,10 +12,9 @@
  *
  * O que o robô faz, por fatura:
  *   1. lê a decomposição gravada  (fn_demonstrativo_fatura — mesma fonte do boleto)
- *   2. renderiza o demonstrativo em PDF  (Chromium, página A4 de verdade)
- *   3. gruda boleto e conta(s) de energia  (Edge Function merge-pdf)
- *   4. manda por WhatsApp e e-mail
- *   5. marca a fatura como entregue
+ *   2. pede o PDF pronto  (Edge Function fatura-pdf, a mesma dos botões do CRM)
+ *   3. manda por WhatsApp e e-mail
+ *   4. marca a fatura como entregue
  *
  * Segurança, porque aqui a saída é para cliente real:
  *   - SIMULA por padrão. Só envia com --aplicar.
@@ -31,16 +30,17 @@
  *   node enviador.js --aplicar       # envia de verdade
  *   node enviador.js --fatura <uuid> # uma só
  *   node enviador.js --limite 5
+ *   node enviador.js --conferir --fatura <uuid>[,<uuid>]
+ *       só gera o PDF e diz se veio com Pix e código de barras. Não envia nem marca nada.
  *   node enviador.js --so-whatsapp --fatura <uuid>[,<uuid>] --aplicar
  *       reenvia SÓ pelo WhatsApp faturas já entregues por e-mail cujo WhatsApp
  *       falhou. Exige a lista explícita: sem ela, uma queda do WhatsApp viraria
  *       um reenvio em massa de tudo que falhou no passado.
  */
 
-const { chromium } = require('playwright');
 const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config();
-const { montarHtml, gerarPdf, textoWhatsapp, emailSemBoleto, moeda, dataBR } = require('./demonstrativo');
+const { textoWhatsapp, emailSemBoleto, moeda, dataBR } = require('./demonstrativo');
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 
@@ -55,6 +55,7 @@ const opcao = (nome) => {
 };
 const FATURA_ALVO = opcao('--fatura');
 const FATURAS_ALVO = FATURA_ALVO ? FATURA_ALVO.split(',').map((s) => s.trim()).filter(Boolean) : [];
+const CONFERIR = argv.includes('--conferir');
 const SO_WHATSAPP = argv.includes('--so-whatsapp');
 const LIMITE = Number(opcao('--limite')) || LIMITE_PADRAO;
 
@@ -70,11 +71,13 @@ async function chamarFuncao(nome, corpo) {
         body: JSON.stringify(corpo),
     });
 
-    // merge-pdf devolve o PDF cru; as demais devolvem JSON.
+    // fatura-pdf devolve o PDF cru; as demais devolvem JSON.
     const tipo = resp.headers.get('content-type') || '';
     if (tipo.includes('application/pdf')) {
         if (!resp.ok) throw new Error(`${nome}: HTTP ${resp.status}`);
-        return Buffer.from(await resp.arrayBuffer());
+        const pdf = Buffer.from(await resp.arrayBuffer());
+        pdf.fatura = JSON.parse(resp.headers.get('x-fatura') || 'null');
+        return pdf;
     }
 
     const texto = await resp.text();
@@ -86,26 +89,8 @@ async function chamarFuncao(nome, corpo) {
     return dados;
 }
 
-/** Caminho no Storage vira URL assinada; link externo passa direto. */
-async function urlAssinada(caminho, bucket = 'energy-bills') {
-    if (!caminho) return null;
-    let alvo = caminho;
-    if (caminho.startsWith('http')) {
-        const m = caminho.match(/\/object\/(?:public|authenticated)\/([^/]+)\/(.+)$/);
-        if (!m) return caminho;
-        bucket = m[1];
-        alvo = decodeURIComponent(m[2]);
-    }
-    const { data, error } = await supabase.storage.from(bucket).createSignedUrl(alvo, 3600);
-    if (error) {
-        console.warn(`   [aviso] conta de energia sem URL assinada (${error.message})`);
-        return null;
-    }
-    return data?.signedUrl || null;
-}
-
 // -------------------------------------------------------------------- envio
-async function enviarUm(item, navegador, contexto) {
+async function enviarUm(item, contexto) {
     const { branding, config } = contexto;
     const rotulo = `${item.subscriber_name} · ${item.referencia} · ${moeda(item.valor)}`;
 
@@ -153,45 +138,14 @@ async function enviarUm(item, navegador, contexto) {
     // a fila cinco vezes.
     await supabase.rpc('fn_registrar_tentativa_envio', { p_tipo: item.tipo, p_id: item.id });
 
-    // 2. demonstrativo -> PDF
-    const pagina = await navegador.newPage();
-    let demonstrativoBase64;
-    try {
-        const pdf = await gerarPdf(pagina, {
-            demonstrativos,
-            assinante: item.subscriber_name,
-            referencia: item.referencia,
-            vencimento: item.vencimento,
-            total: item.valor,
-            branding,
-            modo,
-            link: item.boleto_url,
-        });
-        demonstrativoBase64 = pdf.toString('base64');
-    } finally {
-        await pagina.close();
-    }
-
-    // 3. gruda boleto e conta(s) de energia
-    const contas = [];
-    for (const d of demonstrativos) {
-        const url = await urlAssinada(d.concessionaria_pdf_url);
-        if (url) contas.push(url);
-    }
-
+    // 2. a fatura em PDF, a mesma que os botões do CRM baixam
     const nomeArquivo = `Fatura_${String(item.subscriber_name).normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_')}_${item.referencia.replace('/', '_')}.pdf`;
 
-    const pdfCompleto = await chamarFuncao('merge-pdf', {
-        summaryBase64: demonstrativoBase64,
-        asaasUrl: item.boleto_url,
-        semBoleto: !!modo,
-        energyBillUrls: contas,
-        fileName: nomeArquivo,
-    });
+    const pdfCompleto = await chamarFuncao('fatura-pdf', { tipo: item.tipo, id: item.id });
     const anexoBase64 = pdfCompleto.toString('base64');
 
-    // 4. canais. Em sandbox tudo é desviado para os contatos de teste — a mesma
+    // 3. canais. Em sandbox tudo é desviado para os contatos de teste — a mesma
     //    regra da tela, repetida aqui porque este robô não passa por ela.
     const sandbox = config.asaas?.environment === 'sandbox';
     const telefoneTeste = config.evolution?.variables?.test_phone;
@@ -260,7 +214,7 @@ async function enviarUm(item, navegador, contexto) {
     const emailOk = resultados.email === 'enviado';
     const algumSaiu = waOk || emailOk;
 
-    // 5. marcação e histórico
+    // 4. marcação e histórico
     //
     // Os canais vão SEPARADOS. `fatura_enviada_em` continua significando "algum
     // canal saiu" — é dele que a fila do enviador depende — mas ele nunca
@@ -350,6 +304,22 @@ async function fecharExecucao(id, campos = {}) {
     if (error) console.log(`[aviso] não consegui fechar o registro: ${error.message}`);
 }
 
+/** Só ids e situação no log: o repositório é público. */
+async function conferir() {
+    if (!FATURAS_ALVO.length) throw new Error('--conferir exige --fatura <id>[,<id>]');
+    for (const id of FATURAS_ALVO) {
+        const { data } = await supabase.from('consolidated_invoices').select('id').eq('id', id).maybeSingle();
+        try {
+            const pdf = await chamarFuncao('fatura-pdf', { tipo: data ? 'consolidada' : 'individual', id });
+            const { modo, pix } = pdf.fatura || {};
+            console.log(`${id}: ${pdf.length} bytes | situação ${modo || 'a pagar, com código de barras'} | Pix ${pix ? 'sim' : 'não'}`);
+        } catch (e) {
+            process.exitCode = 1;
+            console.log(`${id}: ${e.message}`);
+        }
+    }
+}
+
 async function run(execucaoId) {
     console.log(`\nEnviador de faturas — ${APLICAR ? 'ENVIO REAL' : 'SIMULAÇÃO (use --aplicar para enviar)'}`
         + (SO_WHATSAPP ? ' — REENVIO SÓ POR WHATSAPP' : ''));
@@ -411,29 +381,24 @@ async function run(execucaoId) {
         console.log('[sandbox] destinatários serão desviados para os contatos de teste.\n');
     }
 
-    const navegador = await chromium.launch({ headless: true });
     const contagem = { enviado: 0, falhou: 0, pulado: 0, aguardando: 0, simulado: 0, erro: 0 };
 
-    try {
-        for (const item of itens) {
-            try {
-                const r = await enviarUm(item, navegador, contexto);
-                contagem[r.estado] = (contagem[r.estado] || 0) + 1;
-            } catch (e) {
-                contagem.erro += 1;
-                console.error(`   [erro] ${item.subscriber_name} · ${item.referencia}: ${e.message}`);
-                if (APLICAR) {
-                    await supabase.rpc('fn_marcar_fatura_enviada', {
-                        p_tipo: item.tipo,
-                        p_id: item.id,
-                        p_invoice_ids: item.invoice_ids,
-                        p_erro: e.message,
-                    }).catch(() => {});
-                }
+    for (const item of itens) {
+        try {
+            const r = await enviarUm(item, contexto);
+            contagem[r.estado] = (contagem[r.estado] || 0) + 1;
+        } catch (e) {
+            contagem.erro += 1;
+            console.error(`   [erro] ${item.subscriber_name} · ${item.referencia}: ${e.message}`);
+            if (APLICAR) {
+                await supabase.rpc('fn_marcar_fatura_enviada', {
+                    p_tipo: item.tipo,
+                    p_id: item.id,
+                    p_invoice_ids: item.invoice_ids,
+                    p_erro: e.message,
+                }).catch(() => {});
             }
         }
-    } finally {
-        await navegador.close();
     }
 
     console.log(`\nResumo: ${Object.entries(contagem)
@@ -450,13 +415,11 @@ async function run(execucaoId) {
     if (contagem.falhou > 0 || contagem.erro > 0) process.exitCode = 1;
 }
 
-// Exposto para inspecao do demonstrativo sem disparar envio nenhum
-// (scripts de conferencia renderizam o HTML e olham o PDF).
-module.exports = { montarHtml, moeda, dataBR };
-
 // So roda quando chamado direto. Sem esta guarda, um `require` deste arquivo
-// para inspecionar o demonstrativo dispararia a fila inteira.
-if (require.main === module) {
+// dispararia a fila inteira.
+if (require.main === module && CONFERIR) {
+    conferir().catch((e) => { console.error(e.message); process.exit(1); });
+} else if (require.main === module) {
     // O registro abre ANTES de tudo que pode falhar, para que morte precoce
     // também deixe rastro.
     abrirExecucao().then((id) =>

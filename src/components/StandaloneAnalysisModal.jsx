@@ -1,16 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { deriveReadingStatus } from '../lib/readingStatus';
 import { supabase } from '../lib/supabase';
-import { getSecurePdfUrl } from '../lib/pdfHelper';
 import { FileText, Calculator, DollarSign, Zap, AlertCircle, Ban, CheckCircle, Plus, X, Loader2, Download, Info, Save } from 'lucide-react';
 import { useUI } from '../contexts/UIContext';
 import { useAuth } from '../contexts/AuthContext';
-import { parseInvoice, createAsaasCharge, mergePdf, sendCombinedNotification } from '../lib/api';
+import { parseInvoice, createAsaasCharge, gerarFaturaPdf, sendCombinedNotification } from '../lib/api';
 import { useBranding } from '../contexts/BrandingContext';
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.mjs`;
 
@@ -28,9 +25,7 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
     const [pdfFile, setPdfFile] = useState(null);
     const [applyStamp, setApplyStamp] = useState(true);
     const [stampCoords, setStampCoords] = useState(null);
-    const hiddenRef = useRef(null);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-    const [invoiceToDownload, setInvoiceToDownload] = useState(null);
     
     // UCs completas (com todos os status) e estados de pesquisa
     const [allUcs, setAllUcs] = useState([]);
@@ -1003,7 +998,7 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
                                     showAlert(result.mensagem, 'info');
                                 } else {
                                     showAlert('Fatura atualizada e boleto gerado no Asaas com sucesso!', 'success');
-                                    await triggerActiveInvoiceNotification(upsertData, result.url);
+                                    await triggerActiveInvoiceNotification(upsertData);
                                 }
                             } catch (asaasErr) {
                                 console.error('Erro na emissão automática do Asaas:', asaasErr);
@@ -1060,7 +1055,7 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
                         showAlert(result.mensagem, 'info');
                     } else {
                         showAlert('Fatura cadastrada e boleto gerado no Asaas com sucesso!', 'success');
-                        await triggerActiveInvoiceNotification(data, result.url);
+                        await triggerActiveInvoiceNotification(data);
                     }
                 } catch (asaasErr) {
                     console.error('Erro na emissão automática do Asaas:', asaasErr);
@@ -1118,7 +1113,7 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
         }
     };
 
-    const triggerActiveInvoiceNotification = async (invoiceData, boletoUrl) => {
+    const triggerActiveInvoiceNotification = async (invoiceData) => {
         try {
             let currentUc = selectedUc;
             if (!currentUc && invoiceData.uc_id) {
@@ -1158,7 +1153,7 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
 
             if (subData) {
                 showAlert('Gerando PDF para notificações...', 'info');
-                const pdfBlob = await handleDownloadCombined(invoiceData, boletoUrl);
+                const pdfBlob = await gerarPdfDaFatura(invoiceData);
                 
                 if (pdfBlob) {
                     showAlert('Enviando notificações (E-mail/WhatsApp)...', 'info');
@@ -1189,372 +1184,17 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
         }
     };
 
-    const handleDownloadCombined = async (invToUse, forcedBoletoUrl = null) => {
-        const inv = invToUse;
-        const currentBoletoUrl = forcedBoletoUrl;
-        
-        if (!inv || !currentBoletoUrl) {
-            showAlert('Boleto não disponível para esta fatura.', 'warning');
-            return;
-        }
-
+    const gerarPdfDaFatura = async (inv) => {
         setIsGeneratingPdf(true);
-        setInvoiceToDownload(inv);
-        console.log('Generating Combined PDF for invoice:', inv.id, 'Energy Bill URL:', inv.concessionaria_pdf_url);
-
         try {
-            const monthYear = inv.mes_referencia ? inv.mes_referencia.substring(0, 7).split('-').reverse().join('_') : '';
-            const cleanName = (selectedUc?.titular_conta || 'Fatura').normalize('NFD').replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^\w]/g, '');
-            const ucNumber = selectedUc?.numero_uc || '';
-            const fileName = `Fatura_${cleanName}_${ucNumber}_${monthYear}.pdf`;
-
-            const isRawAsaas = inv.asaas_pdf_storage_url?.includes('bankSlipUrl') || 
-                              inv.asaas_pdf_storage_url?.includes('invoiceUrl') ||
-                              inv.asaas_pdf_storage_url?.includes('asaas.com');
-            
-            if (inv.asaas_pdf_storage_url && !isRawAsaas) {
-                console.log("Obtendo URL assinada para PDF individual...");
-                const { data: signedData, error: signedError } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .createSignedUrl(`${inv.id}.pdf`, 60);
-
-                if (!signedError && signedData?.signedUrl) {
-                    const { data: fileBlob } = await supabase.storage.from('invoices_pdfs').download(`${inv.id}.pdf`);
-                    return fileBlob;
-                }
-                console.warn("Falha ao obter URL assinada, gerando novo...", signedError);
-            }
-
-            // Wait for DOM with retry
-            let element = null;
-            for (let attempt = 0; attempt < 10; attempt++) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                element = hiddenRef.current;
-                if (element && element.querySelector && element.innerHTML.length > 100) break;
-                console.log(`Aguardando hiddenRef render (tentativa ${attempt + 1}/10)...`);
-            }
-            if (!element || element.innerHTML.length < 100) {
-                console.error("Ref hiddenRef ainda é null após tentativas no StandaloneAnalysisModal.");
-                throw new Error("Elemento de captura não encontrado no DOM.");
-            }
-
-            const canvas = await html2canvas(element, {
-                scale: 2,
-                useCORS: true,
-                allowTaint: true,
-                logging: false,
-                backgroundColor: "#f8fafc"
-            });
-
-            const imgData = canvas.toDataURL('image/png');
-            const pdfSummary = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdfSummary.internal.pageSize.getWidth();
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            pdfSummary.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-
-            const summaryBase64 = pdfSummary.output('datauristring');
-            const asaasUrl = currentBoletoUrl; 
-            if (!asaasUrl && !inv.asaas_pdf_storage_url) throw new Error("URL do boleto não encontrada.");
-            
-            let secureEnergyBillUrl = inv.concessionaria_pdf_url;
-            if (secureEnergyBillUrl) {
-                secureEnergyBillUrl = await getSecurePdfUrl(supabase, secureEnergyBillUrl);
-            }
-            
-            const mergedBlob = await mergePdf(summaryBase64, asaasUrl, fileName, secureEnergyBillUrl, inv.asaas_pdf_storage_url);
-
-            try {
-                const storagePath = `${inv.id}.pdf`;
-                console.log(`Subindo PDF individual para o Storage: ${storagePath}`);
-                
-                const { error: uploadError } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .upload(storagePath, mergedBlob, {
-                        upsert: true,
-                        contentType: 'application/pdf'
-                    });
-
-                if (!uploadError) {
-                    const { data: { publicUrl } } = supabase.storage
-                        .from('invoices_pdfs')
-                        .getPublicUrl(storagePath);
-                    
-                    const authenticatedUrl = publicUrl.replace('/public/', '/authenticated/');
-
-                    await supabase
-                        .from('invoices')
-                        .update({ asaas_pdf_storage_url: authenticatedUrl })
-                        .eq('id', inv.id);
-                        
-                    console.log("Storage e Banco de Dados atualizados para PDF Individual (Modal Fatura).");
-                } else {
-                    console.warn("Falha ao subir PDF para o Storage:", uploadError);
-                }
-            } catch (storageErr) {
-                console.warn("Erro ao processar persistência no Storage:", storageErr);
-            }
-
-            console.log('PDF Merged successfully. Blob size:', mergedBlob.size);
-            return mergedBlob;
+            return await gerarFaturaPdf(inv.id);
         } catch (error) {
-            console.error('Erro ao gerar PDF combinado:', error);
-            showAlert('Erro ao gerar PDF combinado.', 'error');
+            console.error('Erro ao gerar o PDF da fatura:', error);
+            showAlert(`Não foi possível gerar o PDF da fatura: ${error.message}`, 'error');
             return null;
         } finally {
             setIsGeneratingPdf(false);
-            setInvoiceToDownload(null);
         }
-    };
-
-    const renderHiddenInvoiceDetail = (inv) => {
-        if (!inv) return null;
-        const uc = selectedUc;
-        const statusColorsPdf = {
-            pago: { color: '#27ae60', label: 'PAGO' },
-            a_vencer: { color: '#2563eb', label: 'A VENCER' },
-            sem_faturamento: { color: '#64748b', label: 'SEM FATURAMENTO' },
-            ag_emissao_boleto: { color: '#64748b', label: 'SEM FATURAMENTO' },
-            aguardando: { color: '#64748b', label: 'SEM FATURAMENTO' },
-            atrasado: { color: '#dc2626', label: 'ATRASADO' },
-            cancelado: { color: '#64748b', label: 'CANCELADO' }
-        };
-        const currentPdfStatus = statusColorsPdf[inv.status] || statusColorsPdf.a_vencer;
-        const statusLabel = currentPdfStatus.label;
-        const statusColor = currentPdfStatus.color;
-
-        const rawConsumo = Number(inv.consumo_kwh) || 0;
-        const rawCompensado = Number(inv.consumo_compensado) || 0;
-        const rawTarifa = Number(uc?.tarifa_concessionaria) || 0;
-        const discountSnapshot = inv.desconto_aplicado !== undefined ? Number(inv.desconto_aplicado) : (Number(uc?.planos_assinatura_energia?.desconto_assinante ?? uc?.desconto_assinante) || 0);
-        const multiplier = discountSnapshot > 1 ? discountSnapshot / 100 : discountSnapshot;
-        
-        // Calculations
-        const consumoTotalReais = rawConsumo * rawTarifa;
-        const energiaCompensadaReais = rawCompensado * rawTarifa * (1 - multiplier);
-        const ip = Number(inv.iluminacao_publica) || 0;
-        const tarifaMinimaExcedentes = Math.max(0, (rawConsumo - rawCompensado) * rawTarifa);
-        const outros = Number(inv.outros_lancamentos) || 0;
-        const outrosTotal = tarifaMinimaExcedentes + outros;
-        const totalCalculado = energiaCompensadaReais + ip + outrosTotal;
-
-        const formatCurrency = (val) => {
-            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(val) || 0);
-        };
-
-        return (
-            <div style={{
-                width: '800px',
-                minWidth: '800px',
-                padding: '40px',
-                background: '#f8fafc',
-                boxSizing: 'border-box',
-                fontFamily: "'Inter', 'Montserrat', 'Helvetica', 'Arial', sans-serif"
-            }}>
-                <div style={{
-                    background: '#ffffff',
-                    borderRadius: '16px',
-                    border: '1px solid #e2e8f0',
-                    overflow: 'hidden',
-                    boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)',
-                    width: '100%'
-                }}>
-                    <div style={{
-                        padding: '16px 24px',
-                        borderBottom: '1px solid #f1f5f9',
-                        display: 'flex',
-                        justifyContent: 'flex-start',
-                        alignItems: 'center',
-                        background: '#ffffff'
-                    }}>
-                        {branding?.logo_url ? (
-                            <img src={branding.logo_url} alt={branding.company_name} style={{ maxHeight: '48px', maxWidth: '180px', objectFit: 'contain' }} />
-                        ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontWeight: '700', color: '#003366', fontSize: '1.1rem' }}>
-                                <FileText size={24} color="#FF6600" />
-                                <span>{branding?.company_name || 'B2W Energia'}</span>
-                            </div>
-                        )}
-                    </div>
-                    <div style={{
-                        backgroundColor: branding?.primary_color || '#003366',
-                        padding: '20px 24px',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center'
-                    }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <Info size={20} color="#ffffff" />
-                            <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.1rem', fontWeight: 600 }}>Detalhamento da Fatura</h3>
-                        </div>
-                        <span style={{
-                            padding: '6px 16px',
-                            borderRadius: '30px',
-                            color: '#ffffff',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            textTransform: 'uppercase',
-                            backgroundColor: statusColor
-                        }}>
-                            {statusLabel}
-                        </span>
-                    </div>
- 
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 1.2fr',
-                        padding: '24px',
-                        gap: '24px',
-                        boxSizing: 'border-box',
-                        width: '100%',
-                        background: '#ffffff'
-                    }}>
-                        <div style={{
-                            backgroundColor: '#f1f5f9',
-                            padding: '24px',
-                            borderRadius: '12px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '20px',
-                            boxSizing: 'border-box'
-                        }}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: '4px' }}>ASSINANTE</label>
-                                <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#0f172a', textTransform: 'uppercase' }}>{selectedUc?.subscribers?.name || selectedUc?.titular_conta || 'Assinante'}</span>
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: '4px' }}>NÚMERO DA UC</label>
-                                    <span style={{ fontSize: '0.95rem', fontWeight: 600, color: '#0f172a' }}>{selectedUc?.numero_uc || 'N/A'}</span>
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: '4px' }}>IDENTIFICAÇÃO (APELIDO)</label>
-                                    <span style={{ fontSize: '0.95rem', fontWeight: 600, color: '#0f172a' }}>{selectedUc?.identification || selectedUc?.titular_conta || 'Unidade Consumidora'}</span>
-                                </div>
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: '4px' }}>MÊS REFERÊNCIA</label>
-                                    <span style={{ fontSize: '0.95rem', fontWeight: 600, color: '#0f172a' }}>{inv.mes_referencia ? `${inv.mes_referencia.split('-')[1]}/${inv.mes_referencia.split('-')[0]}` : 'N/A'}</span>
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: '4px' }}>VENCIMENTO</label>
-                                    <span style={{ fontSize: '0.95rem', fontWeight: '800', color: '#dc2626' }}>
-                                        {inv.vencimento ? new Date(inv.vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : 'N/A'}
-                                    </span>
-                                </div>
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: '4px' }}>
-                                <label style={{ display: 'block', fontSize: '0.65rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.025em', marginBottom: '4px' }}>ENDEREÇO DA UC</label>
-                                <span style={{ fontSize: '0.8rem', color: '#1e293b', wordBreak: 'break-word', fontWeight: '500', lineHeight: '1.25' }}>
-                                    {(() => {
-                                        const addr = uc?.address;
-                                        if (!addr) return 'Endereço não cadastrado';
-                                        if (typeof addr === 'string') return addr;
-                                        return [
-                                            addr.rua,
-                                            addr.numero ? `Nº ${addr.numero}` : '',
-                                            addr.complemento,
-                                            addr.bairro,
-                                            addr.cidade ? `${addr.cidade}-${addr.uf}` : ''
-                                        ].filter(Boolean).join(', ') || 'Endereço não cadastrado';
-                                    })()}
-                                </span>
-                            </div>
-                        </div>
-                        <div style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '16px',
-                            boxSizing: 'border-box'
-                        }}>
-                            <div style={{ width: '100%' }}>
-                                <h4 style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', marginTop: 0, marginBottom: '8px', borderBottom: '2px solid #cbd5e1', paddingBottom: '4px' }}>
-                                    Composição da Fatura
-                                </h4>
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                                    <thead>
-                                        <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#64748b', fontWeight: 700 }}>
-                                            <th style={{ padding: '6px 0', fontSize: '0.72rem', textTransform: 'uppercase' }}>Descrição do Lançamento</th>
-                                            <th style={{ padding: '6px 0', textAlign: 'center', fontSize: '0.72rem', textTransform: 'uppercase' }}>Quantitativo</th>
-                                            <th style={{ padding: '6px 0', textAlign: 'right', fontSize: '0.72rem', textTransform: 'uppercase' }}>Valores</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '8px 0' }}>
-                                                <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Consumo total</div>
-                                                <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>({rawConsumo} x R$ {rawTarifa.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })})</div>
-                                            </td>
-                                            <td style={{ padding: '8px 0', textAlign: 'center', color: '#1e293b', fontWeight: '600' }}>{rawConsumo} kwh</td>
-                                            <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(consumoTotalReais)}*</td>
-                                        </tr>
-                                        <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '8px 0' }}>
-                                                <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Energia Compensada Desc. {discountSnapshot}% -</div>
-                                            </td>
-                                            <td style={{ padding: '8px 0', textAlign: 'center', color: '#166534', fontWeight: '600' }}>- {rawCompensado} kwh</td>
-                                            <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#166534' }}>{formatCurrency(energiaCompensadaReais)}</td>
-                                        </tr>
-                                        <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '8px 0' }}>
-                                                <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Iluminação Pública</div>
-                                            </td>
-                                            <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                            <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(ip)}</td>
-                                        </tr>
-                                        <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '8px 0' }}>
-                                                <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Tarifa Mínima / Excedentes</div>
-                                            </td>
-                                            <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                            <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(tarifaMinimaExcedentes)}</td>
-                                        </tr>
-                                        <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '8px 0' }}>
-                                                <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Multas / Juros / Bandeiras / Outros</div>
-                                            </td>
-                                            <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                            <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(outros)}</td>
-                                        </tr>
-                                        {parcelamento > 0 && (
-                                            <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                                <td style={{ padding: '8px 0' }}>
-                                                    <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Parcelamento</div>
-                                                </td>
-                                                <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                                <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(parcelamento)}</td>
-                                            </tr>
-                                        )}
-                                    </tbody>
-                                </table>
-                                <div style={{ fontSize: '0.65rem', color: '#64748b', fontStyle: 'italic', marginTop: '6px', borderBottom: '1px solid #cbd5e1', paddingBottom: '6px' }}>
-                                    * Valor calculado com base na tarifa cheia da concessionária.
-                                </div>
-                            </div>
- 
-                            <div style={{
-                                marginTop: '8px',
-                                padding: '12px 16px',
-                                borderRadius: '12px',
-                                background: '#eff6ff',
-                                border: '1.5px solid #bfdbfe',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                boxSizing: 'border-box'
-                            }}>
-                                <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#1e3a8a', letterSpacing: '0.05em' }}>
-                                    VALOR DO ASSINANTE (BOLETO)
-                                </span>
-                                <span style={{ fontSize: '1.3rem', fontWeight: '900', color: '#1e3a8a' }}>
-                                    {formatCurrency(totalCalculado)}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
     };
 
     // Validador inteligente de Alertas
@@ -2603,12 +2243,6 @@ export default function StandaloneAnalysisModal({ isOpen, ucs, onClose, onSave, 
                 )}
             </div>
 
-            {/* Hidden wrapper for PDF capture */}
-            <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', pointerEvents: 'none' }}>
-                <div ref={hiddenRef}>
-                    {invoiceToDownload && renderHiddenInvoiceDetail(invoiceToDownload)}
-                </div>
-            </div>
 
             {isGeneratingPdf && (
                 <div className="generation-overlay" style={{

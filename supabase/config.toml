@@ -2,6 +2,10 @@
 [functions.merge-pdf]
 verify_jwt = false
 
+# Fatura do assinante (robo e CRM). O portao requireInternoOuServidor esta dentro.
+[functions.fatura-pdf]
+verify_jwt = true
+
 [functions.create-asaas-charge]
 verify_jwt = true
 

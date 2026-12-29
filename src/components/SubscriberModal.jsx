@@ -6,8 +6,7 @@ import ConvidarAppButton from './ConvidarAppButton';
 import PixAutomatico from './PixAutomatico';
 import TornarParceiroPower from './subscriber/TornarParceiroPower';
 import { useBranding } from '../contexts/BrandingContext';
-import { fetchAddressByCep, fetchCpfCnpjData, consultarCpf, createAsaasCharge, manageAsaasCustomer, mergePdf, sendCombinedNotification, sendWhatsapp, createAutentiqueDocument, cancelAutentiqueDocument, shortenLink, cancelAsaasCharge, salvarSenhaPortal, semSenha } from '../lib/api';
-import { getSecurePdfUrl } from '../lib/pdfHelper';
+import { fetchAddressByCep, fetchCpfCnpjData, consultarCpf, createAsaasCharge, manageAsaasCustomer, gerarFaturaPdf, baixarBlob, nomeArquivoFatura, sendCombinedNotification, sendWhatsapp, createAutentiqueDocument, cancelAutentiqueDocument, shortenLink, cancelAsaasCharge, salvarSenhaPortal, semSenha } from '../lib/api';
 import { maskCpfCnpj, maskPhone, validateDocument, validatePhone } from '../lib/validators';
 import { ehDiaUtil, proximoDiaUtil, proximaOcorrenciaDoDia } from '../lib/diasUteis';
 import { ehPapelInterno, ehPapelAdmin } from '../lib/papeis';
@@ -35,8 +34,6 @@ import ConsultaCredito from './subscriber/ConsultaCredito';
 import AssinanteConnect from './subscriber/AssinanteConnect';
 import { montarTextoContrato, gerarPdfContratoBase64, paginasTermoAdesao } from '../lib/contrato';
 import HistoryTimeline, { CollapsibleSection } from './HistoryTimeline';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 import './InvoicesModal.css';
 
 /**
@@ -91,8 +88,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [consolidatedDueDay, setConsolidatedDueDay] = useState(subscriber?.consolidated_due_day || 10);
     const [consolidatedInvoices, setConsolidatedInvoices] = useState([]);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-    const [invoiceToDownload, setInvoiceToDownload] = useState(null);
-    const [consolidatedToDownload, setConsolidatedToDownload] = useState(null);
+    const [gerandoId, setGerandoId] = useState(null); // linha com o PDF em andamento
     const [showConsolidationHelp, setShowConsolidationHelp] = useState(false);
     const [showCredentialsModal, setShowCredentialsModal] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -131,8 +127,6 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     const [manualFile, setManualFile] = useState(null);
     const [isSendingManualWA, setIsSendingManualWA] = useState(false);
     const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-    const hiddenRef = useRef(null);
-    const hiddenConsolidatedRef = useRef(null);
     const contractPage1Ref = useRef(null);
     const contractPage2Ref = useRef(null);
     const contractFullRef = useRef(null);
@@ -998,298 +992,42 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
     };
 
     const handleDownloadConsolidated = async (consolidated) => {
-        if (!consolidated.asaas_payment_id && !consolidated.asaas_boleto_url) {
-            showAlert('Boleto não disponível para esta fatura consolidada.', 'warning');
-            return;
-        }
-
         setIsGeneratingPdf(true);
-        // Não definir setConsolidatedToDownload(consolidated) aqui para evitar crash no renderizador que espera .items
-
+        setIsGeneratingPdf(true);
+        setGerandoId(consolidated.id);
         try {
-            const monthYear = consolidated.mes_referencia ? consolidated.mes_referencia.substring(0, 7).split('-').reverse().join('_') : '';
-            const cleanName = (subscriber?.name || 'Cliente').normalize('NFD').replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^\w]/g, '');
-            const fileName = `Fatura_Consolidada_${cleanName}_${monthYear}.pdf`;
-
-            // OTIMIZAÇÃO: Tentar baixar direto do Storage se já existir (Mas ignorar se for apenas o boleto bruto do Asaas)
-            const isRawAsaas = consolidated.asaas_pdf_storage_url?.includes('bankSlipUrl') || 
-                              consolidated.asaas_pdf_storage_url?.includes('invoiceUrl') ||
-                              consolidated.asaas_pdf_storage_url?.includes('asaas.com');
-
-            /* 
-            if (consolidated.asaas_pdf_storage_url && !isRawAsaas) {
-                console.log("Obtendo URL assinada para PDF consolidado...");
-                const { data: signedData, error: signedError } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .createSignedUrl(`${consolidated.id}.pdf`, 60);
-
-                if (!signedError && signedData?.signedUrl) {
-                    const link = document.createElement('a');
-                    link.href = signedData.signedUrl;
-                    link.download = fileName;
-                    link.target = "_blank"; // Abrir em nova aba/disparar download
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                    showAlert('PDF Consolidado baixado!', 'success');
-                    return;
-                }
-                console.warn("Falha ao obter URL assinada, gerando novo...", signedError);
-            }
-            */
-
-            // Fallback: Gerar novo
-            const { data: invs, error } = await supabase
-                .from('invoices')
-                .select('*, consumer_units (numero_uc, titular_conta, address)')
-                .eq('consolidated_invoice_id', consolidated.id)
-                .neq('status', 'cancelado');
-
-            if (error) throw error;
-            if (!invs || invs.length === 0) throw new Error("Nenhuma fatura individual encontrada para este consolidado.");
-
-            // 2. Set data for hidden render (This triggers the component to appear in the DOM)
-            setConsolidatedToDownload({ ...consolidated, items: invs });
-
-            // 3. Wait for React to render the component and attach the ref - with retry
-            let element = null;
-            for (let attempt = 0; attempt < 10; attempt++) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                element = hiddenConsolidatedRef.current;
-                if (element && element.querySelector && element.innerHTML.length > 100) break;
-                console.log(`Aguardando hiddenConsolidatedRef render (tentativa ${attempt + 1}/10)...`);
-            }
-            if (!element || element.innerHTML.length < 100) {
-                console.error("Ref hiddenConsolidatedRef ainda é null após tentativas.");
-                throw new Error("Elemento de captura consolidado não encontrado no DOM.");
-            }
-
-            const pages = element.querySelectorAll('.consolidated-pdf-page');
-            const pdf = new jsPDF('p', 'mm', 'a4');
-            const pageWidth = 210;
-            const pageHeight = 297;
-
-            for (let i = 0; i < pages.length; i++) {
-                if (i > 0) pdf.addPage();
-                const pageEl = pages[i];
-                const canvas = await html2canvas(pageEl, {
-                    scale: 1.5,
-                    useCORS: true,
-                    allowTaint: true,
-                    logging: false,
-                    backgroundColor: "#ffffff"
-                });
-                const imgData = canvas.toDataURL('image/jpeg', 0.95);
-                pdf.addImage(imgData, 'JPEG', 0, 0, pageWidth, pageHeight, undefined, 'FAST');
-            }
-
-            const summaryBase64 = pdf.output('datauristring').split(',')[1];
-            const asaasUrl = consolidated.asaas_boleto_url;
-
-            // Coletar todas as URLs de faturas de energia das faturas individuais (Removendo duplicatas)
-            const energyBillUrls = [...new Set(invs
-                .map(i => i.concessionaria_pdf_url)
-                .filter(url => !!url))];
-            
-            const secureEnergyBillUrls = await Promise.all(energyBillUrls.map(url => getSecurePdfUrl(supabase, url)));
-
-            const mergedBlob = await mergePdf(summaryBase64, asaasUrl, fileName, secureEnergyBillUrls.filter(u => !!u), null);
-            
-            // Browser Download
-            const blobUrl = window.URL.createObjectURL(mergedBlob);
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            link.download = fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            window.URL.revokeObjectURL(blobUrl);
-
-            // OTIMIZAÇÃO: Fazer upload para o Storage para os próximos downloads serem instantâneos
-            try {
-                const storagePath = `${consolidated.id}.pdf`;
-                console.log(`Subindo PDF consolidado para o Storage: ${storagePath}`);
-                
-                const { error: uploadError } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .upload(storagePath, mergedBlob, {
-                        upsert: true,
-                        contentType: 'application/pdf'
-                    });
-
-                if (!uploadError) {
-                    const { data: { publicUrl } } = supabase.storage
-                        .from('invoices_pdfs')
-                        .getPublicUrl(storagePath);
-                    
-                    // Ajustar para URL autenticada que o merge-pdf espera
-                    const authenticatedUrl = publicUrl.replace('/public/', '/authenticated/');
-
-                    await supabase
-                        .from('consolidated_invoices')
-                        .update({ asaas_pdf_storage_url: authenticatedUrl })
-                        .eq('id', consolidated.id);
-                        
-                    console.log("Storage e Banco de Dados atualizados para PDF Consolidado.");
-                } else {
-                    console.warn("Falha ao subir PDF para o Storage:", uploadError);
-                }
-            } catch (storageErr) {
-                console.warn("Erro ao processar persistência no Storage:", storageErr);
-            }
-
-            showAlert('PDF Consolidado gerado e baixado!', 'success');
-            return mergedBlob;
-
+            const blob = await gerarFaturaPdf(consolidated.id, 'consolidada');
+            baixarBlob(blob, nomeArquivoFatura(subscriber?.name, consolidated.mes_referencia));
+            showAlert('PDF da fatura gerado e baixado!', 'success');
+            return blob;
         } catch (error) {
-            console.error("Error generating consolidated PDF:", error);
-            if (error.status === 546 || error.message?.includes('546')) {
-                showAlert('Limite de processamento excedido.', 'error');
-            } else {
-                showAlert('Erro ao gerar PDF consolidado.', 'error');
-            }
+            console.error('Erro ao gerar o PDF da fatura:', error);
+            showAlert(`Não foi possível gerar o PDF da fatura: ${error.message}`, 'error');
             return null;
         } finally {
             setIsGeneratingPdf(false);
-            setConsolidatedToDownload(null);
+            setIsGeneratingPdf(false);
+            setGerandoId(null);
         }
     };
 
     const handleDownloadCombined = async (inv) => {
-        if (!inv || (!inv.asaas_boleto_url && !inv.asaas_pdf_storage_url)) {
-            showAlert('Boleto não disponível para esta fatura.', 'warning');
-            return;
-        }
-
         setIsGeneratingPdf(true);
-        setInvoiceToDownload(inv);
-
+        setIsGeneratingPdf(true);
+        setGerandoId(inv.id);
         try {
-            const monthYear = inv.mes_referencia ? inv.mes_referencia.substring(0, 7).split('-').reverse().join('_') : '';
-            const cleanName = (subscriber?.name || 'Cliente').normalize('NFD').replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, '_').replace(/[^\w]/g, '');
-            const ucNumber = inv.consumer_units?.numero_uc || '';
-            const fileName = `Fatura_${cleanName}_${ucNumber}_${monthYear}.pdf`;
-
-            // OTIMIZAÇÃO: Tentar baixar direto do Storage se já existir
-            // OTIMIZAÇÃO: Tentar recuperar do Storage (Ignorar se for apenas o boleto bruto do Asaas)
-            const isRawAsaas = inv.asaas_pdf_storage_url?.includes('bankSlipUrl') || 
-                              inv.asaas_pdf_storage_url?.includes('invoiceUrl') ||
-                              inv.asaas_pdf_storage_url?.includes('asaas.com');
-            
-            /*
-            if (inv.asaas_pdf_storage_url && !isRawAsaas) {
-                console.log("Obtendo URL assinada para PDF individual...");
-                const { data: signedData, error: signedError } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .createSignedUrl(`${inv.id}.pdf`, 60);
-
-                if (!signedError && signedData?.signedUrl) {
-                    const link = document.createElement('a');
-                    link.href = signedData.signedUrl;
-                    link.download = fileName;
-                    link.target = "_blank"; 
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
-                    showAlert('PDF Baixado!', 'success');
-                    return;
-                }
-                console.warn("Falha ao obter URL assinada, gerando novo...", signedError);
-            }
-            */
-
-            // Fallback: Gerar novo - Wait for DOM with retry
-            let element = null;
-            for (let attempt = 0; attempt < 10; attempt++) {
-                await new Promise(resolve => setTimeout(resolve, 500));
-                element = hiddenRef.current;
-                if (element && element.querySelector && element.innerHTML.length > 100) break;
-                console.log(`Aguardando hiddenRef render (tentativa ${attempt + 1}/10)...`);
-            }
-            if (!element || element.innerHTML.length < 100) {
-                console.error("Ref hiddenRef ainda é null após tentativas em handleDownloadCombined.");
-                throw new Error("Elemento de captura individual não encontrado no DOM.");
-            }
-
-            const canvas = await html2canvas(element, {
-                scale: 2,
-                useCORS: true,
-                allowTaint: true,
-                logging: false,
-                backgroundColor: "#ffffff"
-            });
-
-            const imgData = canvas.toDataURL('image/png');
-            const pdfSummary = new jsPDF('p', 'mm', 'a4');
-            const pdfWidth = pdfSummary.internal.pageSize.getWidth();
-            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
-            pdfSummary.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-
-            const summaryBase64 = pdfSummary.output('datauristring').split(',')[1];
-            const asaasUrl = inv.asaas_boleto_url;
-
-            let secureEnergyBillUrl = inv.concessionaria_pdf_url;
-            if (secureEnergyBillUrl) {
-                secureEnergyBillUrl = await getSecurePdfUrl(supabase, secureEnergyBillUrl);
-            }
-            
-            const mergedBlob = await mergePdf(summaryBase64, asaasUrl, fileName, secureEnergyBillUrl, null);
-            
-            // Browser Download
-            const blobUrl = window.URL.createObjectURL(mergedBlob);
-            const link = document.createElement('a');
-            link.href = blobUrl;
-            link.download = fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            window.URL.revokeObjectURL(blobUrl);
-
-            /*
-            // OTIMIZAÇÃO: Fazer upload para o Storage para os próximos downloads serem instantâneos
-            try {
-                const storagePath = `${inv.id}.pdf`;
-                console.log(`Subindo PDF individual para o Storage: ${storagePath}`);
-                
-                const { error: uploadError } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .upload(storagePath, mergedBlob, {
-                        upsert: true,
-                        contentType: 'application/pdf'
-                    });
-
-                if (!uploadError) {
-                    const { data: { publicUrl } } = supabase.storage
-                        .from('invoices_pdfs')
-                        .getPublicUrl(storagePath);
-                    
-                    // Ajustar para URL autenticada que o merge-pdf espera
-                    const authenticatedUrl = publicUrl.replace('/public/', '/authenticated/');
-
-                    await supabase
-                        .from('invoices')
-                        .update({ asaas_pdf_storage_url: authenticatedUrl })
-                        .eq('id', inv.id);
-                        
-                    console.log("Storage e Banco de Dados atualizados para PDF Individual.");
-                } else {
-                    console.warn("Falha ao subir PDF para o Storage:", uploadError);
-                }
-            } catch (storageErr) {
-                console.warn("Erro ao processar persistência no Storage:", storageErr);
-            }
-            */
-
-            showAlert('PDF Combinado gerado e baixado!', 'success');
-            return mergedBlob;
-
+            const blob = await gerarFaturaPdf(inv.id);
+            baixarBlob(blob, nomeArquivoFatura(subscriber?.name, inv.mes_referencia, inv.consumer_units?.numero_uc));
+            showAlert('PDF da fatura gerado e baixado!', 'success');
+            return blob;
         } catch (error) {
-            console.error("Error generating combined PDF:", error);
-            showAlert('Erro ao gerar PDF combinado.', 'error');
+            console.error('Erro ao gerar o PDF da fatura:', error);
+            showAlert(`Não foi possível gerar o PDF da fatura: ${error.message}`, 'error');
             return null;
         } finally {
             setIsGeneratingPdf(false);
-            setInvoiceToDownload(null);
+            setIsGeneratingPdf(false);
+            setGerandoId(null);
         }
     };
 
@@ -1377,36 +1115,13 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
     const handleResendNotification = async (invoice, isConsolidated) => {
         setIsGeneratingPdf(true); // Reusar o estado de loading visual
-        if (isConsolidated) setConsolidatedToDownload(invoice);
-        else setInvoiceToDownload(invoice);
+        setIsGeneratingPdf(true);
+        setGerandoId(invoice.id);
 
         try {
-            let pdfBlob = null;
-            const fileName = isConsolidated ? `Fatura_Consolidada_${invoice.id}.pdf` : `Fatura_${invoice.id}.pdf`;
+            const pdfBlob = await gerarFaturaPdf(invoice.id, isConsolidated ? 'consolidada' : 'individual');
+            const fileName = nomeArquivoFatura(subscriber.name || formData.name, invoice.mes_referencia, invoice.consumer_units?.numero_uc);
 
-            // 1. Obter o PDF (Storage ou Gerar Temporário)
-            if (invoice.asaas_pdf_storage_url) {
-                const { data, error } = await supabase.storage
-                    .from('invoices_pdfs')
-                    .download(`${invoice.id}.pdf`);
-                if (!error && data) pdfBlob = data;
-            }
-
-            if (!pdfBlob) {
-                console.log("PDF não encontrado no storage, iniciando geração automática para reenvio...");
-                if (isConsolidated) {
-                    pdfBlob = await handleDownloadConsolidated(invoice);
-                } else {
-                    pdfBlob = await handleDownloadCombined(invoice);
-                }
-            }
-
-            if (!pdfBlob) {
-                showAlert('Não foi possível gerar o PDF para reenvio.', 'error');
-                return;
-            }
-
-            // 2. Chamar a API de Notificação
             const notifRes = await sendCombinedNotification({
                 recipientEmail: subscriber.email || formData.email,
                 recipientPhone: subscriber.phone || formData.phone,
@@ -1433,590 +1148,12 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
             }
         } catch (error) {
             console.error("Error resending notification:", error);
-            showAlert('Erro ao reenviar notificações.', 'error');
+            showAlert(`Erro ao reenviar notificações: ${error.message}`, 'error');
         } finally {
             setIsGeneratingPdf(false);
-            setConsolidatedToDownload(null);
-            setInvoiceToDownload(null);
+            setIsGeneratingPdf(false);
+            setGerandoId(null);
         }
-    };
-
-    const renderHiddenConsolidatedDetail = (data) => {
-        if (!data || !data.items) return null;
-
-        const formatCurrency = (val) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0);
-        
-        // Helper to get discount/economy dynamically
-        // Uma UC pode entrar no consolidado sem conta no ciclo: a concessionária
-        // não publicou a fatura a tempo, ou o mês foi de conta mínima (sem PDF e
-        // sem boleto). Ela continua aparecendo no detalhamento — some da fatura
-        // seria pior, o assinante procuraria a UC e não acharia — mas no lugar do
-        // valor vai o motivo, e a conta entra no ciclo do mês seguinte.
-        const semFaturamentoNoPeriodo = (inv) =>
-            String(inv.status || '').toLowerCase() === 'sem_faturamento' ||
-            inv.valor_a_pagar === null ||
-            inv.valor_a_pagar === undefined;
-
-        const getEconomiaValue = (inv) => {
-            if (Number(inv.economia_reais) > 0) {
-                return Number(inv.economia_reais);
-            }
-            const consumoKwh = Number(inv.consumo_kwh) || 0;
-            const consumoCompensado = Number(inv.consumo_compensado) || 0;
-            const consumoReais = Number(inv.consumo_reais) || 0;
-            const desconto = Number(inv.desconto_aplicado) || Number(inv.desconto_assinante) || 0;
-            
-            if (consumoKwh > 0 && consumoReais > 0 && consumoCompensado > 0 && desconto > 0) {
-                const custoKwh = consumoReais / consumoKwh;
-                const valorCompensado = custoKwh * consumoCompensado;
-                return valorCompensado * (desconto / 100);
-            }
-            return 0;
-        };
-
-        // Obter mês de referência do primeiro item
-        const refMonthRaw = data.items?.[0]?.mes_referencia || '';
-        let formattedRefMonth = 'N/A';
-        if (refMonthRaw) {
-            const [year, month] = refMonthRaw.split('-');
-            formattedRefMonth = `${month}/${year}`;
-        }
-
-        // Chunk items: 6 for page 1, 9 for page 2+
-        const page1Limit = 6;
-        const subsequentLimit = 9;
-        const totalConsumoReais = (data.items || []).reduce((sum, inv) => sum + (Number(inv.consumo_reais) || 0), 0);
-        const totalEconomiaReais = (data.items || []).reduce((sum, inv) => sum + getEconomiaValue(inv), 0);
-
-        const items = data.items || [];
-        const pagesChunks = [];
-        if (items.length <= page1Limit) {
-            pagesChunks.push(items);
-        } else {
-            pagesChunks.push(items.slice(0, page1Limit));
-            let remaining = items.slice(page1Limit);
-            while (remaining.length > 0) {
-                pagesChunks.push(remaining.slice(0, subsequentLimit));
-                remaining = remaining.slice(subsequentLimit);
-            }
-        }
-
-        return (
-            <div className="pdf-capture-wrapper consolidated" style={{ width: '210mm', backgroundColor: 'white', position: 'relative' }}>
-                {pagesChunks.map((chunk, pageIndex) => {
-                    const isFirstPage = pageIndex === 0;
-                    return (
-                        <div 
-                            key={pageIndex} 
-                            className="consolidated-pdf-page" 
-                            style={{ 
-                                width: '210mm', 
-                                height: '297mm', 
-                                backgroundColor: 'white', 
-                                display: 'flex', 
-                                flexDirection: 'column', 
-                                boxSizing: 'border-box',
-                                overflow: 'hidden',
-                                pageBreakAfter: 'always',
-                                position: 'relative'
-                            }}
-                        >
-                            {/* Page Header */}
-                            {isFirstPage ? (
-                                <header className="bg-white">
-                                    <div className="px-8 py-4 flex justify-between items-center border-b border-gray-100">
-                                        <div className="flex items-center gap-2">
-                                            {branding?.logo_url ? (
-                                                <img 
-                                                    src={branding.logo_url} 
-                                                    alt={branding.company_name} 
-                                                    className="w-10 h-10 object-contain" 
-                                                />
-                                            ) : (
-                                                <FileText size={24} color="#003366" />
-                                            )}
-                                            <span className="text-xl font-extrabold text-[#003366] uppercase tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                                                {branding?.company_name || 'B2W Energia por assinatura'}
-                                            </span>
-                                        </div>
-                                        <div className="bg-[#fd9000]/10 px-3 py-1 rounded-full flex items-center justify-center">
-                                            <span className="text-[10px] font-bold text-[#fd9000] uppercase tracking-widest text-center">Consolidado Mensal</span>
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-[#003366] text-white px-8 py-3 flex justify-between items-center">
-                                        <div className="flex items-center justify-center gap-3 w-full">
-                                            <div className="flex items-center gap-3">
-                                                <Info size={18} className="text-[#fd9000]" />
-                                                <span className="text-sm font-semibold" style={{ fontFamily: 'Manrope, sans-serif' }}>Detalhamento da Fatura</span>
-                                            </div>
-                                        </div>
-                                        <div className="bg-[#fd9000] px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center justify-center min-w-[80px]">
-                                            {(data.status || 'a_vencer').replace(/_/g, ' ')}
-                                        </div>
-                                    </div>
-
-                                    <div className="p-8 grid grid-cols-12 gap-6 bg-slate-50/50">
-                                        <div className="col-span-7 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">Assinante</p>
-                                            <h1 className="text-[18px] font-extrabold text-[#003366] mb-4 uppercase" style={{ fontFamily: 'Manrope, sans-serif', lineHeight: '1.3', paddingBottom: '4px' }} title={subscriber?.name}>
-                                                {subscriber?.name}
-                                            </h1>
-                                            <div className="flex gap-8">
-                                                <div>
-                                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Mês Referência</p>
-                                                    <p className="text-lg font-bold text-[#003366]">{formattedRefMonth}</p>
-                                                </div>
-                                                <div>
-                                                    <p className="text-[10px] font-bold text-slate-400 uppercase">Vencimento</p>
-                                                    <p className="text-lg font-bold text-red-600">
-                                                        {new Date(data.due_date + 'T12:00:00').toLocaleDateString('pt-BR')}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div className="col-span-5 bg-[#5ead5c]/5 border-2 border-[#fd9000] rounded-xl p-5 flex flex-col justify-between shadow-sm overflow-hidden" style={{ minHeight: '130px' }}>
-                                            <div className="space-y-1.5 w-full">
-                                                <div className="flex justify-between items-center text-[10px] font-bold text-slate-500">
-                                                    <span>Consumo Total</span>
-                                                    <span className="text-[#003366] text-[12px] font-extrabold">{formatCurrency(totalConsumoReais)}</span>
-                                                </div>
-                                                <div className="flex justify-between items-center text-[10px] font-bold text-[#5ead5c]">
-                                                    <span>Economia Total</span>
-                                                    <span className="text-[#5ead5c] text-[12px] font-extrabold">{formatCurrency(totalEconomiaReais)}</span>
-                                                </div>
-                                            </div>
-                                            <div className="border-t border-dashed border-[#fd9000]/40 mt-3 pt-2 w-full text-right">
-                                                <p className="text-[9px] font-black text-[#5ead5c] uppercase tracking-widest mb-0.5">Total a Pagar</p>
-                                                <p className="text-3xl font-black text-[#003366] tracking-tighter leading-none" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                                                    {formatCurrency(data.total_value)}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </header>
-                            ) : (
-                                <header className="bg-white">
-                                    <div className="px-8 py-4 flex justify-between items-center border-b border-gray-100">
-                                        <div className="flex items-center gap-2">
-                                            {branding?.logo_url ? (
-                                                <img src={branding.logo_url} alt={branding.company_name} className="w-8 h-8 object-contain" />
-                                            ) : (
-                                                <FileText size={20} color="#003366" />
-                                            )}
-                                            <span className="text-md font-extrabold text-[#003366] uppercase tracking-tight" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                                                {branding?.company_name || 'B2W Energia por assinatura'}
-                                            </span>
-                                        </div>
-                                        <div className="bg-[#003366] text-white px-4 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider">
-                                            Detalhamento da Fatura - Página {pageIndex + 1}
-                                        </div>
-                                    </div>
-                                </header>
-                            )}
-
-                            {/* Content Section */}
-                            <div className="flex-1 px-8 py-4 bg-white">
-                                <div className="grid grid-cols-3 gap-3">
-                                    {chunk.map(inv => {
-                                        const economiaReais = getEconomiaValue(inv);
-                                        return (
-                                            <div key={inv.id} className="bg-white border border-slate-200 rounded-lg p-3 flex flex-col shadow-sm" style={{ width: '100%' }}>
-                                                <div className="flex-1 flex flex-col justify-between">
-                                                    <div>
-                                                        <div className="flex justify-between items-start mb-2">
-                                                            <div className="flex-1 flex flex-col justify-center h-full">
-                                                                <p className="text-[10px] font-extrabold text-[#003366] uppercase tracking-wider mb-1" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                                                                    UC: {inv.consumer_units?.numero_uc || '-'}
-                                                                </p>
-                                                                <p className="text-[7px] font-bold text-slate-400 uppercase leading-none mb-1">Endereço da Unidade:</p>
-                                                                {inv.consumer_units?.address ? (
-                                                                    <div className="text-[9px] font-bold text-[#003366] leading-snug" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                                                                        <div>
-                                                                            {inv.consumer_units.address.rua || '-'}{inv.consumer_units.address.numero ? `, ${inv.consumer_units.address.numero}` : ''}{inv.consumer_units.address.complemento ? ` - ${inv.consumer_units.address.complemento}` : ''}
-                                                                        </div>
-                                                                        <div className="text-slate-500 font-medium">
-                                                                            {inv.consumer_units.address.bairro || '-'}
-                                                                        </div>
-                                                                        <div className="text-slate-500 font-medium">
-                                                                            {inv.consumer_units.address.cidade || '-'}{inv.consumer_units.address.uf ? ` - ${inv.consumer_units.address.uf}` : ''}
-                                                                        </div>
-                                                                    </div>
-                                                                ) : (
-                                                                    <p className="text-[9px] font-bold text-[#003366] leading-tight mb-1" style={{ fontFamily: 'Manrope, sans-serif' }}>
-                                                                        {inv.consumer_units?.identification || '-'}
-                                                                    </p>
-                                                                )}
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="space-y-1.5 border-t border-dashed border-slate-100 pt-2">
-                                                            <div className="flex justify-between text-[8px] font-medium text-slate-600">
-                                                                <span>Consumo Total (kWh)</span>
-                                                                <span className="font-bold text-[#003366]">
-                                                                    {inv.consumo_kwh} kWh ({formatCurrency(inv.consumo_reais)})
-                                                                </span>
-                                                            </div>
-                                                            {inv.energia_injetada > 0 && (
-                                                                <div className="flex justify-between text-[8px] font-medium text-[#0284c7]">
-                                                                    <span>Energia Injetada</span>
-                                                                    <span className="font-bold">{inv.energia_injetada} kWh</span>
-                                                                </div>
-                                                            )}
-                                                            <div className="flex justify-between text-[8px] font-medium text-[#5ead5c]">
-                                                                <span>Energia Compensada</span>
-                                                                <span className="font-bold">
-                                                                    - {inv.consumo_compensado || 0} kWh ({formatCurrency(economiaReais)})
-                                                                </span>
-                                                            </div>
-                                                            <div className="flex justify-between text-[8px] font-medium text-slate-600">
-                                                                <span>Iluminação Pública</span>
-                                                                <span className="font-bold">{formatCurrency(inv.iluminacao_publica)}</span>
-                                                            </div>
-                                                            <div className="flex justify-between text-[8px] font-medium text-slate-600">
-                                                                <span>Taxas e Outros</span>
-                                                                <span className="font-bold">{formatCurrency((Number(inv.tarifa_minima) || 0) + (Number(inv.outros_lancamentos) || 0))}</span>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-
-                                                    <div className="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-dashed border-slate-100">
-                                                        <div className="bg-slate-50 p-1.5 rounded border border-slate-100">
-                                                            <p className="text-[7px] font-bold text-slate-400 uppercase">Valor a Pagar</p>
-                                                            {semFaturamentoNoPeriodo(inv) ? (
-                                                                <p className="text-[8px] font-bold text-slate-500 leading-tight">Sem faturamento no período</p>
-                                                            ) : (
-                                                                <p className="text-[11px] font-black text-[#003366]">{formatCurrency(inv.valor_a_pagar)}</p>
-                                                            )}
-                                                        </div>
-                                                        <div className="bg-[#5ead5c]/5 p-1.5 rounded border border-[#5ead5c]/10 text-right">
-                                                            <p className="text-[7px] font-bold text-[#5ead5c] uppercase">Economia</p>
-                                                            <p className="font-extrabold text-[#5ead5c] leading-none" style={{ fontSize: '9px' }}>{formatCurrency(economiaReais)}</p>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
-                            {/* Footer Support Area */}
-                            <footer className="mt-auto px-8 py-4 border-t border-slate-100 bg-slate-50 flex justify-between items-center">
-                                <div className="flex items-center gap-4">
-                                    <div className="w-8 h-8 rounded-full bg-[#003366]/5 flex items-center justify-center">
-                                        <Zap size={16} className="text-[#003366]" />
-                                    </div>
-                                    <div>
-                                        <p className="text-[9px] font-bold text-[#003366] uppercase tracking-wider">Suporte Especializado B2W Energia</p>
-                                        <p className="text-[8px] text-slate-500">atendimento@b2wenergia.com.br • www.b2wenergia.com.br</p>
-                                    </div>
-                                </div>
-                                <div className="text-right">
-                                    <p className="text-[7px] font-bold text-slate-400 uppercase tracking-[0.2em]">Eficiência Energética Nível A+</p>
-                                </div>
-                            </footer>
-                            
-                            {/* Decorative Edge */}
-                            <div className="w-full h-1 bg-gradient-to-r from-[#003366] via-[#fd9000] to-[#5ead5c]"></div>
-                        </div>
-                    );
-                })}
-            </div>
-        );
-    };
-
-    const renderHiddenInvoiceDetail = (invoice) => {
-        if (!invoice) return null;
-
-        // Get matching UC for this invoice to get technical data
-        const uc = consumerUnits.find(u => u.id === (invoice.uc_id || invoice.consumer_unit_id));
-
-        const statusColorsPdf = {
-            pago: { color: '#27ae60', label: 'PAGO' },
-            a_vencer: { color: '#2563eb', label: 'A VENCER' },
-            sem_faturamento: { color: '#64748b', label: 'SEM FATURAMENTO' },
-            ag_emissao_boleto: { color: '#64748b', label: 'SEM FATURAMENTO' },
-            aguardando: { color: '#64748b', label: 'SEM FATURAMENTO' },
-            atrasado: { color: '#dc2626', label: 'ATRASADO' },
-            cancelado: { color: '#64748b', label: 'CANCELADO' }
-        };
-        const currentPdfStatus = statusColorsPdf[invoice.status] || statusColorsPdf.a_vencer;
-        const statusLabel = currentPdfStatus.label;
-        const statusColor = currentPdfStatus.color;
-
-        // Data Sync Math
-        const rawTarifa = parseFloat(invoice.tarifa_concessionaria || uc?.tarifa_concessionaria || 0.986);
-        const rawConsumo = parseFloat(invoice.consumo_kwh || 0);
-        const rawCompensado = parseFloat(invoice.consumo_compensado || 0);
-        const discountSnapshot = invoice.desconto_aplicado !== undefined ? parseFloat(invoice.desconto_aplicado) : (parseFloat(uc?.desconto_assinante) || 0);
-        const multiplier = discountSnapshot > 1 ? discountSnapshot / 100 : discountSnapshot;
-
-        // Calculations
-        const consumoTotalReais = rawConsumo * rawTarifa;
-        const economiaReais = rawCompensado * rawTarifa * multiplier;
-        const energiaCompensadaReais = rawCompensado * rawTarifa * (1 - multiplier);
-        const ip = parseFloat(invoice.iluminacao_publica) || 0;
-        const tarifaMinimaExcedentes = Math.max(0, (rawConsumo - rawCompensado) * rawTarifa);
-        const outros = parseFloat(invoice.outros_lancamentos) || 0;
-        const parcelamento = parseFloat(invoice.parcelamento) || 0;
-        const outrosTotal = tarifaMinimaExcedentes + outros + parcelamento;
-        const totalCalculado = energiaCompensadaReais + ip + outrosTotal;
-
-        const formatCurrency = (val) => {
-            return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(val) || 0);
-        };
-
-        return (
-            <div style={{
-                width: '800px',
-                minWidth: '800px',
-                padding: '40px',
-                background: '#f8fafc',
-                boxSizing: 'border-box',
-                fontFamily: "'Inter', 'Montserrat', 'Helvetica', 'Arial', sans-serif"
-            }}>
-                <div style={{
-                    background: '#ffffff',
-                    borderRadius: '16px',
-                    border: '1px solid #e2e8f0',
-                    overflow: 'hidden',
-                    boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)',
-                    width: '100%'
-                }}>
-                    <div style={{
-                        padding: '16px 24px',
-                        borderBottom: '1px solid #f1f5f9',
-                        display: 'flex',
-                        justifyContent: 'flex-start',
-                        alignItems: 'center',
-                        background: '#ffffff'
-                    }}>
-                        {branding?.logo_url ? (
-                            <img src={branding.logo_url} alt={branding.company_name} style={{ maxHeight: '48px', maxWidth: '180px', objectFit: 'contain' }} />
-                        ) : (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontWeight: '700', color: '#003366', fontSize: '1.1rem' }}>
-                                <FileText size={24} color="#FF6600" />
-                                <span>{branding?.company_name || 'B2W Energia'}</span>
-                            </div>
-                        )}
-                    </div>
-                    <div style={{
-                        backgroundColor: branding?.primary_color || '#003366',
-                        padding: '20px 24px',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center'
-                    }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <Info size={20} color="#ffffff" />
-                            <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.1rem', fontWeight: 600 }}>Detalhamento da Fatura</h3>
-                        </div>
-                        <div style={{
-                            height: '28px',
-                            lineHeight: '28px',
-                            padding: '0 16px',
-                            borderRadius: '30px',
-                            color: '#ffffff',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            textTransform: 'uppercase',
-                            backgroundColor: statusColor,
-                            textAlign: 'center',
-                            boxSizing: 'border-box',
-                            display: 'block'
-                        }}>
-                            {statusLabel}
-                        </div>
-                    </div>
- 
-                    <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        padding: '24px',
-                        gap: '24px',
-                        boxSizing: 'border-box',
-                        width: '100%',
-                        background: '#ffffff'
-                    }}>
-                        {/* Subscriber Block (full width) */}
-                        <div style={{
-                            backgroundColor: '#f1f5f9',
-                            padding: '20px 24px',
-                            borderRadius: '12px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px',
-                            boxSizing: 'border-box',
-                            width: '100%',
-                            fontSize: '0.85rem',
-                            color: '#1e293b'
-                        }}>
-                            {/* Linha 1: UC */}
-                            <div style={{ display: 'flex', gap: '4px' }}>
-                                <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Número da UC:</span>
-                                <span style={{ fontWeight: 800, color: '#0f172a' }}>{uc?.numero_uc || 'N/A'}</span>
-                            </div>
-                            {/* Linha 2: Mês de Ref e Vencimento */}
-                            <div style={{ display: 'flex', gap: '24px' }}>
-                                <div style={{ display: 'flex', gap: '4px' }}>
-                                    <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Mês Referência:</span>
-                                    <span style={{ fontWeight: 700 }}>{invoice.mes_referencia ? `${invoice.mes_referencia.split('-')[1]}/${invoice.mes_referencia.split('-')[0]}` : 'N/A'}</span>
-                                </div>
-                                <div style={{ display: 'flex', gap: '4px' }}>
-                                    <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Vencimento:</span>
-                                    <span style={{ fontWeight: 800, color: '#dc2626' }}>{invoice.vencimento ? new Date(invoice.vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : 'N/A'}</span>
-                                </div>
-                            </div>
-                            {/* Linha 3: Assinante */}
-                            <div style={{ display: 'flex', gap: '4px' }}>
-                                <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Assinante:</span>
-                                <span style={{ fontWeight: 800, color: '#0f172a', textTransform: 'uppercase' }}>
-                                    {subscriber?.name || uc?.titular_conta || 'Assinante'}
-                                </span>
-                            </div>
-                            {/* Linha 4: Endereço da UC Rua ou Avenida e numero */}
-                            <div style={{ display: 'flex', gap: '4px' }}>
-                                <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Endereço:</span>
-                                <span style={{ fontWeight: 600 }}>
-                                    {uc?.address?.rua ? `${uc.address.rua}${uc.address.numero ? `, Nº ${uc.address.numero}` : ''}${uc.address.complemento ? ` - ${uc.address.complemento}` : ''}` : 'N/A'}
-                                </span>
-                            </div>
-                            {/* Linha 5: Bairro */}
-                            <div style={{ display: 'flex', gap: '4px' }}>
-                                <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Bairro:</span>
-                                <span style={{ fontWeight: 600 }}>{uc?.address?.bairro || 'N/A'}</span>
-                            </div>
-                            {/* Linha 6: Cidade e UF */}
-                            <div style={{ display: 'flex', gap: '4px' }}>
-                                <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Cidade/UF:</span>
-                                <span style={{ fontWeight: 600 }}>{uc?.address?.cidade ? `${uc.address.cidade} - ${uc.address.uf || ''}` : 'N/A'}</span>
-                            </div>
-                            {/* Linha 7: Identificação */}
-                            <div style={{ display: 'flex', gap: '4px' }}>
-                                <span style={{ fontWeight: 700, color: '#64748b', textTransform: 'uppercase', minWidth: '130px' }}>Identificação:</span>
-                                <span style={{ fontWeight: 600 }}>
-                                    {(() => {
-                                        const ident = uc?.identification || uc?.titular_conta || 'Unidade Consumidora';
-                                        const parts = ident.split(/\s+/).filter(Boolean);
-                                        return parts.length <= 2 ? ident : `${parts[0]} ${parts[1]}`;
-                                    })()}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* Composição da Fatura (extending full width) */}
-                        <div style={{ width: '100%' }}>
-                            <h4 style={{ fontSize: '0.85rem', fontWeight: 800, color: '#1e293b', textTransform: 'uppercase', marginTop: 0, marginBottom: '8px', borderBottom: '2px solid #cbd5e1', paddingBottom: '4px' }}>
-                                Composição da Fatura
-                            </h4>
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
-                                <thead>
-                                    <tr style={{ borderBottom: '1px solid #cbd5e1', textAlign: 'left', color: '#64748b', fontWeight: 700 }}>
-                                        <th style={{ padding: '6px 0', fontSize: '0.72rem', textTransform: 'uppercase' }}>Descrição do Lançamento</th>
-                                        <th style={{ padding: '6px 0', textAlign: 'center', fontSize: '0.72rem', textTransform: 'uppercase' }}>Quantitativo</th>
-                                        <th style={{ padding: '6px 0', textAlign: 'right', fontSize: '0.72rem', textTransform: 'uppercase' }}>Valores</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                        <td style={{ padding: '8px 0' }}>
-                                            <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Consumo total</div>
-                                            <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>({rawConsumo} x R$ {rawTarifa.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })})</div>
-                                        </td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center', color: '#1e293b', fontWeight: '600' }}>{rawConsumo} kwh</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(consumoTotalReais)}*</td>
-                                    </tr>
-                                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                        <td style={{ padding: '8px 0' }}>
-                                            <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Energia Compensada</div>
-                                        </td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center', color: '#166534', fontWeight: '600' }}>- {rawCompensado} kwh</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#166534' }}>{formatCurrency(energiaCompensadaReais)}</td>
-                                    </tr>
-                                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                        <td style={{ padding: '8px 0' }}>
-                                            <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Iluminação Pública</div>
-                                        </td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(ip)}</td>
-                                    </tr>
-                                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                        <td style={{ padding: '8px 0' }}>
-                                            <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Tarifa Mínima / Excedentes</div>
-                                        </td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(tarifaMinimaExcedentes)}</td>
-                                    </tr>
-                                    <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                        <td style={{ padding: '8px 0' }}>
-                                            <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Multas / Juros / Bandeiras / Outros</div>
-                                        </td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(outros)}</td>
-                                    </tr>
-                                    {parcelamento > 0 && (
-                                        <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '8px 0' }}>
-                                                <div style={{ fontWeight: 'bold', color: '#1e293b' }}>Parcelamento</div>
-                                            </td>
-                                            <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                            <td style={{ padding: '8px 0', textAlign: 'right', fontWeight: 'bold', color: '#1e293b' }}>{formatCurrency(parcelamento)}</td>
-                                        </tr>
-                                    )}
-                                    {/* Summary Rows Inside Table */}
-                                    <tr style={{ borderBottom: '1px solid #cbd5e1', fontWeight: 'bold', background: '#f8fafc' }}>
-                                        <td style={{ padding: '8px 8px' }}>Consumo R$</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center', color: '#64748b' }}>—</td>
-                                        <td style={{ padding: '8px 8px', textAlign: 'right' }}>{formatCurrency(totalCalculado + economiaReais)}</td>
-                                    </tr>
-                                    <tr style={{ borderBottom: '1px solid #cbd5e1', fontWeight: 'bold', color: '#166534', background: '#f8fafc' }}>
-                                        <td style={{ padding: '8px 8px' }}>Desconto R$</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center' }}>—</td>
-                                        <td style={{ padding: '8px 8px', textAlign: 'right' }}>-{formatCurrency(economiaReais)}</td>
-                                    </tr>
-                                    <tr style={{ fontWeight: '900', color: '#1e3a8a', background: '#eff6ff' }}>
-                                        <td style={{ padding: '8px 8px', borderRadius: '4px 0 0 4px' }}>Valor a Pagar R$</td>
-                                        <td style={{ padding: '8px 0', textAlign: 'center' }}>—</td>
-                                        <td style={{ padding: '8px 8px', textAlign: 'right', borderRadius: '0 4px 4px 0' }}>{formatCurrency(totalCalculado)}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                            <div style={{ fontSize: '0.65rem', color: '#64748b', fontStyle: 'italic', marginTop: '6px', borderBottom: '1px solid #cbd5e1', paddingBottom: '6px' }}>
-                                * Valor calculado com base na tarifa cheia da concessionária.
-                            </div>
-                        </div>
-
-                        {/* Valor a Pagar Box (extending full width) */}
-                        <div style={{
-                            marginTop: '8px',
-                            padding: '16px 20px',
-                            borderRadius: '12px',
-                            background: '#eff6ff',
-                            border: '1.5px solid #bfdbfe',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '8px',
-                            boxSizing: 'border-box',
-                            width: '100%'
-                        }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 'bold', color: '#1e3a8a' }}>
-                                <span>Consumo R$</span>
-                                <span>{formatCurrency(totalCalculado + economiaReais)}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', fontWeight: 'bold', color: '#166534' }}>
-                                <span>Desconto {discountSnapshot}% R$</span>
-                                <span>-{formatCurrency(economiaReais)}</span>
-                            </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.2rem', fontWeight: '900', color: '#1e3a8a', borderTop: '1px dashed #bfdbfe', paddingTop: '8px', marginTop: '4px' }}>
-                                <span>Valor a Pagar R$</span>
-                                <span>{formatCurrency(totalCalculado)}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
     };
 
     const handleCepBlur = async () => {
@@ -3751,7 +2888,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                                     disabled={isGeneratingPdf}
                                                                     style={{ padding: '0.4rem', borderRadius: '8px', border: '1px solid #fed7aa', background: '#fff7ed', color: '#c2410c', cursor: 'pointer' }}
                                                                 >
-                                                                    {isGeneratingPdf && consolidatedToDownload?.id === ci.id ? <Loader2 size={16} className="spin-animation" /> : <Download size={16} />}
+                                                                    {gerandoId === ci.id ? <Loader2 size={16} className="spin-animation" /> : <Download size={16} />}
                                                                 </button>
                                                                 <button
                                                                     type="button"
@@ -3760,7 +2897,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                                     disabled={isGeneratingPdf}
                                                                     style={{ padding: '0.4rem', borderRadius: '8px', border: '1px solid #bbf7d0', background: '#f0fdf4', color: '#166534', cursor: 'pointer' }}
                                                                 >
-                                                                    {isGeneratingPdf && consolidatedToDownload?.id === ci.id ? <Loader2 size={16} className="spin-animation" /> : <Send size={16} />}
+                                                                    {gerandoId === ci.id ? <Loader2 size={16} className="spin-animation" /> : <Send size={16} />}
                                                                 </button>
                                                             </>
                                                         )}
@@ -3865,7 +3002,7 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
                                                                     disabled={isGeneratingPdf}
                                                                     style={{ padding: '0.4rem', borderRadius: '8px', border: '1px solid #fed7aa', background: '#fff7ed', color: '#c2410c', cursor: 'pointer' }}
                                                                 >
-                                                                    {isGeneratingPdf && invoiceToDownload?.id === inv.id ? <Loader2 size={16} className="spin-animation" /> : <Printer size={16} />}
+                                                                    {gerandoId === inv.id ? <Loader2 size={16} className="spin-animation" /> : <Printer size={16} />}
                                                                 </button>
                                                             </div>
                                                         </div>
@@ -4479,12 +3616,6 @@ export default function SubscriberModal({ subscriber: subscriberProp, onClose, o
 
             {/* Hidden wrappers for PDF capture */}
             <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', pointerEvents: 'none' }}>
-                <div ref={hiddenRef}>
-                    {invoiceToDownload && renderHiddenInvoiceDetail(invoiceToDownload)}
-                </div>
-                <div ref={hiddenConsolidatedRef}>
-                    {consolidatedToDownload && renderHiddenConsolidatedDetail(consolidatedToDownload)}
-                </div>
                 <div ref={contractFullRef}>
                     <ContratoAdesao
                         subscriber={formData}
