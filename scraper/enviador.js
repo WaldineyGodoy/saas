@@ -309,9 +309,14 @@ async function conferir() {
     if (!FATURAS_ALVO.length) throw new Error('--conferir exige --fatura <id>[,<id>]');
     for (const id of FATURAS_ALVO) {
         const { data } = await supabase.from('consolidated_invoices').select('id').eq('id', id).maybeSingle();
-        const pdf = await chamarFuncao('fatura-pdf', { tipo: data ? 'consolidada' : 'individual', id });
-        const { modo, pix } = pdf.fatura || {};
-        console.log(`${id}: ${pdf.length} bytes | situação ${modo || 'a pagar, com código de barras'} | Pix ${pix ? 'sim' : 'não'}`);
+        try {
+            const pdf = await chamarFuncao('fatura-pdf', { tipo: data ? 'consolidada' : 'individual', id });
+            const { modo, pix } = pdf.fatura || {};
+            console.log(`${id}: ${pdf.length} bytes | situação ${modo || 'a pagar, com código de barras'} | Pix ${pix ? 'sim' : 'não'}`);
+        } catch (e) {
+            process.exitCode = 1;
+            console.log(`${id}: ${e.message}`);
+        }
     }
 }
 
