@@ -262,34 +262,37 @@ export const sendLeadMensagem = async (leadId, modelo) => {
     return callFunction('lead-mensagem', { lead_id: leadId, modelo });
 };
 
-export const mergePdf = async (summaryBase64, asaasUrl, fileName = 'fatura.pdf', energyBillUrl = null, asaasPdfStorageUrl = null) => {
-    const body = { 
-        summaryBase64, 
-        asaasUrl, 
-        asaasPdfStorageUrl,
-        fileName
-    };
-
-    // Suporta tanto uma única URL (string) quanto várias (array)
-    if (Array.isArray(energyBillUrl)) {
-        body.energyBillUrls = energyBillUrl;
-    } else if (energyBillUrl) {
-        body.energyBillUrl = energyBillUrl;
-    }
-
-    const { data, error } = await supabase.functions.invoke('merge-pdf', { body });
+/**
+ * PDF da fatura do assinante, desenhado no servidor (Edge Function fatura-pdf):
+ * é o mesmo arquivo que o robô de envio manda. Devolve o Blob com `fatura`, que
+ * diz o que o PDF cobra: a UC de uma consolidada devolve a consolidada inteira.
+ */
+export const gerarFaturaPdf = async (id, tipo = 'individual') => {
+    const { data, error, response } = await supabase.functions.invoke('fatura-pdf', { body: { tipo, id } });
     if (error) {
-        let msg = error.message;
-        try {
-            const bodyErr = await error.context?.json();
-            if (bodyErr && (bodyErr.error || bodyErr.message)) msg = bodyErr.error || bodyErr.message;
-        } catch (e) {}
-        const customError = new Error(msg);
-        customError.status = error.status || error.context?.status;
-        throw customError;
+        const corpo = await error.context?.json?.().catch(() => null);
+        throw new Error(corpo?.error || error.message);
     }
     const blob = new Blob([data], { type: 'application/pdf' });
+    blob.fatura = JSON.parse(response?.headers.get('x-fatura') || 'null');
     return blob;
+};
+
+export const nomeArquivoFatura = (nome, mesReferencia, uc = '') => {
+    const limpo = String(nome || 'Fatura').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_').replace(/[^\w]/g, '');
+    const mes = String(mesReferencia || '').slice(0, 7).split('-').reverse().join('_');
+    return `Fatura_${[limpo, uc, mes].filter(Boolean).join('_')}.pdf`;
+};
+
+export const baixarBlob = (blob, nome) => {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = nome;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
 };
 
 export const parseInvoice = async (pdfBase64) => {
@@ -338,6 +341,17 @@ export const sendCombinedNotification = async ({
     // ver o comentario em marcarComoEnviada.
     invoiceId = null
 }) => {
+    // O texto e a marcação seguem o que o PDF cobra, e não a linha clicada: a UC
+    // de uma consolidada leva o PDF, o valor e o vencimento da consolidada.
+    const cobrada = pdfBlob?.fatura;
+    if (cobrada) {
+        value = brl(cobrada.valor);
+        dueDate = String(cobrada.vencimento).slice(0, 10).split('-').reverse().join('/');
+        isConsolidated = cobrada.tipo === 'consolidada';
+        invoiceId = cobrada.id;
+    }
+    const comCodigos = !['debito', 'link', 'pago'].includes(cobrada?.modo);
+
     try {
         const { data: configs } = await supabase
             .from('integrations_config')
@@ -393,7 +407,7 @@ Olá, *${subscriberName}*.
 Sua fatura com vencimento em *${dueDate}* no valor de *${value}* já está disponível.
 
 
-Segue em anexo o PDF completo (Demonstrativo + Boleto). 📄
+Segue em anexo o PDF completo${comCodigos ? ', com os códigos para pagar por Pix ou boleto' : ''}. 📄
 
 
 Clique no link abaixo para acessar nosso portal e veja o quanto economizou esse mês.

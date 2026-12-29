@@ -5,9 +5,6 @@ name: Enviador de Faturas
 # Roda depois do faturista (08:00 UTC, até 45 min): às 11:00 UTC / 08:00 BRT o
 # que foi baixado de madrugada e faturado já está de pé. O robô não emite
 # cobrança nenhuma — só entrega o que existe.
-#
-# Diferente do faturista, aqui NÃO é preciso Xvfb: o Chromium só renderiza a
-# nossa própria página de demonstrativo, não enfrenta o WAF de portal nenhum.
 
 # O AGENDAMENTO SAIU DAQUI em 04/09/2026, junto com o do emissor. Quem agenda
 # agora é o pg_cron (`enviador-diario`, 11:23 UTC), que chama este workflow pela
@@ -15,10 +12,8 @@ name: Enviador de Faturas
 #
 # Por que o runner continua: o que quebrou foi o AGENDADOR do GitHub — parou de
 # disparar por dias, sem aviso e sem rastro — enquanto o executor seguiu
-# saudável. E o Chromium que renderiza o demonstrativo não roda em Edge
-# Function. Trocar o renderizador para desenhar o PDF na mão mudaria a aparência
-# de um documento que já vai para o cliente; não vale o risco para consertar uma
-# peça que não está quebrada.
+# saudável. O PDF é desenhado na Edge Function fatura-pdf desde 29/12/2026; aqui
+# não há mais navegador.
 #
 # Só o `workflow_dispatch` existe aqui. Não reintroduza `schedule:` sem tirar o
 # job do banco, ou a fila será percorrida duas vezes por dia.
@@ -62,10 +57,6 @@ jobs:
       - name: Install dependencies
         working-directory: scraper
         run: npm install
-
-      - name: Install Playwright Chromium
-        working-directory: scraper
-        run: npx playwright install chromium --with-deps
 
       # No disparo manual o padrão é SIMULAR: quem quiser enviar de verdade
       # desmarca a caixa. No agendado, envia — é o robô fazendo o trabalho.
