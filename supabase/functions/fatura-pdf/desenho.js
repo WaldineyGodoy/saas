@@ -218,20 +218,57 @@ export async function desenharFatura({ PDFDocument, PDFString, rgb, fontkit }, d
     txt(moeda(total), X0 + RECUO, y - 40, { fonte: X, t: 20, c: BRANCO });
     txt(rotData, c2, y - 17, claro);
     txt(dataBR(vencimento), c2, y - 38, { fonte: M, t: 13, c: BRANCO });
-    txt('Você economizou', c3 + RECUO, y - 17, { c: cor('#D1FAE5') });
-    txt(moeda(economia), c3 + RECUO, y - 38, { fonte: M, t: 13, c: BRANCO });
+    txt('Você economizou', X1 - RECUO, y - 17, { c: cor('#D1FAE5'), dir: true });
+    txt(moeda(economia), X1 - RECUO, y - 38, { fonte: M, t: 13, c: BRANCO, dir: true });
     y -= AR + 9;
 
+    // --------------------------------------------------------------------- UCs
+    const xQtd = X0 + LARGURA * 0.745;
+    for (const d of demonstrativos) {
+        const linhas = linhasDaUC(d);
+        const h = 53 + linhas.length * 16.5 + 17;
+        garantir(h);
+        caixa(X0, y, LARGURA, h, { borda: BORDA });
+        const xi = X0 + RECUO;
+        const xf = X1 - RECUO;
+        txt(`UC ${d.numero_uc}`, xi, y - 18, { fonte: M, t: 10 });
+        txt(moeda(d.total), xf, y - 19, { fonte: M, t: 11.5, dir: true });
+        txt([nomeTitular(d.titular_conta), enderecoDaUC(d.uc_address)].filter(Boolean).join(' · '),
+            xi, y - 29, { t: 7.5, c: TEXTO, max: LARGURA - 2 * RECUO - 80 });
+        const cab = { fonte: S, t: 7.5, c: SUAVE };
+        txt('Descrição', xi, y - 45, cab);
+        txt('Quantidade', xQtd, y - 45, { ...cab, dir: true });
+        txt('Valor', xf, y - 45, { ...cab, dir: true });
+        fio(xi, y - 50, xf - xi);
+        let yl = y - 50;
+        for (const [rotulo, qtd, valor, desconto] of linhas) {
+            const e = desconto ? { fonte: S, c: VERDE } : {};
+            txt(rotulo, xi, yl - 11.5, e);
+            txt(qtd, xQtd, yl - 11.5, { c: TEXTO, ...e, dir: true });
+            txt(valor, xf, yl - 11.5, { ...e, dir: true });
+            yl -= 16.5;
+            fio(xi, yl, xf - xi, cor('#E8E7E5'));
+        }
+        txt(`Leitura de ${dataBR(d.data_leitura_anterior)} a ${dataBR(d.data_leitura)}`
+            + ` · consumo total ${kwh(d.consumo_kwh)}`, xi, yl - 12, { t: 7.5, c: SUAVE });
+        y -= h + 7;
+    }
+
     // --------------------------------------------------------------- pagamento
+    // Depois das UCs e colado ao rodapé, sempre na mesma folha que ele.
+    const encaixar = (h) => {
+        garantir(h + RODAPE + 9);
+        y = BASE + RODAPE + 9 + h;
+    };
     const aviso = avisoDaFatura({ modo, vencimento, total, link });
     if (aviso) {
         const linhas = quebrar(aviso.texto, R, 9.5, LARGURA - 2 * RECUO);
         const h = 34 + linhas.length * 13 + (aviso.link ? 13 : 0);
+        encaixar(h);
         caixa(X0, y, LARGURA, h, { fundo: cor('#FEF2EE'), borda: cor('#FBBCA3') });
         txt(aviso.titulo, X0 + RECUO, y - 20, { fonte: M, t: 12.5, c: MARCA });
         linhas.forEach((l, i) => txt(l, X0 + RECUO, y - 35 - i * 13, { t: 9.5 }));
         if (aviso.link) txtLink(aviso.link, aviso.link, X0 + RECUO, y - 35 - linhas.length * 13, { t: 9.5 });
-        y -= h + 9;
     } else {
         const codigo = linhaParaCodigo(pagamento.linha);
         if (!codigo) throw new Error('Linha digitável do boleto inválida.');
@@ -240,6 +277,7 @@ export async function desenharFatura({ PDFDocument, PDFString, rgb, fontkit }, d
         const xb = temPix ? X0 + RECUO + QR + 18 : X0 + RECUO;
         const wb = X1 - RECUO - xb;
         const h = temPix ? 186 : 122;
+        encaixar(h);
         caixa(X0, y, LARGURA, h, { borda: cor('#EE4A22') });
         txt(temPix ? 'Pague com Pix ou boleto' : 'Pague o boleto', X0 + RECUO, y - 20, { fonte: M, t: 11.5 });
         if (pagamento.boletoUrl) {
@@ -277,43 +315,9 @@ export async function desenharFatura({ PDFDocument, PDFString, rgb, fontkit }, d
         });
         txt([`Beneficiário: ${pagamento.beneficiario}`, pagamento.nossoNumero && `Nosso número ${pagamento.nossoNumero}`]
             .filter(Boolean).join(' · '), temPix ? xb : X0 + RECUO, yb - 79, { t: 6.75, c: SUAVE, max: wb });
-        y -= h + 9;
-    }
-
-    // --------------------------------------------------------------------- UCs
-    const xQtd = X0 + LARGURA * 0.745;
-    for (const d of demonstrativos) {
-        const linhas = linhasDaUC(d);
-        const h = 53 + linhas.length * 16.5 + 17;
-        garantir(h);
-        caixa(X0, y, LARGURA, h, { borda: BORDA });
-        const xi = X0 + RECUO;
-        const xf = X1 - RECUO;
-        txt(`UC ${d.numero_uc}`, xi, y - 18, { fonte: M, t: 10 });
-        txt(moeda(d.total), xf, y - 19, { fonte: M, t: 11.5, dir: true });
-        txt([nomeTitular(d.titular_conta), enderecoDaUC(d.uc_address)].filter(Boolean).join(' · '),
-            xi, y - 29, { t: 7.5, c: TEXTO, max: LARGURA - 2 * RECUO - 80 });
-        const cab = { fonte: S, t: 7.5, c: SUAVE };
-        txt('Descrição', xi, y - 45, cab);
-        txt('Quantidade', xQtd, y - 45, { ...cab, dir: true });
-        txt('Valor', xf, y - 45, { ...cab, dir: true });
-        fio(xi, y - 50, xf - xi);
-        let yl = y - 50;
-        for (const [rotulo, qtd, valor, desconto] of linhas) {
-            const e = desconto ? { fonte: S, c: VERDE } : {};
-            txt(rotulo, xi, yl - 11.5, e);
-            txt(qtd, xQtd, yl - 11.5, { c: TEXTO, ...e, dir: true });
-            txt(valor, xf, yl - 11.5, { ...e, dir: true });
-            yl -= 16.5;
-            fio(xi, yl, xf - xi, cor('#E8E7E5'));
-        }
-        txt(`Leitura de ${dataBR(d.data_leitura_anterior)} a ${dataBR(d.data_leitura)}`
-            + ` · consumo total ${kwh(d.consumo_kwh)}`, xi, yl - 12, { t: 7.5, c: SUAVE });
-        y -= h + 7;
     }
 
     // ------------------------------------------------------------------ rodapé
-    garantir(RODAPE);
     let yr = BASE + RODAPE - 12;
     const w = txt('Acompanhe sua economia em ', X0, yr, { t: 7.5, c: TEXTO });
     txtLink(PORTAL.replace('https://', ''), PORTAL, X0 + w, yr, { t: 7.5 });
