@@ -4575,6 +4575,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                         geracaoEstimada={formData.geracao_estimada_kwh}
                                         ucsOcupando={ucsOcupando}
                                         geracaoMensal={geracaoMensalUsina}
+                                        rateioType={formData.rateio_type}
                                     />
                                 </div>
 
