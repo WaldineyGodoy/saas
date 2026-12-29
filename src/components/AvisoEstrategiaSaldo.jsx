@@ -4,6 +4,7 @@ import { useUI } from '../contexts/UIContext';
 import { pedeAcao } from '../lib/estrategiaSaldo';
 import { carregarEstrategias } from '../lib/carregarEstrategias';
 import PainelRoboUcSaldo from './PainelRoboUcSaldo';
+import FilaEnvioRateio from './FilaEnvioRateio';
 
 // Aviso da tela Lista de Rateio: usinas em que a estratégia da UC saldo
 // (src/lib/estrategiaSaldo.js, a mesma da aba Técnico do modal da usina) pede uma lista
@@ -20,6 +21,9 @@ export default function AvisoEstrategiaSaldo({ atualizar = 0 }) {
     const [estrategias, setEstrategias] = useState([]);
     const [config, setConfig] = useState(null);
     const [salvando, setSalvando] = useState(false);
+    // { ligado, itens }: null enquanto não leu ou se a leitura falhou.
+    const [fila, setFila] = useState(null);
+    const [salvandoEnvio, setSalvandoEnvio] = useState(false);
     useEffect(() => {
         let vivo = true;
         carregarEstrategias(supabase, hoje, { usarAnteriores: true })
@@ -27,6 +31,14 @@ export default function AvisoEstrategiaSaldo({ atualizar = 0 }) {
             .catch((err) => console.error('Estratégia da UC saldo:', err));
         supabase.from('robo_uc_saldo_config').select('ativo, antecedencia_dias').maybeSingle()
             .then(({ data: cfg }) => { if (vivo) setConfig(cfg); });
+        Promise.all([
+            supabase.rpc('fn_rateio_fila_envio'),
+            supabase.from('rateio_envio_config').select('ativo').maybeSingle(),
+        ]).then(([itens, cfg]) => {
+            const erro = itens.error || cfg.error;
+            if (erro) console.error('Fila de envio:', erro);
+            if (vivo) setFila(erro || !cfg.data ? null : { ligado: cfg.data.ativo, itens: itens.data || [] });
+        });
         return () => { vivo = false; };
     }, [atualizar, hoje]);
 
@@ -45,6 +57,21 @@ export default function AvisoEstrategiaSaldo({ atualizar = 0 }) {
         setConfig((c) => ({ ...c, ativo }));
     };
 
+    const alternarEnvio = async () => {
+        const ligar = !fila.ligado;
+        const ok = await showConfirm(
+            ligar
+                ? 'Ligar o envio à Cosern? Depois do login de uma pessoa no portal, a rotina envia as listas da fila e registra o protocolo. Se algo não bater com o CRM, ela para antes de enviar.'
+                : 'Desligar o envio à Cosern? As listas ficam na fila e a rotina só consulta as que já foram enviadas.',
+            ligar ? 'Ligar envio' : 'Desligar envio', ligar ? 'Ligar' : 'Desligar', 'Cancelar');
+        if (!ok) return;
+        setSalvandoEnvio(true);
+        const { data: ativo, error } = await supabase.rpc('fn_rateio_envio_ligar', { p_ativo: ligar });
+        setSalvandoEnvio(false);
+        if (error) { showAlert('Erro ao mudar o envio: ' + error.message, 'error'); return; }
+        setFila((f) => ({ ...f, ligado: ativo }));
+    };
+
     const avisos = estrategias.filter(({ e }) => pedeAcao(e, hoje, JANELA_DIAS)).sort((a, b) => a.e.envioAte - b.e.envioAte);
     return (
         <>
@@ -59,6 +86,7 @@ export default function AvisoEstrategiaSaldo({ atualizar = 0 }) {
             ))}
             <p style={{ margin: '0.55rem 0 0', fontSize: '0.8rem', color: '#92400e' }}>Os passos estão na aba Técnico de cada usina, embaixo do gráfico de capacidade.</p>
         </section>}
+        {fila && <FilaEnvioRateio itens={fila.itens} estrategias={estrategias} ligado={fila.ligado} salvando={salvandoEnvio} aoAlternar={alternarEnvio} />}
         {config && estrategias.length > 0 && <PainelRoboUcSaldo estrategias={estrategias} config={config} hoje={hoje} salvando={salvando} aoAlternar={alternar} />}
         </>
     );
