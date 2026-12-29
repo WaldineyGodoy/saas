@@ -232,6 +232,7 @@ function FilaComSaldo({ ucs, saldos, e }) {
                                         <strong>{uc.numero_uc}</strong>
                                         {alvo && <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', fontWeight: 700, color: '#fff', background: COR.marinho, borderRadius: '999px', padding: '0.1rem 0.5rem', whiteSpace: 'nowrap' }}>UC saldo</span>}
                                         {!alvo && uc.saldo_remanescente && <span style={{ marginLeft: '0.5rem', fontSize: '0.72rem', fontWeight: 700, color: COR.suave, background: '#e2e8f0', borderRadius: '999px', padding: '0.1rem 0.5rem', whiteSpace: 'nowrap' }}>{compara ? 'UC saldo hoje' : 'UC saldo'}</span>}
+                                        {!alvo && uc.saldo_anterior && <span title="Fica no fim da fila até gastar o saldo que guardou" style={{ marginLeft: '0.5rem', fontSize: '0.72rem', fontWeight: 700, color: COR.suave, background: '#e2e8f0', borderRadius: '999px', padding: '0.1rem 0.5rem', whiteSpace: 'nowrap' }}>Gastando o saldo antigo</span>}
                                         <div style={{ color: COR.suave, fontSize: '0.76rem' }}>{uc.titular_conta || uc.nome || ''}</div>
                                     </td>
                                     <td className="est-num">
