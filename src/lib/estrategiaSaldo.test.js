@@ -53,6 +53,15 @@ test('o prazo é o último envio que ainda não perde energia', () => {
     assert.equal(ymd(semMarca.envioAte), '2027-02-11');
 });
 
+test('o prazo não anda para a frente com a data: a perda é medida mês a mês', () => {
+    // Falta de 80 kWh todo mês até setembro, sobra em outubro: esperar sempre custa 80.
+    const g = Object.fromEntries(Object.keys(forma).map((m) => [m, m === '10' ? 3000 : 920]));
+    const s = { b: 5000 };
+    const emJan = calc({ geracaoMensal: g, saldos: s, ucs: [ug, a, { ...b, prioridade: 2 }, { ...deposito, saldo_remanescente: false }].map((u) => (u.id === 'a' ? { ...u, prioridade: 3, saldo_remanescente: false } : u)) });
+    assert.equal(emJan.ucSaldo.id, 'b');
+    assert.equal(ymd(emJan.envioAte), '2027-01-13');
+});
+
 test('empate: fica a UC com mais folga entre o consumo e o overbook', () => {
     const e = calc({ ucs: [ug, { ...a, saldo_remanescente: false }, b] });
     assert.equal(e.ucSaldo.id, 'a');
@@ -81,6 +90,29 @@ test('andamento pela lista mais recente', () => {
     const e = calc({ listas: [lista('concluida'), antiga] });
     assert.equal(e.situacao, 'ajustar');
     assert.equal(e.listaAnterior.protocolo, '9');
+});
+
+test('hoje é a lista em vigor na distribuidora, não o cadastro já trocado', () => {
+    // Em vigor: a sobra vai para o depósito. No cadastro, a marca já passou para a A.
+    const emVigor = lista('concluida', { created_at: '2026-06-01T12:00:00Z', ucs_snapshot: [ug, { ...a, saldo_remanescente: false }, b, { ...deposito, saldo_remanescente: true }] });
+    const antes = calc({ ucs: [ug, { ...a, saldo_remanescente: false }, b, { ...deposito, saldo_remanescente: true }], listas: [emVigor] });
+    const criada = lista('criada', { ucs_snapshot: [ug, { ...b, prioridade: 2 }, { ...a, prioridade: 3 }, deposito] });
+    const depois = calc({ ucs: [ug, a, b, deposito], listas: [emVigor, criada] });
+    assert.equal(ymd(antes.envioAte), '2027-02-11');
+    assert.equal(ymd(depois.envioAte), '2027-02-11'); // trocar a marca no cadastro não estica o prazo
+    assert.equal(depois.hojeAno, antes.hojeAno);
+    assert.deepEqual([depois.passos.marcar, depois.passos.gerar, depois.passos.enviar], [true, true, false]);
+    // Cadastro reordenado sem lista enviada: a falta de hoje continua a da lista em vigor.
+    const reordenado = calc({ ucs: [ug, { ...b, prioridade: 2 }, { ...a, prioridade: 3 }, deposito], listas: [emVigor] });
+    assert.equal(reordenado.situacao, 'ajustar');
+    assert.equal(reordenado.porUc.a.posicaoHoje, 2);
+});
+
+test('lista da estratégia em processamento: até concluir, vale a anterior', () => {
+    const anterior = lista('concluida', { created_at: '2026-06-01T12:00:00Z', ucs_snapshot: [ug, a, b] });
+    const e = calc({ listas: [anterior, lista('processando')] });
+    assert.equal(e.situacao, 'andamento');
+    assert.equal(e.hojeAno, 300);
 });
 
 test('listaSegueEstrategia exige a marca e o fim da fila', () => {
