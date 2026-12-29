@@ -79,8 +79,10 @@ export default function PlanoSaldoRateio({ plano, listaAberta = null }) {
             <div style={{ display: 'grid', gap: '0.6rem', marginBottom: '1rem' }}>
                 {plano.saldoParado && (
                     <Aviso>
-                        A UC saldo de hoje, <strong>{nomeUc(plano.saldoParado.uc)}</strong>, não fica descoberta nos próximos 12 meses
-                        {plano.saldoParado.kwh > 0 ? <>: os <strong>{kwh(plano.saldoParado.kwh)}</strong> acumulados nela ficam parados</> : ' e não usaria a sobra'}.
+                        A UC saldo de hoje, <strong>{nomeUc(plano.saldoParado.uc)}</strong>,
+                        {plano.saldoParado.usoPrevisto > 0
+                            ? <> tem <strong>{kwh(plano.saldoParado.kwh)}</strong> acumulados e deve usar só {kwh(plano.saldoParado.usoPrevisto)} nos próximos 12 meses.</>
+                            : <> não fica descoberta nos próximos 12 meses{plano.saldoParado.kwh > 0 ? <>: os <strong>{kwh(plano.saldoParado.kwh)}</strong> acumulados nela ficam parados</> : ' e não usaria a sobra'}.</>}
                         {' '}Crédito acumulado não passa para outra UC.
                     </Aviso>
                 )}
@@ -123,9 +125,8 @@ export default function PlanoSaldoRateio({ plano, listaAberta = null }) {
                                     </td>
                                     <td className="psr-num">{e.cobre > 0 ? kwh(e.cobre) : '-'}</td>
                                     <td>
-                                        {e.situacao === 'trocar' ? <strong>{data(e.envioAte)}</strong> : <span style={{ color: COR.eixo }}>{data(e.envioAte)}</span>}
+                                        {e.situacao === 'trocar' ? <strong>{data(e.envioAte)}</strong> : <span style={{ color: COR.eixo }}>sem envio</span>}
                                         <div style={{ fontSize: '0.72rem', color: COR.eixo }}>leitura da UG {data(e.leitura)}</div>
-                                        {e.dependeAnterior && <div style={{ fontSize: '0.72rem', color: COR.ambar }}>a lista anterior precisa ter concluído</div>}
                                     </td>
                                     <td><Chip situacao={e.situacao} /></td>
                                 </tr>
@@ -156,7 +157,8 @@ export default function PlanoSaldoRateio({ plano, listaAberta = null }) {
 
             <p style={{ margin: '0.75rem 0 0', fontSize: '0.75rem', color: COR.eixo, lineHeight: 1.6, maxWidth: '110ch' }}>
                 <strong style={{ color: COR.suave }}>Como trocar:</strong> no cadastro da UC indicada, marque "Utilizar Saldo Remanescente" e desmarque na UC anterior; depois clique em "Processar lista agora" neste modal e envie a lista à distribuidora. O corte da quinzena não gera a lista só pela troca da UC saldo.
-                {' '}<strong style={{ color: COR.suave }}>Prazo:</strong> a data mais cedo entre a regra da ANEEL (REN 1.000, art. 655-H, § 1º: a alteração vale no ciclo de faturamento seguinte ao do pedido) e os {plano.diasCosern} dias que a Cosern tem levado para concluir a lista, antecipada para o dia 16 ou o último dia do mês anterior a ela.
+                {' '}<strong style={{ color: COR.suave }}>Prazo:</strong> a data mais cedo entre a regra da ANEEL (REN 1.000, art. 655-H, § 1º: a alteração vale no ciclo de faturamento seguinte ao do pedido) e os {plano.diasCosern} dias que a Cosern tem levado para concluir a lista.
+                {' '}<strong style={{ color: COR.suave }}>Limite:</strong> no máximo {plano.maxTrocas} trocas em 12 meses, nas sobras que mais rendem.
                 {' '}A previsão usa a geração estimada e o consumo projetado das UCs: confira antes de cada envio.
             </p>
         </section>
