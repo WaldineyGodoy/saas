@@ -171,3 +171,7 @@ verify_jwt = true
 # Robo da UC saldo. So o token do cron (Vault) aplica; a equipe so simula.
 [functions.robo-uc-saldo]
 verify_jwt = true
+
+# Envio da lista de rateio. A porta e a chave do script, conferida dentro (hash no banco).
+[functions.rateio-envio]
+verify_jwt = false
