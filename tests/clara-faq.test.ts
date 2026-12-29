@@ -5,7 +5,7 @@ import { FAQ_ASSINANTES } from '../supabase/functions/deskcomm-base/bases/assina
 describe('FAQ da Clara (Assinantes)', () => {
     const pares = lerFaq(FAQ_ASSINANTES)
     it('toda pergunta tem resposta', () => {
-        expect(pares.length).toBe(16)
+        expect(pares.length).toBe(19)
         for (const p of pares) {
             expect(p.question.length).toBeGreaterThan(10)
             expect(p.answer.length).toBeGreaterThan(30)

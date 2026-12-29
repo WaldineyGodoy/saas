@@ -50,6 +50,15 @@ export const FAQ_ASSINANTES = `## Pergunta: Como funciona a Energia por Assinatu
 ## Pergunta: Vou mudar de casa ou a conta vai mudar de titular. O que faço?
 ## Resposta: Avise-me: eu registro o pedido para a equipe, que orienta a troca de titularidade ou a transferência da assinatura para o novo endereço, conforme a distribuidora.
 
+## Pergunta: Como assino o contrato e a procuração?
+## Resposta: São dois documentos, e os dois precisam da assinatura do titular. Pelo link: abra, leia até o fim, toque no campo de assinatura, assine com o dedo e conclua; depois faça o mesmo no link do outro documento. Pelo aplicativo B2W Energia: na tela Início, no cartão "Conclua sua adesão", toque em "Continuar" e em "Assinar contrato"; depois toque em "Assinar Procuração" e em "Concluir". O passo a passo com imagens está em https://apps.b2wenergia.com.br/guiadousuario/assinantes/
+
+## Pergunta: Para que serve a procuração?
+## Resposta: A procuração autoriza a B2W a representar você na distribuidora. Ela é um documento separado do contrato e também precisa ser assinada para a adesão seguir para a ativação.
+
+## Pergunta: Nunca entrei no aplicativo. Como faço o primeiro acesso?
+## Resposta: A conta costuma já existir, com o e-mail informado no cadastro. No aplicativo, toque em "Entrar" e depois em "Esqueci minha senha", informe esse e-mail, digite o código que chega nele e crie a sua senha. O código vale por uma hora; confira também o spam. Para assinar o contrato não é preciso entrar no aplicativo: dá para assinar pelo link.
+
 ## Pergunta: Como acompanho meu consumo e minhas faturas?
 ## Resposta: Pelo app da B2W: https://apps.b2wenergia.com.br . Lá você vê as faturas de cada UC, o consumo mensal e a segunda via. Na primeira vez, crie sua conta com os dados do seu cadastro.
 `
