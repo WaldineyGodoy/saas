@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { carregarGeracaoMensal } from '../lib/capacidade';
 import { ucsOcupandoUsina } from '../lib/reservaUsina';
-import { planoSaldo, trocasAFazer } from '../lib/planoSaldoRateio';
+import { planoSaldo, trocasAFazer, STATUS_USINA_COM_PLANO } from '../lib/planoSaldoRateio';
 
 // Aviso da tela Lista de Rateio: trocas de UC saldo que o plano de cada usina
 // (src/lib/planoSaldoRateio.js, o mesmo da aba Técnico do modal da usina) pede
@@ -15,7 +15,8 @@ const data = (d) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-di
 const nomeUc = (u) => (u ? `UC ${u.numero}${u.prioridade ? ` (prior. ${u.prioridade})` : ''}` : '');
 
 async function carregarAvisos(hoje) {
-    const { data: usinas } = await supabase.from('usinas').select('id, name, geracao_estimada_kwh, rateio_type');
+    const { data: usinas } = await supabase.from('usinas').select('id, name, status, geracao_estimada_kwh, rateio_type')
+        .in('status', STATUS_USINA_COM_PLANO);
     const alvo = (usinas || []).filter((u) => (u.rateio_type || 'prioridade') === 'prioridade' && Number(u.geracao_estimada_kwh) > 0);
     if (!alvo.length) return [];
     const ids = alvo.map((u) => u.id);
@@ -69,7 +70,7 @@ export default function AvisoTrocaSaldo({ atualizar = 0 }) {
             {avisos.map(({ usina, evento: e, lista }) => (
                 <div key={`${usina}-${e.ano}-${e.mes}`} style={{ padding: '0.3rem 0', borderTop: '1px solid #fde68a' }}>
                     <b>{usina}</b>: até <b>{data(e.envioAte)}</b>, marque a <b>{nomeUc(e.uc)}</b> como saldo remanescente
-                    {e.ucAnterior ? <> no lugar da {nomeUc(e.ucAnterior)}</> : ''} e envie a lista.
+                    {e.ucAnterior ? <> no lugar da {nomeUc(e.ucAnterior)}</> : ''}, gere o card em "Processar lista agora" no modal da usina e envie a lista.
                     {' '}A sobra de {e.rotulo}/{String(e.ano).slice(2)} (+{Math.round(e.sobra).toLocaleString('pt-BR')} kWh) passa a cobrir {Math.round(e.cobre).toLocaleString('pt-BR')} kWh descobertos.
                     {lista && <span style={{ color: '#b91c1c' }}> Antes, a lista em processamento{lista.protocolo ? ` (protocolo ${lista.protocolo})` : ''} precisa concluir.</span>}
                 </div>

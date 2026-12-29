@@ -155,8 +155,8 @@ export default function PlanoSaldoRateio({ plano, listaAberta = null }) {
             )}
 
             <p style={{ margin: '0.75rem 0 0', fontSize: '0.75rem', color: COR.eixo, lineHeight: 1.6, maxWidth: '110ch' }}>
-                <strong style={{ color: COR.suave }}>Como trocar:</strong> no cadastro da UC indicada, marque "Utilizar Saldo Remanescente" e desmarque na UC anterior; a lista sai no corte da quinzena (dia 16 e último dia do mês) ou em "Processar lista agora".
-                {' '}<strong style={{ color: COR.suave }}>Prazo:</strong> a data mais cedo entre a regra da ANEEL (REN 1.000, art. 655-H, § 1º: a alteração vale no ciclo de faturamento seguinte ao do pedido) e os {plano.diasCosern} dias que a Cosern tem levado para concluir a lista, arredondada para o corte anterior.
+                <strong style={{ color: COR.suave }}>Como trocar:</strong> no cadastro da UC indicada, marque "Utilizar Saldo Remanescente" e desmarque na UC anterior; depois clique em "Processar lista agora" neste modal e envie a lista à distribuidora. O corte da quinzena não gera a lista só pela troca da UC saldo.
+                {' '}<strong style={{ color: COR.suave }}>Prazo:</strong> a data mais cedo entre a regra da ANEEL (REN 1.000, art. 655-H, § 1º: a alteração vale no ciclo de faturamento seguinte ao do pedido) e os {plano.diasCosern} dias que a Cosern tem levado para concluir a lista, antecipada para o dia 16 ou o último dia do mês anterior a ela.
                 {' '}A previsão usa a geração estimada e o consumo projetado das UCs: confira antes de cada envio.
             </p>
         </section>

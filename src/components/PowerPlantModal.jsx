@@ -4576,6 +4576,7 @@ Qualquer dúvida sobre as cláusulas, é só responder esta mensagem.`;
                                         ucsOcupando={ucsOcupando}
                                         geracaoMensal={geracaoMensalUsina}
                                         rateioType={formData.rateio_type}
+                                        statusUsina={formData.status}
                                     />
                                 </div>
 

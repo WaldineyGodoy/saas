@@ -27,7 +27,7 @@ const mesDe = (data) => String(data || '').slice(5, 7);
 
 export default function IrradianceChart({
     ibgeCode, potenciaKwp, usinaId, selectedUCs, onCalculate,
-    resumoCapacidade, geracaoEstimada, ucsOcupando, geracaoMensal, rateioType,
+    resumoCapacidade, geracaoEstimada, ucsOcupando, geracaoMensal, rateioType, statusUsina,
 }) {
     const [historico, setHistorico] = useState({});
     const [saldos, setSaldos] = useState({});
@@ -127,7 +127,7 @@ export default function IrradianceChart({
     }
 
     const plano = planoSaldo({
-        usina: { geracao_estimada_kwh: geracaoEstimada, rateio_type: rateioType },
+        usina: { geracao_estimada_kwh: geracaoEstimada, rateio_type: rateioType, status: statusUsina },
         ucs: ucsOcupando, geracaoMensal, saldos,
     });
 

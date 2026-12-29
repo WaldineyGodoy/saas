@@ -73,6 +73,13 @@ test('rateio por porcentagem e usina sem geração ficam fora', () => {
     assert.equal(planoSaldo({ usina, ucs, geracaoMensal: null }).motivo, 'sem_geracao');
 });
 
+test('só usina ativa entra no plano', () => {
+    const com = (status) => planoSaldo({ usina: { ...usina, status }, ucs, geracaoMensal: forma, hoje: new Date(2027, 0, 5) });
+    assert.equal(com('gerando').disponivel, true);
+    assert.equal(com('manutencao').disponivel, true);
+    ['cancelada', 'inativa', 'pre_operacao', 'em_conexao', 'prospectado'].forEach((s) => assert.equal(com(s).motivo, 'usina_inativa'));
+});
+
 test('trocasAFazer pega só as trocas com envio na janela', () => {
     const plano = planoSaldo({ usina, ucs, geracaoMensal: forma, hoje: new Date(2027, 0, 5) });
     assert.equal(trocasAFazer(plano, new Date(2027, 0, 5), 45).length, 1);

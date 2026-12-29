@@ -21,13 +21,18 @@
  * Vale a data mais cedo das três.
  *
  * Fase 1: só sugere. Quem troca a marca é a pessoa, na UC ("Utilizar Saldo
- * Remanescente"), antes do corte.
+ * Remanescente"), e gera o card em "Processar lista agora" no modal da usina. O
+ * corte da quinzena não serve para isso: ele só cria card de usina com UC
+ * esperando conexão (fn_rateio_usinas_em_espera), e trocar a marca não cria espera.
  */
 import { capacidadeMensal, ocupaFranquia, MESES, ROTULOS_MES } from './capacidade.js';
 import { pontosDispersao, ordenarPorPrioridade } from './capacidadeDispersao.js';
 
 export const DIAS_COSERN_PADRAO = 30;
 export const SOBRA_MINIMA_PADRAO = 200;
+
+/** Usinas ativas: só elas têm geração a direcionar. */
+export const STATUS_USINA_COM_PLANO = ['gerando', 'manutencao'];
 
 const numero = (v) => {
     const n = Number(v);
@@ -77,7 +82,7 @@ const infoUc = (uc) => uc && ({
 
 /**
  * @param {{
- *   usina: { geracao_estimada_kwh?: number, rateio_type?: string },
+ *   usina: { geracao_estimada_kwh?: number, rateio_type?: string, status?: string },
  *   ucs: Array,                 // UCs que ocupam a usina (inclui a geradora)
  *   geracaoMensal?: Object|null,
  *   saldos?: Object<string, number>,   // crédito acumulado por UC (kWh), da última conta
@@ -90,6 +95,9 @@ export function planoSaldo({
 } = {}) {
     if (usina?.rateio_type && usina.rateio_type !== 'prioridade') {
         return { disponivel: false, motivo: 'porcentagem' };
+    }
+    if (usina?.status && !STATUS_USINA_COM_PLANO.includes(usina.status)) {
+        return { disponivel: false, motivo: 'usina_inativa' };
     }
     const linhas = capacidadeMensal(usina, ucs, geracaoMensal);
     if (!linhas.some((l) => l.livre !== null)) return { disponivel: false, motivo: 'sem_geracao' };
