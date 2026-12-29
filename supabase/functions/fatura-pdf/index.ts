@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
         ...corsHeaders,
         'Content-Type': 'application/pdf',
         // O que o PDF cobra de verdade: a UC de uma fatura consolidada devolve a consolidada.
-        'X-Fatura': JSON.stringify({ tipo: fatura.tipo, id: fatura.id, valor: fatura.total, vencimento, modo }),
+        'X-Fatura': JSON.stringify({ tipo: fatura.tipo, id: fatura.id, valor: fatura.total, vencimento, modo, pix: !!pagamento?.pix }),
       },
     })
   } catch (e) {

@@ -30,6 +30,8 @@
  *   node enviador.js --aplicar       # envia de verdade
  *   node enviador.js --fatura <uuid> # uma só
  *   node enviador.js --limite 5
+ *   node enviador.js --conferir --fatura <uuid>[,<uuid>]
+ *       só gera o PDF e diz se veio com Pix e código de barras. Não envia nem marca nada.
  *   node enviador.js --so-whatsapp --fatura <uuid>[,<uuid>] --aplicar
  *       reenvia SÓ pelo WhatsApp faturas já entregues por e-mail cujo WhatsApp
  *       falhou. Exige a lista explícita: sem ela, uma queda do WhatsApp viraria
@@ -53,6 +55,7 @@ const opcao = (nome) => {
 };
 const FATURA_ALVO = opcao('--fatura');
 const FATURAS_ALVO = FATURA_ALVO ? FATURA_ALVO.split(',').map((s) => s.trim()).filter(Boolean) : [];
+const CONFERIR = argv.includes('--conferir');
 const SO_WHATSAPP = argv.includes('--so-whatsapp');
 const LIMITE = Number(opcao('--limite')) || LIMITE_PADRAO;
 
@@ -72,7 +75,9 @@ async function chamarFuncao(nome, corpo) {
     const tipo = resp.headers.get('content-type') || '';
     if (tipo.includes('application/pdf')) {
         if (!resp.ok) throw new Error(`${nome}: HTTP ${resp.status}`);
-        return Buffer.from(await resp.arrayBuffer());
+        const pdf = Buffer.from(await resp.arrayBuffer());
+        pdf.fatura = JSON.parse(resp.headers.get('x-fatura') || 'null');
+        return pdf;
     }
 
     const texto = await resp.text();
@@ -299,6 +304,17 @@ async function fecharExecucao(id, campos = {}) {
     if (error) console.log(`[aviso] não consegui fechar o registro: ${error.message}`);
 }
 
+/** Só ids e situação no log: o repositório é público. */
+async function conferir() {
+    if (!FATURAS_ALVO.length) throw new Error('--conferir exige --fatura <id>[,<id>]');
+    for (const id of FATURAS_ALVO) {
+        const { data } = await supabase.from('consolidated_invoices').select('id').eq('id', id).maybeSingle();
+        const pdf = await chamarFuncao('fatura-pdf', { tipo: data ? 'consolidada' : 'individual', id });
+        const { modo, pix } = pdf.fatura || {};
+        console.log(`${id}: ${pdf.length} bytes | situação ${modo || 'a pagar, com código de barras'} | Pix ${pix ? 'sim' : 'não'}`);
+    }
+}
+
 async function run(execucaoId) {
     console.log(`\nEnviador de faturas — ${APLICAR ? 'ENVIO REAL' : 'SIMULAÇÃO (use --aplicar para enviar)'}`
         + (SO_WHATSAPP ? ' — REENVIO SÓ POR WHATSAPP' : ''));
@@ -394,13 +410,11 @@ async function run(execucaoId) {
     if (contagem.falhou > 0 || contagem.erro > 0) process.exitCode = 1;
 }
 
-// Exposto para inspecao do demonstrativo sem disparar envio nenhum
-// (scripts de conferencia renderizam o HTML e olham o PDF).
-module.exports = { montarHtml, moeda, dataBR };
-
 // So roda quando chamado direto. Sem esta guarda, um `require` deste arquivo
-// para inspecionar o demonstrativo dispararia a fila inteira.
-if (require.main === module) {
+// dispararia a fila inteira.
+if (require.main === module && CONFERIR) {
+    conferir().catch((e) => { console.error(e.message); process.exit(1); });
+} else if (require.main === module) {
     // O registro abre ANTES de tudo que pode falhar, para que morte precoce
     // também deixe rastro.
     abrirExecucao().then((id) =>

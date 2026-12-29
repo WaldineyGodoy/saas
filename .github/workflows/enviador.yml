@@ -34,6 +34,11 @@ on:
         type: boolean
         required: false
         default: false
+      conferir:
+        description: 'Só gerar o PDF das faturas listadas e conferir Pix e código de barras (não envia)'
+        type: boolean
+        required: false
+        default: false
       faturas:
         description: 'IDs das faturas (consolidadas ou individuais), separados por vírgula'
         required: false
@@ -72,6 +77,9 @@ jobs:
           fi
           if [ "${{ github.event.inputs.so_whatsapp }}" = "true" ]; then
             ARGS="$ARGS --so-whatsapp --fatura ${{ github.event.inputs.faturas }}"
+          fi
+          if [ "${{ github.event.inputs.conferir }}" = "true" ]; then
+            ARGS="--conferir --fatura ${{ github.event.inputs.faturas }}"
           fi
           echo "node enviador.js $ARGS"
           node enviador.js $ARGS
