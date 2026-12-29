@@ -24,7 +24,7 @@ describe('adesão pública: contrato e procuração separados', () => {
 
   test('e-mail com procuração tem o segundo botão, escapado', () => {
     const h = htmlEmailContrato({ nome: 'Ana', link: 'https://l/termos', desconto: 15, concessionaria: 'COSERN', procuracaoLink: 'https://l/proc?a=1&b=2' });
-    expect(h).toContain('Assinar contrato');
+    expect(h).toContain('Visualizar e assinar o termo');
     expect(h).toContain('Assinar procuração');
     expect(h).toContain('https://l/proc?a=1&amp;b=2');
   });
